@@ -32,7 +32,9 @@ whole inventory, and crosses ordering with 1/2/4-byte sizes on the scratch
 words, where a narrow write has no side effect and the lane model is exact.
 The readback cannot tell a narrow write from a 4-byte beat whose WSTRB covers
 the same lanes, so each cell's AW and W are also sampled on the pins: AWSIZE,
-AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CTRL-ORDER-BEAT).
+AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CTRL-ORDER-BEAT). The
+same control requires the drawn response stall of the cell: BVALID of the write
+and RVALID of its readback each wait at least the drawn clocks for READY.
 sep_axi_strobe_window_test owns the strobe and window-data axis at default
 timing; the size cells here exist to cross size WITH ordering, which no other
 test does.
@@ -67,7 +69,7 @@ outstanding to another target, so a second target would serialize the leg.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cocotb
 from cocotb.triggers import ReadOnly, RisingEdge
@@ -81,6 +83,7 @@ from seq_lib.sep_abr_bus_seq import ID_WIDTH, lane_value
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_reg_bit_bash_seq import (
     TOUCH_BLOCKS,
+    must_refuse_violations,
     side_effect_reason,
     touch_reason,
     touch_write_value,
@@ -154,7 +157,7 @@ BLOCK_EXCLUDE_M_AXI: dict[str, str] = {
 # below is the last byte address inside the window and reads back with its low
 # three bits set. allow_burst stays 0, so the 4 KB page widen does not apply.
 #
-# Five windows out of the sixteen filter entries, coarse so the walk needs no
+# Six windows out of the sixteen filter entries, coarse so the walk needs no
 # reprogramming mid-sweep. None of them covers the filter CSR bank at
 # INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR: the external master must not be able
 # to rewrite the rules that gate it.
@@ -208,7 +211,7 @@ M_AXI_ALLOW_WINDOWS: tuple[tuple[str, int, int], ...] = (
     # SEP SRAM: the System Interface reaches every local target except the CPU
     # TCM, reset controller and System Periph (hw/sys/sep/doc/fabric.adoc,
     # System Interface initiator). No register is swept here; the backpressure
-    # leg uses it.
+    # leg and the per-target hold leg use it.
     (
         "sram",
         sym("SEP_SRAM_MEM_BASE_ADDR"),
@@ -216,18 +219,18 @@ M_AXI_ALLOW_WINDOWS: tuple[tuple[str, int, int], ...] = (
     ),
 )
 
-# A floor on the m_axi walk, set to the count the walk presents: 97 cells per
-# ordering over 65 registers in 11 blocks. The inbound-filter rule banks are the
+# A floor on the m_axi walk, set to the count the walk presents: 110 cells per
+# ordering over 78 registers in 11 blocks. The inbound-filter rule banks are the
 # only blocks this walk drops that the CPU-LSU walk sweeps, so a map or routing
 # change that removes even one register must fail here rather than let a
 # shrinking walk report a clean pass.
-M_AXI_CELL_FLOOR = 291
+M_AXI_CELL_FLOOR = 330
 
 # The same floor for s_axi, set to the count the walk presents, like
 # M_AXI_CELL_FLOOR: slack here is registers that can go missing without failing
 # anything, and three orderings per register means even a small slack hides
 # several of them.
-S_AXI_CELL_FLOOR = 387
+S_AXI_CELL_FLOOR = 426
 
 # The three legal write orderings, as (aw_delay, w_delay) offsets. The seed
 # scales the separation; the ordering itself is fixed, so every seed covers
@@ -310,9 +313,9 @@ def _window_of(addr: int) -> str | None:
 
 
 @dataclass(frozen=True)
-class _MemWord:
-    """A 32-bit SRAM word in the shape write_mask() reads: every bit is storage
-    (hw/sys/sep/doc/fabric.adoc, SRAM target)."""
+class MemWord:
+    """A 32-bit location in the shape write_mask() reads. The defaults are those of
+    an SRAM word: every bit is storage (hw/sys/sep/doc/fabric.adoc, SRAM target)."""
 
     block: str
     name: str
@@ -326,7 +329,7 @@ class BackpressureGroup:
     """One allow window: registers, their distinct IDs, primes and values."""
 
     window: str
-    regs: tuple[RegInfo | _MemWord, ...]
+    regs: tuple[RegInfo | MemWord, ...]
     ids: tuple[int, ...]
     primes: tuple[int, ...]
     writes: tuple[int, ...]
@@ -350,27 +353,21 @@ class BackpressureLeg:
                 by_win[win].append(info)
         sram_base = sym("SEP_SRAM_MEM_BASE_ADDR")
         offs = rng.sample(range(sym("SEP_SRAM_MEM_SIZE") // 4), BP_REQUESTS)
-        by_win["sram"] = [_MemWord("SRAM", f"W{o}", sram_base + 4 * o) for o in offs]
+        by_win["sram"] = [MemWord("SRAM", f"W{o}", sram_base + 4 * o) for o in offs]
         groups = []
         for win in sorted(by_win):
             pool = by_win[win]
             picked = rng.sample(pool, min(BP_REQUESTS, len(pool)))
             ids = rng.sample(range(1, 1 << ID_WIDTH[bus]), len(picked))
-            primes, writes = [], []
             for info in picked:
-                mask = write_mask(info)
-                # The prime is the complement under the mask, so every
-                # software-usable bit moves and a dropped write cannot match.
-                assert mask, f"{info.block}.{info.name} has no software-usable bit"
-                v = rng.getrandbits(32) & mask
-                primes.append(~v & mask)
-                writes.append(v)
+                assert write_mask(info), f"{info.block}.{info.name} has no software-usable bit"
+            # The prime is the complement under the mask, so every
+            # software-usable bit moves and a dropped write cannot match.
+            words = distinct_words(win, picked, rng)
+            primes = tuple(w.prime & w.mask for w in words)
+            writes = tuple(w.new & w.mask for w in words)
             hold = rng.randrange(*BP_HOLD_RANGE)
-            groups.append(
-                BackpressureGroup(
-                    win, tuple(picked), tuple(ids), tuple(primes), tuple(writes), hold
-                )
-            )
+            groups.append(BackpressureGroup(win, tuple(picked), tuple(ids), primes, writes, hold))
         return BackpressureLeg(tuple(groups))
 
     def summary(self) -> str:
@@ -391,11 +388,22 @@ class _PinWatch:
         "arvalid arready arid araddr awvalid awready awid awaddr awlen awsize "
         "wvalid wready wlast wstrb rvalid rready rid rresp rdata rlast bvalid bready bid bresp"
     ).split()
+    # Request attributes sampled with ``shape``; WUSER is sampled per W beat.
+    _SHAPE = ("len", "size", "burst", "lock", "cache", "prot", "qos", "region", "user")
 
-    def __init__(self, bus: str, lite: list[int | None] | None = None) -> None:
+    def __init__(
+        self, bus: str, lite: list[int | None] | None = None, *, shape: bool = False
+    ) -> None:
         dut = cocotb.top
         self._clk = dut.clk_i
-        self._s = {n: getattr(dut, f"{bus}_{n}") for n in self._SIGS}
+        names = list(self._SIGS)
+        if shape:
+            names += [f"{ch}{f}" for ch in ("ar", "aw") for f in self._SHAPE] + ["wuser"]
+        self._s = {n: getattr(dut, f"{bus}_{n}") for n in dict.fromkeys(names)}
+        self._shape = shape
+        # (channel, addr, {attribute: value}) per AR and AW handshake.
+        self.shapes: list[tuple[str, int, dict[str, int]]] = []
+        self.wusers: list[int] = []
         self.strb_bytes = len(self._s["wstrb"])
         self.cycle = 0
         # (cycle, id, addr) for AR; (cycle, id, addr, len, size) for AW.
@@ -407,6 +415,8 @@ class _PinWatch:
         self.b: list[tuple[int, int, int]] = []
         # Cycles each channel held VALID high with READY low.
         self.stall: dict[str, int] = defaultdict(int)
+        # The part of ``stall`` before the first handshake of the channel.
+        self.held: dict[str, int] = defaultdict(int)
         self.lite = lite
         self._task = None
 
@@ -448,6 +458,13 @@ class _PinWatch:
                 self.aw.append((c, v("awid"), v("awaddr"), v("awlen"), v("awsize")))
             if self._hs("w"):
                 self.w.append((c, v("wlast"), v("wstrb")))
+                if self._shape:
+                    self.wusers.append(v("wuser"))
+            if self._shape:
+                for ch in ("ar", "aw"):
+                    if self._hs(ch):
+                        attrs = {f: v(f"{ch}{f}") for f in self._SHAPE}
+                        self.shapes.append((ch, v(f"{ch}addr"), attrs))
             if self._hs("r"):
                 self.r.append((c, v("rid"), v("rresp"), v("rdata"), v("rlast")))
             if self._hs("b"):
@@ -455,21 +472,26 @@ class _PinWatch:
             for ch in ("ar", "aw", "w", "r", "b"):
                 if v(f"{ch}valid") == 1 and v(f"{ch}ready") == 0:
                     self.stall[ch] += 1
+                    if not getattr(self, ch):
+                        self.held[ch] += 1
 
-    def in_flight_max(self) -> int:
-        """Most requests accepted and not yet answered at any sampled cycle."""
-        events = sorted(
-            [(c, 0, 1) for c, *_ in self.ar + self.aw] + [(c, 1, -1) for c, *_ in self.r + self.b]
-        )
-        depth = peak = 0
-        for _c, _order, step in events:
-            depth += step
-            peak = max(peak, depth)
-        return peak
+    def full_rounds(self, n: int) -> int:
+        """Rounds of ``n`` single-beat accesses whose last request came before their first response.
+
+        A round is issued only after the previous one is answered, so the k-th
+        ``n`` requests and the k-th ``n`` responses belong to round k.
+        """
+        reqs = sorted(c for c, *_ in self.ar + self.aw)
+        rsps = sorted(c for c, *_ in self.r + self.b)
+        return sum(last < first for last, first in zip(reqs[n - 1 :: n], rsps[::n]))
 
     def first_response(self, ch: str) -> int | None:
         beats = self.r if ch == "r" else self.b
         return beats[0][0] if beats else None
+
+    def accepted_before(self, req: str, cycle: int | None) -> int:
+        """Requests on ``req`` accepted on a clock before ``cycle``."""
+        return 0 if cycle is None else sum(1 for c, *_ in getattr(self, req) if c < cycle)
 
 
 @dataclass(frozen=True)
@@ -529,12 +551,18 @@ def sweep_candidates(bus: str = "s_axi") -> tuple[list[RegInfo], dict[str, int]]
 
     ``block_exclusions(bus)`` then removes blocks where the access itself,
     rather than the register, would decide the result.
+
+    Raises when a register of the must-refuse list passes either gate.
     """
+    walk = iter_register_walk()
+    broken = must_refuse_violations(walk.words)
+    if broken:
+        raise RuntimeError("must-refuse list: " + "; ".join(broken))
     skipped: dict[str, int] = defaultdict(int)
     out: list[RegInfo] = []
     seen: set[tuple[str, str]] = set()
     excluded = block_exclusions(bus)
-    for info in iter_register_walk().regs:
+    for info in walk.regs:
         block_why = excluded.get(info.block)
         if block_why is not None:
             skipped[block_why] += 1
@@ -658,6 +686,8 @@ class SepAxiOrderSweep:
         self.witnessed = 0
         # Cells whose AW and W on the pins matched the cell, per transfer size.
         self.beats: dict[int, int] = defaultdict(int)
+        # Cells whose B (R) waited for a drawn stall of at least one clock.
+        self.stalled: dict[str, int] = defaultdict(int)
         self.stim_seen: dict[str, int] = defaultdict(int)
         self.hs_seen: dict[str, int] = defaultdict(int)
         self.dropped: dict[tuple[str, str, str, int], str] = {}
@@ -747,6 +777,36 @@ class SepAxiOrderSweep:
             )
         return None
 
+    async def _hold_ready(self, ch: str, clocks: int) -> None:
+        """Hold BREADY or RREADY low until ``clocks`` clocks after VALID rises."""
+        chan = self._driver().channels[f"{ch}_ready_delay"]
+        clk, valid = cocotb.top.clk_i, getattr(cocotb.top, f"{self.bus}_{ch}valid")
+        while True:
+            await RisingEdge(clk)
+            await ReadOnly()
+            if valid.value.is_resolvable and int(valid.value) == 1:
+                break
+        for _ in range(clocks):
+            await RisingEdge(clk)
+        chan.pause = False
+
+    def _start_stall(self, ch: str, clocks: int):
+        """Pause the response channel now, before the request it stalls is issued."""
+        if not clocks:
+            return None
+        self._driver().channels[f"{ch}_ready_delay"].pause = True
+        return cocotb.start_soon(self._hold_ready(ch, clocks))
+
+    def _grade_stall(self, cell: OrderCell, pins: _PinWatch, ch: str, clocks: int) -> str | None:
+        """CTRL-ORDER-BEAT: the first response on ``ch`` waited at least ``clocks`` clocks."""
+        if pins.held[ch] < clocks:
+            return (
+                f"0x{cell.info.addr:08x} {ch.upper()}VALID waited {pins.held[ch]} clock(s) "
+                f"for {ch.upper()}READY, drawn stall {clocks}"
+            )
+        self.stalled[ch] += clocks > 0
+        return None
+
     async def run_cell(self, cell: OrderCell) -> tuple[str, str] | None:
         """None when the cell passed, else (record, failure)."""
         drv = self._driver()
@@ -788,8 +848,10 @@ class SepAxiOrderSweep:
 
         mon = self._mon
         mon.arm_write_order()
-        drv.set_timing(cell.profile)
+        prof = cell.profile
+        drv.set_timing(replace(prof, b_ready_delay=0, r_ready_delay=0))
         pins = _PinWatch(self.bus).start()
+        stall = self._start_stall("b", prof.b_ready_delay)
         try:
             resp = await self._commit(info, cell.value, size=cell.size)
             await pins.settle()
@@ -804,14 +866,22 @@ class SepAxiOrderSweep:
                     f"OKAY -- all three orderings are legal AXI",
                 )
             beat_miss = self._grade_beats(cell, pins, 2 if "SHADOWED" in info.name else 1)
+            beat_miss = beat_miss or self._grade_stall(cell, pins, "b", prof.b_ready_delay)
+            if beat_miss is not None:
+                return BEAT, f"{tag} {beat_miss}"
+            # The AR goes out at default timing; only the R beat of the readback waits.
+            drv.set_timing(AxiTimingProfile())
+            stall = self._start_stall("r", prof.r_ready_delay)
+            resp, after = await self._rd(info.addr)
+            await pins.settle()
+            beat_miss = self._grade_stall(cell, pins, "r", prof.r_ready_delay)
             if beat_miss is not None:
                 return BEAT, f"{tag} {beat_miss}"
             self.beats[nbytes] += 1
-            # Read at default timing so the compare tests the write, not the read.
-            drv.set_timing(AxiTimingProfile())
-            resp, after = await self._rd(info.addr)
         finally:
             pins.stop()
+            if stall is not None:
+                stall.cancel()
             drv.set_timing(AxiTimingProfile())
 
         if resp != RESP_OKAY:
@@ -1200,7 +1270,7 @@ class SepAxiOrderSweep:
         """CTRL-SI-BACKPRESSURE: requests in flight before the first response,
         and responses that waited on the master."""
         first = resps[0][0] if resps else None
-        depth = sum(1 for c, *_ in reqs if first is not None and c <= first)
+        depth = sum(1 for c, *_ in reqs if first is not None and c < first)
         floor = min(BP_DEPTH_FLOOR, len(g.regs))
         line = (
             f"bus={self.bus} {g.window} {op} hold={g.hold} requests_before_first_resp="
@@ -1342,6 +1412,9 @@ READY_PRESSURE_SALT = 0x5245_4459
 SW_RESET_N_ADDR = SEP_RESET_CTRL.addr("SW_RESET_N")
 SW_RESET_N_MASK = SEP_RESET_CTRL.mask32("SW_RESET_N")
 SW_RESET_N_RESET = SEP_RESET_CTRL.reset32("SW_RESET_N")
+# The one SW_RESET_N field the LSU leg moves. No other access of the leg goes
+# to HMAC, so its reset and isolation change no other response.
+SW_RESET_N_MOVE = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # AxPROT of the SMN inbound master in these legs. The inbound filter matches
 # prot[1] against allow_ns (hw/ip/axi_filter/doc/index.adoc), so the windows
 # are programmed with allow_ns=1.
@@ -1356,14 +1429,20 @@ LSU_TAGS = 4
 # held leg is presented while READY is low.
 HELD_CYCLES = 192
 # Words per held target; the selftest keeps at least this many.
-HELD_MIN_WORDS = 2
+HELD_MIN_WORDS = 3
 HELD_MAX_WORDS = 8
+# Requests of a held set accepted before the first response. No SEP document
+# states how many requests the path accepts, so this is a stimulus condition.
+# Three is one more than a two-entry register stage at the port can take.
+HELD_DEPTH_FLOOR = 3
 # (label, blocks) of each local-crossbar target the held legs drive.
 HELD_TARGETS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("dma_csr", ("SECURE_DMA",)),
     ("crypto", ("OTBN", "HMAC", "KMAC")),
     ("io", ("SPI_CONTROLLER",)),
 )
+# The register of each block of a multi-block target that every seed holds.
+HELD_BLOCK_REG = "INTR_ENABLE"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_PAGE = 0x1000
@@ -1375,9 +1454,14 @@ SYSCSR_READS = 3
 # (register slot, ID slot) of each write in issue order. Slot 0 is written
 # twice on one ID, so the bank must keep same-ID writes in order (IHI 0022 A6).
 SYSCSR_WRITE_PLAN: tuple[tuple[int, int], ...] = ((0, 0), (1, 1), (0, 0), (2, 1), (3, 0), (4, 1))
-SYSCSR_AW_BEFORE_READS = 2
+# Accepted before the first B. Three AW hold both writes of slot 0 in flight, and
+# three of either is one more than a two-entry register stage at the port takes.
+SYSCSR_AW_FLOOR = 3
+SYSCSR_AR_FLOOR = 3
 LSU_ROUNDS = 24
 LSU_WORDS_PER_TARGET = 4
+# Redraws of one register value before the configuration is refused.
+WORD_DRAWS = 1000
 READY_TIMEOUT_CYCLES = 8000
 
 
@@ -1393,7 +1477,7 @@ class Word:
     new: int
 
 
-def _reg_word(target: str, info: RegInfo, rng: SepSeededRng) -> Word:
+def _reg_word(target: str, info: RegInfo | MemWord, rng: SepSeededRng) -> Word:
     mask = write_mask(info)
     prime = touch_write_value(info.reset, mask, rng)
     return Word(target, f"{info.block}.{info.name}", info.addr, mask, prime, prime ^ mask)
@@ -1402,9 +1486,13 @@ def _reg_word(target: str, info: RegInfo, rng: SepSeededRng) -> Word:
 def _sram_words(rng: SepSeededRng, page: int, n: int) -> tuple[Word, ...]:
     offs = rng.sample(range(0, SRAM_PAGE, 4), n)
     out = []
-    for off in offs:
-        # Non-zero: SRAM reads zero after the bring-up init.
-        prime = rng.randrange(1, 1 << 32)
+    # Distinct and non-zero: SRAM reads zero after the bring-up init.
+    primes: list[int] = []
+    while len(primes) < n:
+        v = rng.randrange(1, 1 << 32)
+        if v not in primes:
+            primes.append(v)
+    for off, prime in zip(offs, primes):
         out.append(
             Word(
                 "sram",
@@ -1416,6 +1504,45 @@ def _sram_words(rng: SepSeededRng, page: int, n: int) -> tuple[Word, ...]:
             )
         )
     return tuple(out)
+
+
+def distinct_words(
+    target: str, regs: list[RegInfo] | list[MemWord], rng: SepSeededRng
+) -> tuple[Word, ...]:
+    """One word per register, every two told apart under either register's mask."""
+    words: dict[int, Word] = {}
+    # Narrow masks first: they have the fewest values to choose from.
+    for i in sorted(regs, key=lambda r: write_mask(r).bit_count()):
+        for _ in range(WORD_DRAWS):
+            w = _reg_word(target, i, rng)
+            if _distinct((*words.values(), w)):
+                words[i.addr] = w
+                break
+        else:
+            raise ValueError(f"{target}: no distinct value for {i.block}.{i.name}")
+    return tuple(words[i.addr] for i in regs)
+
+
+def _distinct(words: tuple[Word, ...]) -> bool:
+    """Every two primes, and every two new values, differ on the bits both words hold.
+
+    The word of one register then never passes as the word of another, in an
+    exchange or in one direction only.
+    """
+    return all(
+        (a.prime ^ b.prime) & a.mask & b.mask and (a.new ^ b.new) & a.mask & b.mask
+        for k, a in enumerate(words)
+        for b in words[:k]
+    )
+
+
+def exchange_seen(words: tuple[Word, ...]) -> bool:
+    """Of every two words, an exchange of the new values fails the compare of at least one.
+
+    This holds for words of different targets, whose narrow masks can offer
+    fewer values than ``_distinct`` needs.
+    """
+    return all((a.new ^ b.new) & (a.mask | b.mask) for k, a in enumerate(words) for b in words[:k])
 
 
 def _held_pool(blocks: tuple[str, ...]) -> list[RegInfo]:
@@ -1453,8 +1580,11 @@ class SepReadyPressureCfg:
         targets = []
         for label, blocks in HELD_TARGETS:
             pool = _held_pool(blocks)
-            picked = rng.sample(pool, min(HELD_MAX_WORDS, len(pool)))
-            words = tuple(_reg_word(label, i, rng) for i in picked)
+            fixed = [i for i in pool if len(blocks) > 1 and i.name == HELD_BLOCK_REG]
+            rest = [i for i in pool if i not in fixed]
+            picked = fixed + rng.sample(rest, min(HELD_MAX_WORDS - len(fixed), len(rest)))
+            rng.shuffle(picked)
+            words = distinct_words(label, picked, rng)
             targets.append(
                 HeldTarget(
                     label,
@@ -1470,7 +1600,7 @@ class SepReadyPressureCfg:
             )
         )
         self.held = tuple(targets)
-        self.windows = M_AXI_ALLOW_WINDOWS + (("sram", held_page, held_page + SRAM_PAGE - 1),)
+        self.windows = M_AXI_ALLOW_WINDOWS
 
         cold = [i for i in iter_register_walk().regs if i.block == SYSCSR_BLOCK]
         rng.shuffle(cold)
@@ -1509,18 +1639,25 @@ class SepReadyPressureCfg:
         model = {w.addr: w.prime for w in others}
         model[rst.addr] = rst.prime
         rounds = []
-        for _ in range(LSU_ROUNDS):
+        for n in range(LSU_ROUNDS):
             picks = [rst] + rng.sample(others, LSU_TAGS - 1)
             # A second reset-controller access on the last tag in about half
             # the rounds, so that block sees a request while one is in flight.
-            if rng.randrange(0, 2):
+            # AXI orders no read against a write, so SW_RESET_N moves only in a
+            # round with one access to it. The first round moves it on every seed.
+            pair = bool(rng.randrange(0, 2)) and n > 0
+            if pair:
                 picks[-1] = rst
             ops = []
             for tag, w in enumerate(picks):
-                if rng.randrange(0, 2):
-                    # SW_RESET_N is written only with its reset value, which
-                    # moves no engine reset.
-                    v = rst.prime if w is rst else touch_write_value(model[w.addr], w.mask, rng)
+                write = bool(rng.randrange(0, 2))
+                if tag == 0 and n == 0:
+                    write = True
+                if write:
+                    if w is rst:
+                        v = model[w.addr] ^ (0 if pair else SW_RESET_N_MOVE)
+                    else:
+                        v = touch_write_value(model[w.addr], w.mask, rng)
                     ops.append(LsuOp(tag, w, True, v))
                 else:
                     ops.append(LsuOp(tag, w, False, model[w.addr]))
@@ -1528,6 +1665,9 @@ class SepReadyPressureCfg:
                 if op.write:
                     model[op.word.addr] = op.value
             rounds.append(tuple(ops))
+            # Each round is followed by a read of its words on the same tags, so
+            # every write is read back before the next write to its word.
+            rounds.append(tuple(LsuOp(op.tag, op.word, False, model[op.word.addr]) for op in ops))
         self.lsu_rounds = tuple(rounds)
         self.lsu_final = model
 
@@ -1721,29 +1861,31 @@ class SepReadyPressure:
         return results, watch
 
     def _grade_hold(self, rec: str, what: str, watch: _PinWatch, ch: str) -> str:
-        """A response waited at the master with READY low.
-
-        How many requests the path accepted by the first response is logged,
-        not graded: the depth the fabric admits is what the leg measures.
-        """
-        reqs = watch.ar if ch == "r" else watch.aw
+        """A response waited at the master with READY low, behind several accepted requests."""
         first = watch.first_response(ch)
-        depth = sum(1 for c, *_ in reqs if first is not None and c <= first)
-        stall = watch.stall[ch]
+        depth = watch.accepted_before("ar" if ch == "r" else "aw", first)
+        stall = watch.held[ch]
         if first is None or stall == 0:
             self._fail(
                 f"CTRL-MISSING {rec}-PIN-HOLD",
-                f"{what}: {ch} VALID never met READY low (stall={stall}); the "
+                f"{what}: {ch} VALID never met READY low before the first {ch} (stall=0); the "
                 "responses were not held",
             )
+        if depth < HELD_DEPTH_FLOOR:
+            self._fail(
+                f"CTRL-MISSING {rec}-PIN-HOLD",
+                f"{what}: {depth} request(s) accepted before the first {ch} response, "
+                f"floor {HELD_DEPTH_FLOOR}; the requests were not in flight together",
+            )
         self.test.logger.info(
-            "CTRL-%s-PIN-HOLD PASS: %s %s_stall=%d requests_by_first_%s=%d",
+            "CTRL-%s-PIN-HOLD PASS: %s %s_stall=%d requests_before_first_%s=%d floor %d",
             rec,
             what,
             ch,
             stall,
             ch,
             depth,
+            HELD_DEPTH_FLOOR,
         )
         return f"{ch}_stall={stall} depth={depth}"
 
@@ -1776,12 +1918,13 @@ class SepReadyPressure:
             self._check("CHK-HELD-RSP", f"{t.label} readback {w.name}", res, 0, w.new, w.mask)
         self.test.logger.info(
             "CHK-HELD-RSP PASS: target=%s %d read(s) under RREADY hold (%s) and %d write(s) "
-            "under BREADY hold (%s) answered OKAY on their IDs with the primed and written values",
+            "under BREADY hold (%s) answered OKAY on their IDs with the primed and written values: %s",
             t.label,
             len(t.words),
             rhold,
             len(t.words),
             bhold,
+            ", ".join(w.name for w in t.words),
         )
 
     async def run_syscsr_held_b(self) -> None:
@@ -1795,10 +1938,10 @@ class SepReadyPressure:
         drv.set_timing(AxiTimingProfile(b_ready_delay=SYSCSR_HOLD_CYCLES))
         try:
             wtasks = [cocotb.start_soon(self._write(bus, w.addr, v, i)) for w, i, v in plan]
-            # Pacing only: the reads go out once two writes are accepted, or
-            # after half the hold. How many were accepted is the OBS line.
+            # Pacing only: the reads go out once three writes are accepted, or
+            # after half the hold. CTRL-SYSCSR-PIN-HOLD grades the accepted counts.
             for _ in range(SYSCSR_HOLD_CYCLES // 2):
-                if len(watch.aw) >= SYSCSR_AW_BEFORE_READS:
+                if len(watch.aw) >= SYSCSR_AW_FLOOR:
                     break
                 await RisingEdge(cocotb.top.clk_i)
             rtasks = [
@@ -1813,18 +1956,33 @@ class SepReadyPressure:
             drv.set_timing(AxiTimingProfile())
 
         first_b = watch.first_response("b")
-        aw_held = sum(1 for c, *_ in watch.aw if first_b is not None and c <= first_b)
-        ar_held = sum(1 for c, *_ in watch.ar if first_b is not None and c <= first_b)
-        r_held = sum(1 for c, *_ in watch.r if first_b is not None and c < first_b)
-        if first_b is None or watch.stall["b"] == 0:
+        aw_held = watch.accepted_before("aw", first_b)
+        ar_held = watch.accepted_before("ar", first_b)
+        r_held = watch.accepted_before("r", first_b)
+        if first_b is None or watch.held["b"] == 0:
             self._fail(
                 "CTRL-MISSING SYSCSR-PIN-HOLD",
-                f"B VALID never met BREADY low (b_stall={watch.stall['b']}); the "
+                f"B VALID never met BREADY low before the first B (b_stall={watch.held['b']}); the "
                 "writes were not held",
             )
-        self.test.logger.info("CTRL-SYSCSR-PIN-HOLD PASS: b_stall=%d", watch.stall["b"])
+        if aw_held < SYSCSR_AW_FLOOR or ar_held < SYSCSR_AR_FLOOR:
+            self._fail(
+                "CTRL-MISSING SYSCSR-PIN-HOLD",
+                f"{aw_held} AW and {ar_held} AR accepted before the first B, floor "
+                f"{SYSCSR_AW_FLOOR} AW and {SYSCSR_AR_FLOOR} AR; the reads did not meet the "
+                "held writes",
+            )
         self.test.logger.info(
-            "OBS-SYSCSR-AR-STALL: before the first B the path accepted %d of %d AW and "
+            "CTRL-SYSCSR-PIN-HOLD PASS: b_stall=%d aw_before_first_b=%d floor %d "
+            "ar_before_first_b=%d floor %d",
+            watch.held["b"],
+            aw_held,
+            SYSCSR_AW_FLOOR,
+            ar_held,
+            SYSCSR_AR_FLOOR,
+        )
+        self.test.logger.info(
+            "INFO-SYSCSR-AR-STALL: before the first B the path accepted %d of %d AW and "
             "%d of %d AR and returned %d R; m_axi ar_stall=%d aw_stall=%d w_stall=%d",
             aw_held,
             len(cfg.sys_writes),
@@ -1851,7 +2009,8 @@ class SepReadyPressure:
             self._check(
                 "CHK-SYSCSR-HELD-B", f"readback {w.name}", res, 0, cfg.sys_final[w.addr], w.mask
             )
-            landed.append(f"{w.name}=0x{cfg.sys_final[w.addr]:08x}")
+            got = int.from_bytes(res.data_bytes[:4], "little")
+            landed.append(f"{w.name}=0x{got:08x}")
         self.test.logger.info(
             "CHK-SYSCSR-HELD-B PASS: %d write(s) on IDs %s and %d read(s) under BREADY hold "
             "answered OKAY on their IDs; reads returned the primed words; landed %s",
@@ -1859,6 +2018,40 @@ class SepReadyPressure:
             cfg.sys_write_ids,
             len(cfg.sys_reads),
             " ".join(landed),
+        )
+
+    def _grade_shape(self, watch: _PinWatch, done: list) -> None:
+        """Every request of the rounds left the pins in the LSU request shape."""
+        fixed = {
+            "len": 0,
+            "size": 2,
+            "burst": 1,
+            "lock": 0,
+            "cache": 0,
+            "prot": LSU_PROT,
+            "qos": 0,
+            "user": SEP_SOURCE_ID,
+        }
+        bad = [
+            f"{ch} 0x{addr:08x} {attrs}"
+            for ch, addr, attrs in watch.shapes
+            if attrs != {**fixed, "region": addr >> 28}
+        ]
+        bad += [f"w wuser=0x{u:x}" for u in watch.wusers if u != SEP_SOURCE_ID]
+        seen = Counter(ch for ch, *_ in watch.shapes)
+        writes = sum(op.write for _n, op, _r in done)
+        want = {"ar": len(done) - writes, "aw": writes, "w": writes}
+        got = {"ar": seen["ar"], "aw": seen["aw"], "w": len(watch.wusers)}
+        if bad or got != want:
+            self._fail(
+                "CTRL-MISSING LSU-SHAPE",
+                f"handshakes {got}, expected {want}; off the LSU shape: {'; '.join(bad[:4])}",
+            )
+        self.test.logger.info(
+            "CTRL-LSU-SHAPE PASS: ar=%d aw=%d w=%d handshake(s) in the LSU request shape",
+            got["ar"],
+            got["aw"],
+            got["w"],
         )
 
     async def run_lsu_collide(self) -> None:
@@ -1869,7 +2062,7 @@ class SepReadyPressure:
         res = await self._read(bus, cfg.rst.addr, 0)
         self._check("CHK-LSU-COLLIDE", "SW_RESET_N at entry", res, 0, cfg.rst.prime, cfg.rst.mask)
         await self._prime(bus, cfg.lsu_words, "LSU-COLLIDE")
-        watch = _PinWatch(bus).start()
+        watch = _PinWatch(bus, shape=True).start()
         done = []
         try:
             for n, rnd in enumerate(cfg.lsu_rounds):
@@ -1899,23 +2092,41 @@ class SepReadyPressure:
                 op.word.mask,
                 pins[k],
             )
-        for w in (cfg.rst, *cfg.lsu_words):
+        held, moves = cfg.rst.prime, 0
+        for _n, op, r in done:
+            if op.word is cfg.rst and not op.write:
+                got = int.from_bytes(r.data_bytes[:4], "little") & cfg.rst.mask
+                moves += got != held
+                held = got
+        # Release every engine the walk needs before the walk starts.
+        r = await self._write(bus, cfg.rst.addr, cfg.rst.prime, 0)
+        self._check("CHK-LSU-COLLIDE", "restore write SW_RESET_N", r, 0, None, cfg.rst.mask)
+        for w, want in (
+            (cfg.rst, cfg.rst.prime),
+            *((w, cfg.lsu_final[w.addr]) for w in cfg.lsu_words),
+        ):
             r = await self._read(bus, w.addr, 0)
-            self._check(
-                "CHK-LSU-COLLIDE", f"readback {w.name}", r, 0, cfg.lsu_final[w.addr], w.mask
-            )
-        peak = watch.in_flight_max()
-        if peak < 2:
+            self._check("CHK-LSU-COLLIDE", f"readback {w.name}", r, 0, want, w.mask)
+        self._grade_shape(watch, done)
+        full = watch.full_rounds(LSU_TAGS)
+        if full != len(cfg.lsu_rounds):
             self._fail(
                 "CTRL-MISSING LSU-PIN-DEPTH",
-                f"at most {peak} LSU access in flight; the rounds never overlapped",
+                f"{full} of {len(cfg.lsu_rounds)} round(s) had all {LSU_TAGS} tags in flight",
             )
-        self.test.logger.info("CTRL-LSU-PIN-DEPTH PASS: max_in_flight=%d", peak)
         self.test.logger.info(
-            "CHK-LSU-COLLIDE PASS: %d round(s) of %d tags, every response OKAY on its tag "
-            "with the modelled value, SW_RESET_N at its RDL reset 0x%08x; %s",
+            "CTRL-LSU-PIN-DEPTH PASS: %d of %d round(s) had all %d tags in flight",
+            full,
             len(cfg.lsu_rounds),
             LSU_TAGS,
+        )
+        self.test.logger.info(
+            "CHK-LSU-COLLIDE PASS: %d round(s) of %d tags, every response OKAY on its tag "
+            "with the modelled value, SW_RESET_N read back moved %d time(s) and restored to its "
+            "RDL reset 0x%08x; %s",
+            len(cfg.lsu_rounds),
+            LSU_TAGS,
+            moves,
             cfg.rst.prime,
             " ".join(f"{k}={v}" for k, v in sorted(cfg.lsu_counts().items())),
         )
@@ -1989,11 +2200,17 @@ def _selftest() -> None:
             assert len(set(vals)) == len(vals), leg
             assert not {i.reset & write_mask(i) for i in leg.regs} & set(vals), leg
             if bus == "m_axi":
+                for g in SepAxiOrderSweepCfg(seed, bus=bus).bp_leg.groups:
+                    vals = list(zip(g.writes, (write_mask(i) for i in g.regs)))
+                    assert all(
+                        (v ^ x) & m & n for k, (v, m) in enumerate(vals) for x, n in vals[:k]
+                    ), g
                 for i in leg.regs:
                     assert any(lo <= i.addr <= hi for _n, lo, hi in M_AXI_ALLOW_WINDOWS), i
     # The backpressure legs: every inbound word inside an allow window, the
-    # system-CSR reads disjoint from its writes, LSU tags 0..3 per round and
-    # no word but SW_RESET_N (written only with its reset value) twice in one.
+    # system-CSR reads disjoint from its writes, LSU tags 0..3 per round, no
+    # word but SW_RESET_N twice in one, and SW_RESET_N moved only on its HMAC
+    # bit and only in a round with one access to it.
     for seed in (1, 2, 3):
         rp = SepReadyPressureCfg(seed ^ READY_PRESSURE_SALT)
         inbound = [w for t in rp.held for w in t.words] + list(rp.sys_words)
@@ -2002,15 +2219,30 @@ def _selftest() -> None:
             assert w.mask and (w.prime & w.mask) != (w.new & w.mask), w
         for t in rp.held:
             assert len(t.words) >= HELD_MIN_WORDS, t.label
+            blocks = dict(HELD_TARGETS).get(t.label, ())
+            if len(blocks) > 1:
+                names = {w.name for w in t.words}
+                assert {f"{b}.{HELD_BLOCK_REG}" for b in blocks} <= names, (t.label, names)
+            assert _distinct(t.words), t.label
             assert len(set(t.read_ids)) == len(set(t.write_ids)) == len(t.words), t.label
         assert not {w.addr for w in rp.sys_reads} & set(rp.sys_final), rp.summary()
         assert len(rp.sys_reads) == SYSCSR_READS and len(set(rp.sys_write_ids)) == 2
+        held = SW_RESET_N_RESET
+        for rnd, reads in zip(rp.lsu_rounds[::2], rp.lsu_rounds[1::2]):
+            assert [(o.tag, o.word) for o in rnd] == [(o.tag, o.word) for o in reads], rp.summary()
+            assert not any(o.write for o in reads), rp.summary()
+        first = rp.lsu_rounds[0][0]
+        assert first.write and first.value != rp.rst.prime, rp.summary()
         for rnd in rp.lsu_rounds:
             assert [op.tag for op in rnd] == list(range(LSU_TAGS)), rnd
             assert len({op.word.target for op in rnd}) >= 2, rnd
             others = [op.word.addr for op in rnd if op.word is not rp.rst]
             assert len(others) == len(set(others)), rnd
-            assert all(op.value == SW_RESET_N_RESET for op in rnd if op.word is rp.rst), rnd
+            rst_ops = [op for op in rnd if op.word is rp.rst]
+            for op in rst_ops:
+                assert op.value in (held, held ^ SW_RESET_N_MOVE), rnd
+                assert op.value == held or (op.write and len(rst_ops) == 1), rnd
+                held = op.value
     # Seed changes data, not coverage.
     a, b = SepAxiOrderSweepCfg(1), SepAxiOrderSweepCfg(2)
     assert {c.key for c in a.cells} == {c.key for c in b.cells}, (

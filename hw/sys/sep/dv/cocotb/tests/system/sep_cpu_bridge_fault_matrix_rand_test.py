@@ -18,19 +18,26 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   (``periph_bus_err_e``: aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6,
   spi 7); source 43 (vector bit 42) is the OR of the bits;
 * a write of 1 to the SPI host ``ALERT_TEST.fatal_fault`` raises the SPI host
-  fatal alert, which latches the spi bit (``hw/sys/sep/doc/spi.adoc:100-103``).
+  fatal alert, which latches the spi bit (``hw/sys/sep/doc/spi.adoc:101-104``).
   No specification sentence states the response of that write, so it is
   logged as ``INFO-RESP`` and not graded; the alert is one-shot,
   so a clear leaves the bit at 0. The alert pair on ``spi_alert_tx_probe_o``
   reads idle before the write and fired within ``SPI_ALERT_WIN`` clocks of its
-  issue (``CTRL-SPI-ALERT-TX``, ``spi.adoc:100-101``), so the bit comes from the
+  issue (``CTRL-SPI-ALERT-TX``, ``spi.adoc:101-104``), so the bit comes from the
   alert. The bit sets after the alert handshake: the
   leaf waits up to ``SPI_ALERT_WIN`` clocks after the write response for the
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
   (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-414``); the register
-  value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
+  value after it is logged as ``INFO-PARTIAL-KEPT`` and not graded;
+* an 8-byte write (AxSIZE 3) that strobes only the low word of a register
+  pair sends the high word with no byte strobe; the AES, HMAC, KMAC, OTBN,
+  watchdog and Secure DMA register bridges each store the low word and answer
+  the high word OKAY with no store and no latch (``hw/sys/sep/doc/crypto.adoc``, Crypto Register-Bridge Faults;
+  ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface; ``hw/sys/sep/doc/dma.adoc:62``;
+  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, ``PERIPH_BUS_ERR_STATUS``
+  and ``DMA_BUS_ERR_STATUS.reg_path_err``);
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
   source ``i + 1``"; the rows of sources 41 at ``:237-243``, 42 at
@@ -66,13 +73,19 @@ Randomization (``SepSeededRng`` from the run seed): the block order of hmac,
 kmac, otbn and spi, the sweep order of hmac, kmac and otbn, the hole offset of
 each of those three blocks, the read-or-write choice of each re-fault, the
 clear order of all PERIPH_BUS_ERR_STATUS bits, the 1 to 3 clear masks (each
-with at least two set bits, one of them the bit of an unlatched block), the
+with at least two set bits, one of them the bit of aes, csrng, edn or wdt), the
 re-trigger blocks (the cleared one from hmac, kmac and otbn), the DMA source address inside the
 fixed outbound window and the copy size; then the order of the AES and
 watchdog partial writes and, for each, the byte range of the strobe (1 to 3
 contiguous lanes of the register word that miss a byte the register owns) and
 the non-zero data of each strobed byte. Both partial-write legs run in every
-seed.
+seed. Then the unbacked word of each of the five other blocks and the HMAC
+hole word of the external read; then the zero-strobe legs draw the bridge
+order, the non-zero value held in each high word and the non-zero value
+written to each low word. The watchdog leg draws from its own stream of the
+run seed: the exclusive-access ID and the value it writes, one ID per held
+register and the held write values, and the word past the watchdog register
+window.
 
 The watchdog clock runs at ``WDT_CLK_RATIO`` core periods so that the
 full-strobe write of the watchdog register, which crosses the register clock
@@ -90,17 +103,31 @@ Checkers:
                   0x1``; ``integration/rdl/sep/aon_timer.rdl:86``
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
-                  it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
+                  it is logged as ``INFO-PARTIAL-KEPT`` and not graded. Sources:
                   ``sep_cpu_ctrl.rdl:410-414`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
-                  SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
+                  SLVERR"; ``hw/sys/sep/doc/crypto.adoc:157-163`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
-                  ``hw/sys/sep/doc/interrupts.adoc:254-258`` (source 43 is the
+                  ``hw/sys/sep/doc/interrupts.adoc:255-259`` (source 43 is the
                   OR of the AES and watchdog bits). Control: a full-strobe
                   write of the RDL reset value to the same register before the
                   leg answers OKAY and latches nothing (``CTRL-FULL-STROBE``).
   CHK-PARTIAL-CLR a write of that block's PERIPH_BUS_ERR_CLEAR bit returns the
                   status to 0 and vector bit 42 to 0.
+  CHK-ZERO-STROBE per block of ``ZERO_STROBE_REG`` (aes, hmac, kmac, otbn,
+                  wdt, dma_reg), an 8-byte write of a drawn non-zero value
+                  that strobes only the low word of a storage pair (WSTRB
+                  0x0F; twice for the shadowed AES word) answers OKAY; the
+                  low word reads the written value, so the beat reached the
+                  block; the high word, which the downsizer sends with no
+                  byte strobe and which holds a drawn non-zero value, reads
+                  that value after the write; PERIPH_BUS_ERR_STATUS and
+                  DMA_BUS_ERR_STATUS read 0; vector bits 40 and 42 read 0;
+                  and the pulse probe shows no fault pulse of that block.
+                  CTRL-ZERO-STROBE-HOLD: the high word reads the drawn value
+                  before the write. CTRL-ZERO-STROBE-BEAT: each s_axi AW
+                  handshake carried that address with AWSIZE 3 and AWLEN 0,
+                  and each W handshake carried WSTRB 0x0F.
   CHK-PAST-EXT-WR a write to the first word past the decoded extent of CSRNG
                   and of EDN answers SLVERR, raises the fault pulse of that
                   block, gives PERIPH_BUS_ERR_STATUS = that block's bit alone
@@ -109,7 +136,7 @@ Checkers:
                   (``ocah_past_extent_resp`` bresp SLVERR;
                   ``ocah_past_extent_note`` "Up to offset 0x7F the <unit> ...
                   also latches PERIPH_BUS_ERR_STATUS.<unit>");
-                  ``sep_cpu_ctrl.rdl:400-407`` "The faulting access also
+                  ``sep_cpu_ctrl.rdl:410-414`` "The faulting access also
                   received SLVERR synchronously";
                   ``hw/sys/sep/doc/interrupts.adoc:252-256`` (source 43 is the
                   OR of the per-block bits, CSRNG and EDN included).
@@ -121,15 +148,15 @@ Checkers:
                   the leaf's latch model of PERIPH_BUS_ERR_STATUS after the
                   status read of the refused write (that block's bit 1, the
                   other 0) and after the status read of its clear (both 0).
-                  Sources: ``sep_cpu_ctrl.rdl:400-407`` (the bit latches on the
+                  Sources: ``sep_cpu_ctrl.rdl:410-414`` (the bit latches on the
                   faulting access and is held until its clear bit is written);
                   ``hw/sys/sep/doc/port_table.adoc:131`` (``sep_ras_o`` carries
                   the per-block sticky register-bridge faults, indexed by
                   ``periph_bus_err_e``).
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
-                  (``interrupts.adoc:22-23``; source rows ``:237-243``,
-                  ``:245-250``, ``:252-264``).
+                  (``interrupts.adoc:22-23``; source rows ``:238-244``,
+                  ``:246-251``, ``:253-265``).
   INFO-SRC41-COINCIDENT, INFO-SRC42-COINCIDENT, INFO-SRC43-COINCIDENT
                   logged only: the number of rises of that bit at which
                   another vector bit differs from its value of the clock
@@ -144,13 +171,15 @@ Checkers:
                   pair on ``spi_alert_tx_probe_o`` reads idle (complementary,
                   and the pair read before the first such write) before the write and the fired pair (both wires flipped) on a
                   clock of the ``SPI_ALERT_WIN`` window from the write issue
-                  (``hw/sys/sep/doc/spi.adoc:100-101``), before the status read
+                  (``hw/sys/sep/doc/spi.adoc:101-104``), before the status read
                   of CHK-LATCH.
   CHK-OR          vector bit 42 equals (status != 0).
-  CHK-CLR-MATRIX  a clear bit clears only its own block (every status bit +
-                  drain).
+  CHK-CLR-MATRIX  a clear bit clears only its own block: every status bit with
+                  all eight bits latched, the drain of the eight bits, and the
+                  clear of each unlatched bit of ``REFUSED_WR_BLOCKS``.
   CTRL-NONVAC     each matrix and mask step starts with at least two bits.
-  CHK-MASK        a mask clear gives the faulted set AND NOT mask.
+  CHK-MASK        a mask clear gives the faulted set AND NOT mask: each mask with
+                  the four bits of ``BLOCKS`` latched, then with all eight.
   CTRL-CLR-TAKEN  each matrix, drain, mask, partial-write (aes, wdt) and
                   past-extent (csrng, edn) clear write shows, after the
                   write, the clear pulse on ``sep_cpu_ctrl_err_pulse_probe_o``
@@ -182,7 +211,7 @@ Checkers:
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
-                  ``hw/sys/sep/doc/interrupts.adoc:245-246`` source 42 "DMA
+                  ``hw/sys/sep/doc/interrupts.adoc:246-247`` source 42 "DMA
                   host-path integrity/bus fault";
                   ``hw/sys/sep/doc/dma.adoc:148-149`` "Status completion and
                   error bits are write-one-to-clear". Control: the next cell
@@ -199,7 +228,9 @@ Checkers:
                   in ``INFO-RACE-TRIAL`` (``wr=``) and not graded; control
                   ``CTRL-RACE-CLR-TAKEN`` requires the clear pulse of the trial
                   on ``sep_cpu_ctrl_err_pulse_probe_o``, which shows that the
-                  register took the write.
+                  register took the write. Control ``CTRL-RACE-LATCHED``
+                  requires the status register to read the raced bit as 1
+                  before the clear and the fault of every trial.
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
@@ -222,15 +253,16 @@ per-clock compare through the leg.
   CHK-WDT-MAXI-EXCL
                   an exclusive read (ARLOCK = 1) and an exclusive write
                   (AWLOCK = 1) with one ID and no other access between them to
-                  ``WDOG_BITE_THOLD``: the exclusive read returns the stored
-                  value, and a normal read then answers OKAY with the value of
-                  the exclusive write (AMBA AXI protocol specification
-                  (IHI 0022 Issue E), A7.2: with no access between them the
-                  exclusive write updates the location, with or without
-                  exclusive support at the slave). No SEP document states whether the
-                  watchdog supports exclusive access, so the response codes of
-                  the exclusive read and write are logged as
-                  ``OBS-WDT-MAXI-EXCL-RESP`` and not graded. The register is
+                  ``WDOG_BITE_THOLD``: the exclusive read answers OKAY with the
+                  stored value, the exclusive write answers OKAY, and a normal
+                  read then answers OKAY with the value of the exclusive write
+                  (AMBA AXI protocol specification (IHI 0022 Issue E), A7.2:
+                  with no access between them the exclusive write updates the
+                  location, with or without exclusive support at the slave).
+                  The port is converted to AXI4-Lite
+                  (``hw/sys/sep/doc/watchdog.adoc:19``), which has no exclusive
+                  access (IHI 0022 B1.1), and a slave without exclusive support
+                  answers an exclusive access OKAY (A7.2.5). The register is
                   then written back to its RDL reset and read back. Control
                   ``CTRL-WDT-MAXI-LOCK``: the AR and AW handshakes on ``m_axi``
                   carry ARLOCK = 1 and AWLOCK = 1.
@@ -239,10 +271,13 @@ per-clock compare through the leg.
                   writes to each of ``WDOG_BARK_THOLD``, ``WDOG_BITE_THOLD``,
                   ``WKUP_THOLD_HI`` and ``WKUP_THOLD_LO``, one drawn ID per
                   register, all answer OKAY after the release; with RREADY held
-                  low, as many reads answer OKAY with the last value written to
-                  their register (IHI 0022 Issue E, A3.2.1: a source holds VALID
-                  until READY; A6, transaction ordering: accesses with one ID to
-                  one address take effect and respond in issue order).
+                  low, as many reads, each ID moving to another register on
+                  every read, answer OKAY with the last value written to their
+                  register, and the four values differ (IHI 0022 Issue E,
+                  A3.2.1: a source holds VALID until READY; A6, transaction
+                  ordering: accesses with one ID to one address take effect in
+                  issue order, and the read data of one ID returns in issue
+                  order).
                   The four registers are then written back to their RDL reset
                   and read back. Control ``CTRL-WDT-MAXI-HOLD``: responses
                   wait with READY low for at least half of ``WDT_HOLD_QUEUE``
@@ -308,9 +343,11 @@ block bit during its same-cycle trials (``INFO-RAS-PERIPH_BUS_ERR-RACE``) and
 the bits at 0 during the accesses to blocks outside the PERIPH_BUS_ERR_STATUS
 bits and from
 the SI (``INFO-RAS-PERIPH_BUS_ERR-HOLE``): no sentence states the field there.
-The csrng and edn bits are not compared on every clock: each is raised once, by
-CHK-PAST-EXT-WR, and graded at the status reads of that leg (CHK-RAS-PAST-EXT);
-their levels after each fault and clear and their high clocks are logged
+The csrng and edn bits are not compared on every clock: they are graded at the
+status reads of the CHK-PAST-EXT-WR leg only (CHK-RAS-PAST-EXT). The later
+faults of the clear-matrix, mask and re-trigger legs raise them again and are
+not graded on this tap. Their levels after each fault and clear of the
+CHK-PAST-EXT-WR leg and their high clocks over the run are logged
 (``INFO-RAS-PERIPH_BUS_ERR-CSRNG_EDN``). The delays from the fault access to
 the rise and from the clear pulse to the fall are logged as
 ``INFO-RAS-DMA_REG_BUS_ERR-DELAY`` and ``INFO-RAS-PERIPH_BUS_ERR-DELAY``.
@@ -328,6 +365,7 @@ status read.
 from __future__ import annotations
 
 import itertools
+from dataclasses import dataclass
 
 import cocotb
 import pyuvm
@@ -363,7 +401,12 @@ from sep_reg_meta import (
     sym,
 )
 from sep_reg_meta import sep_reg as _sep_reg
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
+from seq_lib.sep_axi_access_seq import (
+    SepAxiAccessSeq,
+    capture_addr_handshake,
+    capture_w_handshake,
+    take_handshake,
+)
 from seq_lib.sep_dma_ops import (
     _D,
     ST_BUSY,
@@ -410,7 +453,7 @@ HOLE_RANGE = {
     "kmac": (kmac_reg_unmapped_addr(), sym("KMAC_STATE_MEM_BASE_ADDR")),
     "otbn": (otbn_reg_unmapped_addr(), sym("OTBN_IMEM_MEM_BASE_ADDR")),
 }
-# SPI host fault: a write of 1 to ALERT_TEST.fatal_fault (hw/sys/sep/doc/spi.adoc:100-103).
+# SPI host fault: a write of 1 to ALERT_TEST.fatal_fault (hw/sys/sep/doc/spi.adoc:101-104).
 SPI_ALERT_ADDR = SPI_CONTROLLER.addr("ALERT_TEST")
 SPI_ALERT_DATA = SPI_CONTROLLER.field_mask("ALERT_TEST", "fatal_fault")
 # clk_i cycles from the ALERT_TEST write issue to the fatal_fault alert on
@@ -459,6 +502,70 @@ LABEL_CLK = 2  # clocks after a pass-label write before the next bus access
 # golden of the register value is its RDL reset.
 PARTIAL_REG = {"aes": (AES, "CTRL_AUX_REGWEN"), "wdt": (WDT_TIMER, "WDOG_BARK_THOLD")}
 PARTIAL_BLOCKS = tuple(PARTIAL_REG)
+
+
+# Zero-strobe legs, one per bridge that acknowledges a zero-strobe write. Each
+# leg writes a drawn non-zero value to the low word of an 8-byte pair with strobe
+# 0x0F, so the downsizer sends the high word with no byte strobe. Both words are
+# storage that software reads back and that starts no operation; the high word
+# holds a drawn non-zero value that a stored 0 would change. The AES low word is
+# shadowed, so its leg writes it twice; the AES high word is CTRL_AUX_REGWEN
+# (rw0c, reset 1). The AES IV registers ignore writes while AES is not idle. The
+# HMAC low word is INTR_STATE (rw1c): INTR_TEST first sets hmac_done, and the
+# write of that bit clears it; the HMAC high word INTR_ENABLE holds hmac_err
+# only, so no HMAC interrupt rises. OTBN DMEM takes bus writes while OTBN is
+# idle. A word with no RDL reset (DMEM) keeps the drawn value after the leg.
+@dataclass(frozen=True)
+class ZeroPair:
+    lo: int
+    hi: int
+    names: str
+    lo_mask: int
+    hi_mask: int
+    lo_reset: int | None
+    hi_reset: int | None
+    lo_writes: int = 1
+    # rw1c low word: (INTR_TEST address) that sets the bits the write clears.
+    w1c_set: int | None = None
+
+
+def _zero_pair(blk, lo: str, hi: str, lo_writes: int = 1) -> ZeroPair:
+    def rst(name: str) -> int | None:
+        return None if blk.unreset_mask(name) & blk.mask32(name) else blk.reset32(name)
+
+    return ZeroPair(
+        blk.addr(lo),
+        blk.addr(hi),
+        f"{lo}/{hi}",
+        blk.mask32(lo),
+        blk.mask32(hi),
+        rst(lo),
+        rst(hi),
+        lo_writes,
+    )
+
+
+_OTBN_DMEM = sym("OTBN_DMEM_MEM_BASE_ADDR")
+ZERO_STROBE_REG = {
+    "aes": _zero_pair(AES, "CTRL_AUX_SHADOWED", "CTRL_AUX_REGWEN", lo_writes=2),
+    "hmac": ZeroPair(
+        HMAC.addr("INTR_STATE"),
+        HMAC.addr("INTR_ENABLE"),
+        "INTR_STATE/INTR_ENABLE",
+        HMAC.field_mask("INTR_STATE", "hmac_done"),
+        HMAC.field_mask("INTR_ENABLE", "hmac_err"),
+        None,
+        HMAC.reset32("INTR_ENABLE"),
+        w1c_set=HMAC.addr("INTR_TEST"),
+    ),
+    "kmac": _zero_pair(KMAC, "PREFIX_1_", "PREFIX_2_"),
+    "otbn": ZeroPair(
+        _OTBN_DMEM, _OTBN_DMEM + 4, "DMEM[0]/DMEM[1]", 0xFFFF_FFFF, 0xFFFF_FFFF, None, None
+    ),
+    "wdt": _zero_pair(WDT_TIMER, "WDOG_BARK_THOLD", "WDOG_BITE_THOLD"),
+    "dma_reg": _zero_pair(_D, "SRC_ADDR_LO", "SRC_ADDR_HI"),
+}
+ZERO_STROBE_WSTRB = 0x0F
 # Watchdog clock in core periods for this leaf (sim-timing knob, as in the
 # watchdog register leaves): the full-strobe write of WDOG_BARK_THOLD crosses
 # the register clock domain crossing and completes in a few watchdog clocks.
@@ -500,6 +607,8 @@ def _past_ext_word(block: str) -> tuple[int, int]:
 
 
 PAST_EXT = {b: _past_ext_word(b) for b in PAST_EXT_BLOCKS}
+# Blocks whose bit only a partial write or a past-extent write latches here.
+REFUSED_WR_BLOCKS = (*PARTIAL_BLOCKS, *PAST_EXT_BLOCKS)
 
 # Register blocks outside the PERIPH_BUS_ERR_STATUS bits, by generated
 # block name. Their unbacked word is a drawn in-extent hole where the generated
@@ -511,6 +620,14 @@ OTHER_BLOCKS = (
     ("lc", "SEP_LIFECYCLE_CTRL"),
     ("abr", "ABR"),
 )
+
+
+def _draw_nonzero(rng: SepSeededRng, mask: int, avoid: tuple[int | None, ...]) -> int:
+    """A value inside ``mask`` that is not 0 and not in ``avoid``."""
+    while True:
+        v = rng.getrandbits(32) & mask
+        if v and v not in avoid:
+            return v
 
 
 def _unbacked_words(block: str) -> tuple[str, list[int]]:
@@ -627,6 +744,15 @@ class _Cfg:
             self.other[name] = (kind, words[rng.randrange(len(words))])
         lo, hi = HOLE_RANGE["hmac"]
         self.si_hole = lo + 4 * rng.randrange((hi - lo) // 4)
+        # Zero-strobe legs (drawn after every earlier draw): the block order,
+        # then per block the non-zero values of its high and low words.
+        self.zero_order = list(ZERO_STROBE_REG)
+        rng.shuffle(self.zero_order)
+        self.zero_hold: dict[str, int] = {}
+        self.zero_lo: dict[str, int] = {}
+        for b, zp in ZERO_STROBE_REG.items():
+            self.zero_hold[b] = _draw_nonzero(rng, zp.hi_mask, ())
+            self.zero_lo[b] = _draw_nonzero(rng, zp.lo_mask, (zp.lo_reset,))
 
     def planned_faults(self) -> tuple[int, int]:
         """(hole writes, spi ALERT_TEST writes) the plan drives outside the race legs.
@@ -636,7 +762,7 @@ class _Cfg:
         order that the model holds clear, with the next refault op; a clear
         removes its bits; the re-trigger leg faults its two blocks with the next
         ops. A spi fault is the ALERT_TEST write, not a hole write, and takes an
-        op too. The partial-write legs set and clear their own bits only.
+        op too. The faults of ``REFUSED_WR_BLOCKS`` take no op and are not counted.
         """
         ops = itertools.cycle(self.refault_ops)
         latched = set(BLOCKS)
@@ -658,7 +784,7 @@ class _Cfg:
             latched.discard(b)
         restore()
         latched.clear()
-        for mk in self.masks:
+        for mk in (*self.masks, *self.masks):
             restore()
             latched.difference_update(n for n in PERIPH_BITS if mk & BIT[n])
         restore()
@@ -683,6 +809,12 @@ class _Cfg:
             "other="
             + ",".join(f"{b}:{k}:0x{a:08x}" for b, (k, a) in self.other.items())
             + f" si_hole=0x{self.si_hole:08x}",
+            "zero_order="
+            + ",".join(self.zero_order)
+            + " zero_hold="
+            + ",".join(f"{b}:0x{v:08x}" for b, v in self.zero_hold.items())
+            + " zero_lo="
+            + ",".join(f"{b}:0x{v:08x}" for b, v in self.zero_lo.items()),
         ]
 
 
@@ -871,6 +1003,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         "CHK-CTRL",
         "CHK-PARTIAL-WR",
         "CHK-PARTIAL-CLR",
+        "CHK-ZERO-STROBE",
         "CHK-PAST-EXT-WR",
         "CHK-PAST-EXT-CLR",
         "CHK-RAS-PAST-EXT",
@@ -922,6 +1055,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-CTRL": 1,
             "CHK-PARTIAL-WR": len(PARTIAL_BLOCKS),
             "CHK-PARTIAL-CLR": len(PARTIAL_BLOCKS),
+            "CHK-ZERO-STROBE": len(ZERO_STROBE_REG),
             "CHK-PAST-EXT-WR": len(PAST_EXT),
             "CHK-PAST-EXT-CLR": len(PAST_EXT),
             "CHK-RAS-PAST-EXT": len(PAST_EXT),
@@ -937,11 +1071,12 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-CLR-READ0": 1,
             "CHK-DMA-CLR": 4,
             "CTRL-DMA-CLR-WR0-TAKEN": 3,
-            "CTRL-NONVAC": n_bits + n_masks,
-            "CHK-CLR-MATRIX": n_bits + n_blk,
-            "CHK-MASK": n_masks,
-            "CTRL-CLR-TAKEN": sum(b in PROBE_CLR for b in (*PERIPH_BITS, *BLOCKS))
-            + sum(1 for mk in c.masks if mk & PULSED_CLR_MASK)
+            "CTRL-NONVAC": n_bits + len(REFUSED_WR_BLOCKS) + 2 * n_masks,
+            "CHK-CLR-MATRIX": 2 * n_bits + len(REFUSED_WR_BLOCKS),
+            "CHK-MASK": 2 * n_masks,
+            "CTRL-CLR-TAKEN": 2 * sum(b in PROBE_CLR for b in PERIPH_BITS)
+            + len(REFUSED_WR_BLOCKS)
+            + 2 * sum(1 for mk in c.masks if mk & PULSED_CLR_MASK)
             + len(PARTIAL_BLOCKS)
             + len(PAST_EXT),
             "CHK-AGAIN": 2,
@@ -949,6 +1084,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-DMA-HOST-HOLD": 1,
             "CHK-RACE": len(TAPPED_BLOCKS) + 1,
             "CTRL-RACE-CLR-TAKEN": len(TAPPED_BLOCKS),
+            "CTRL-RACE-LATCHED": len(TAPPED_BLOCKS) + 1,
         }
         exp.update({f"CHK-SRC{src}-RISE": 1 for src in RISE_SRC})
         return exp
@@ -971,10 +1107,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
 
     # ---- accesses ----------------------------------------------------------------
     async def _acc(
-        self, op: SepAxiOp, addr: int, data: int = 0, nbytes: int = 4
+        self, op: SepAxiOp, addr: int, data: int = 0, nbytes: int = 4, size: int = 2
     ) -> tuple[int, int]:
-        """One single-beat access of ``nbytes`` bytes from ``addr`` (inside one word)."""
-        kw = {"op": op, "addr": addr, "length": nbytes, "size": 2}
+        """One single-beat access of ``nbytes`` bytes from ``addr`` (inside one word), AxSIZE ``size``."""
+        kw = {"op": op, "addr": addr, "length": nbytes, "size": size}
         if op is SepAxiOp.READ:
             kw["allow_ungraded_read_resp"] = True
         else:
@@ -1126,7 +1262,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
 
         The fault of spi is the ALERT_TEST write; it ignores ``op`` and logs the
         response as ``INFO-RESP`` without a grade. CTRL-SPI-ALERT-TX requires the
-        fatal_fault alert on spi_alert_tx_probe_o (``hw/sys/sep/doc/spi.adoc:100-101``)
+        fatal_fault alert on spi_alert_tx_probe_o (``hw/sys/sep/doc/spi.adoc:101-104``)
         within SPI_ALERT_WIN clocks of the write issue, and
         CTRL-SPI-ALERT-NO-BRIDGE-ERR requires a response other than SLVERR, so the
         spi bit that CHK-LATCH grades follows the alert and not a bridge error.
@@ -1142,7 +1278,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 SPI_ALERT_ADDR,
                 RESP_NAME.get(resp, resp),
             )
-            # spi.adoc:97-99: a bridge SLVERR also sets the spi bit, so the bit
+            # spi.adoc:99-100: a bridge SLVERR also sets the spi bit, so the bit
             # follows the alert only when the write does not answer SLVERR.
             resp_line = f"block=spi op=alert_test resp={RESP_NAME.get(resp, resp)}"
             if resp == RESP_SLVERR:
@@ -1188,10 +1324,35 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.latched |= BIT[b]
         return resp
 
-    async def _restore_full(self) -> None:
+    async def _refused_write(self, b: str) -> None:
+        """Latch the bit of a ``REFUSED_WR_BLOCKS`` block; another response than SLVERR fails."""
+        if b in PARTIAL_REG:
+            self.ras.begin_rise(b)
+            blk, reg = PARTIAL_REG[b]
+            off, n, data = self.c.partial[b]
+            addr, exp = blk.addr(reg) + off, RESP_SLVERR
+        else:
+            (addr, exp), n = PAST_EXT[b], 4
+            data = 0xA5A5_0000 | (addr & 0xFFFF)
+        resp, _ = await self._acc(SepAxiOp.WRITE, addr, data, nbytes=n)
+        line = f"block={b} op=refused_wr addr=0x{addr:08x} resp={RESP_NAME.get(resp, resp)}"
+        if resp != exp:
+            self._ctrl_missing(f"CTRL-RESP {line} expect={RESP_NAME[exp]}")
+        self.logger.info("CTRL-RESP LOG seed=%d %s", self.c.seed, line)
+        self.latched |= BIT[b]
+
+    async def _restore(self) -> None:
+        """Latch every bit of ``BLOCKS`` that the model holds clear."""
         for b in self.c.block_order:
             if not self.latched & BIT[b]:
                 await self._fault(b, self._next_op())
+
+    async def _restore_all(self) -> None:
+        """Latch every PERIPH_BUS_ERR_STATUS bit that the model holds clear."""
+        await self._restore()
+        for b in REFUSED_WR_BLOCKS:
+            if not self.latched & BIT[b]:
+                await self._refused_write(b)
 
     def _set_names(self, v: int) -> str:
         return ",".join(n for n in PERIPH_BITS if v & BIT[n]) or "none"
@@ -1287,7 +1448,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         # No specification sentence states the register value after a refused
         # partial write: the read after it is logged only.
         self.logger.info(
-            "OBS-PARTIAL-KEPT LOG seed=%d block=%s reg=%s pre=0x%08x post=0x%08x "
+            "INFO-PARTIAL-KEPT LOG seed=%d block=%s reg=%s pre=0x%08x chk=CHK-PARTIAL-WR post=0x%08x "
             "rdl_reset=0x%x field_mask=0x%x post_fields_equal_reset=%d",
             c.seed,
             b,
@@ -1300,7 +1461,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         )
         if fmask != 0xFFFF_FFFF:
             self.logger.info(
-                "OBS-PARTIAL-RSVD LOG seed=%d block=%s reg=%s pre_raw=0x%08x post_raw=0x%08x "
+                "INFO-PARTIAL-RSVD LOG seed=%d block=%s reg=%s pre_raw=0x%08x post_raw=0x%08x "
                 "reason=bits_outside_the_rdl_fields_have_no_stated_value",
                 c.seed,
                 b,
@@ -1315,6 +1476,102 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._fail("CHK-PARTIAL-CLR", line)
         self._pass("CHK-PARTIAL-CLR", line)
         await self._release()
+
+    async def _zero_strobe(self, b: str) -> None:
+        """8-byte beat that strobes only the low word: OKAY, low word stored, high word kept."""
+        zp = ZERO_STROBE_REG[b]
+        if zp.lo % 8 or zp.hi != zp.lo + 4:
+            raise AssertionError(f"{b} {zp.names} 0x{zp.lo:08x} is not an 8-byte pair")
+        hold, val = self.c.zero_hold[b], self.c.zero_lo[b]
+        await self._wr_hold(zp.hi, hold)
+        pre = await self._rd_ok(zp.hi)
+        if pre != hold:
+            self._ctrl_missing(
+                f"CTRL-ZERO-STROBE-HOLD block={b} {zp.names} wrote=0x{hold:08x} read=0x{pre:08x}"
+            )
+        if zp.w1c_set is not None:
+            await self._wr_hold(zp.w1c_set, val)
+        lo_pre = await self._rd_ok(zp.lo)
+        lo_want = lo_pre & ~val if zp.w1c_set is not None else val
+        if zp.w1c_set is not None and lo_pre & val != val:
+            self._ctrl_missing(
+                f"CTRL-ZERO-STROBE-HOLD block={b} {zp.names} set=0x{val:08x} read=0x{lo_pre:08x}"
+            )
+        self.logger.info(
+            "CTRL-ZERO-STROBE-HOLD LOG seed=%d block=%s pair=%s hold=0x%08x pre=0x%08x lo_pre=0x%08x",
+            self.c.seed,
+            b,
+            zp.names,
+            hold,
+            pre,
+            lo_pre,
+        )
+        mk = self.pulses.mark()
+        resps, beats = [], []
+        for _ in range(zp.lo_writes):
+            aw = cocotb.start_soon(capture_addr_handshake("aw"))
+            w = cocotb.start_soon(capture_w_handshake())
+            resp, _ = await self._acc(SepAxiOp.WRITE, zp.lo, val, size=3)
+            resps.append(resp)
+            beats.append((take_handshake(aw), take_handshake(w)))
+        st = await self._periph()
+        d = await self._dma()
+        vec = await self._vec()
+        post = await self._rd_ok(zp.hi)
+        lo_post = await self._rd_ok(zp.lo)
+        pulses = self.pulses.clocks(mk, PROBE_SET[b])
+        beat = " ".join(
+            f"aw={a and {k: hex(v) for k, v in a.items()}} wstrb={w and hex(w['strb'])}"
+            for a, w in beats
+        )
+        if any(
+            not a
+            or not w
+            or (a["addr"], a["size"], a["len"]) != (zp.lo, 3, 0)
+            or w["strb"] != ZERO_STROBE_WSTRB
+            for a, w in beats
+        ):
+            self._ctrl_missing(f"CTRL-ZERO-STROBE-BEAT block={b} {beat}")
+        self.logger.info("CTRL-ZERO-STROBE-BEAT LOG seed=%d block=%s %s", self.c.seed, b, beat)
+        line = (
+            f"block={b} pair={zp.names} addr=0x{zp.lo:08x} {beat} writes={zp.lo_writes} "
+            f"resp={','.join(RESP_NAME.get(r, str(r)) for r in resps)} "
+            f"lo_pre=0x{lo_pre:08x} lo_wdata=0x{val:08x} lo_post=0x{lo_post:08x} "
+            f"lo_want=0x{lo_want:08x} "
+            f"zero_strobe_word=0x{zp.hi:08x} hold=0x{hold:08x} pre=0x{pre:08x} post=0x{post:08x} "
+            f"periph=0x{st & PERIPH_MASK:02x} dma=0x{d & DMA_MASK:x} "
+            f"vec40={self._b(vec, 40)} vec42={self._b(vec, 42)} fault_pulse_clks={pulses}"
+        )
+        ok = (
+            all(r == RESP_OKAY for r in resps)
+            and lo_post == lo_want
+            and post == hold
+            and not st & PERIPH_MASK
+            and not d & DMA_MASK
+            and not self._b(vec, 40)
+            and not self._b(vec, 42)
+            and not pulses
+        )
+        if not ok:
+            self._fail("CHK-ZERO-STROBE", line)
+        self._pass("CHK-ZERO-STROBE", line)
+        if zp.lo_reset is not None:
+            for _ in range(zp.lo_writes):
+                await self._wr_hold(zp.lo, zp.lo_reset, "CTRL-ZERO-STROBE-RESTORE")
+        if zp.hi_reset is not None:
+            await self._wr_hold(zp.hi, zp.hi_reset, "CTRL-ZERO-STROBE-RESTORE")
+
+    async def _wr_hold(self, addr: int, v: int, tag: str = "CTRL-ZERO-STROBE-HOLD") -> None:
+        resp, _ = await self._acc(SepAxiOp.WRITE, addr, v)
+        if resp != RESP_OKAY:
+            self._ctrl_missing(f"{tag} write 0x{addr:08x}=0x{v:08x} answered {resp}")
+
+    async def _leg_zero_strobe(self) -> None:
+        """Outside the owner window: a zero-strobe write latches nothing to sample."""
+        close_graded_window(self.logger)
+        for b in self.c.zero_order:
+            await self._zero_strobe(b)
+        await self._open()
 
     async def _leg_partial(self) -> None:
         for b in self.c.partial_order:
@@ -1605,7 +1862,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         # Register-path write of 1 with reg_path_err alone set: both latches
         # read 0 after it (sep_cpu_ctrl.rdl:385-396, DMA_BUS_ERR_CLEAR "Write 1
         # to clear both DMA_BUS_ERR_STATUS bits") and source 41 falls with its
-        # latch (interrupts.adoc:237-243).
+        # latch (interrupts.adoc:238-244).
         await self._arm()
         wr1 = await self._wr_ok(DMA_CLEAR_ADDR, 1)
         d1 = await self._dma()
@@ -1677,16 +1934,15 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         for b in self.c.clear_order:
             await self._arm()
-            await self._restore_full()
-            twin = "latched" if b in BLOCKS else "unlatched_twin=latched_bits"
-            await self._clear_step("CHK-CLR-MATRIX", BIT[b], f"cleared={b} {twin}")
+            await self._restore_all()
+            await self._clear_step("CHK-CLR-MATRIX", BIT[b], f"cleared={b} latched")
             await self._release()
         # Drain to zero, one latched bit at a time in the clear order. The
         # restore faults are graded by CHK-RESP and by the first drain step's
         # comparison of the status before the clear with the model.
         await self._arm()
-        await self._restore_full()
-        order = [b for b in self.c.clear_order if b in BLOCKS]
+        await self._restore_all()
+        order = self.c.clear_order
         for k, b in enumerate(order):
             if k:
                 await self._arm()
@@ -1696,18 +1952,31 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self._fail("CHK-CLR-MATRIX", line)
             self._pass("CHK-CLR-MATRIX", line)
             await self._release()
+        # Clears of an unlatched bit beside the latched bits of BLOCKS.
+        for b in order:
+            if b in BLOCKS:
+                continue
+            await self._arm()
+            await self._restore()
+            await self._clear_step("CHK-CLR-MATRIX", BIT[b], f"cleared={b} unlatched")
+            await self._release()
 
     async def _leg_masks(self) -> None:
-        for k, mk in enumerate(self.c.masks):
-            await self._arm()
-            await self._restore_full()
-            await self._clear_step("CHK-MASK", mk, f"step={k + 1} mask=0x{mk:02x}")
-            await self._release()
+        # The bits of REFUSED_WR_BLOCKS are clear when the leg starts and stay
+        # clear through the first pass; the second pass latches all bits.
+        for latched, restore in (("blocks", self._restore), ("all", self._restore_all)):
+            for k, mk in enumerate(self.c.masks):
+                await self._arm()
+                await restore()
+                await self._clear_step(
+                    "CHK-MASK", mk, f"step={k + 1} latched={latched} mask=0x{mk:02x}"
+                )
+                await self._release()
 
     async def _leg_again(self) -> None:
         c = self.c
         await self._arm()
-        await self._restore_full()
+        await self._restore_all()
         exp_full = self.latched & PERIPH_MASK
         full = await self._periph()
         b = c.retrig_clear
@@ -1982,6 +2251,12 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             if not self.latched & BIT[b] or not (await self._periph()) & BIT[b]:
                 self.race_wr_faults += 1
                 await self._fault(b, "wr")
+            pre = await self._periph()
+            pre_line = (
+                f"kind=periph block={b} trial={trial} status_before=0x{pre & PERIPH_MASK:02x}"
+            )
+            if not pre & BIT[b]:
+                self._fail("CTRL-RACE-LATCHED", pre_line)
             tried.add(d)
             mk = self.pulses.mark()
             wr = self._vip_wr(PERIPH_CLEAR_ADDR, BIT[b])
@@ -2014,6 +2289,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             if not clrs:
                 self._fail("CTRL-RACE-CLR-TAKEN", clr_line)
             if coin:
+                self._pass("CTRL-RACE-LATCHED", pre_line)
                 self._pass("CTRL-RACE-CLR-TAKEN", clr_line)
                 await self._open()
                 st = await self._periph()
@@ -2033,6 +2309,8 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self.latched = exp
                 self.ras_chk.info("RAS-PERIPH_BUS_ERR-RACE", block=b, level_after=self.ras.level(b))
                 self.ras.resume((b,))
+                # The status read ends the suspension of ``b``.
+                await self._periph()
                 return
             st = await self._periph()
             # The race outcome of ``b`` in a trial without a coincidence depends on
@@ -2064,6 +2342,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self._fail("CHK-RACE", f"kind=dma latch copy did not error: {st.fmt()}")
             await self._w1c_error()
             await self._idle_check(f"race trial {trial} second copy")
+            pre = await self._dma()
+            pre_line = f"kind=dma trial={trial} status_before=0x{pre & DMA_MASK:02x}"
+            if not pre & DMA_HOST_PATH_BIT:
+                self._fail("CTRL-RACE-LATCHED", pre_line)
             await self.dma.program_transfer(src=src, dst=DST, total=4, chunk=4)
             mk = self.pulses.mark()
             dut.smn_outbound_rd_slverr_i.value = 1
@@ -2089,6 +2371,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 s2.error,
             )
             if coin:
+                self._pass("CTRL-RACE-LATCHED", pre_line)
                 await self._open()
                 dst_ = await self._dma()
                 vec = await self._vec()
@@ -2188,17 +2471,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             f"{tag} pre=0x{pre:08x} rdata=0x{rdata & mask:08x} rresp={RESP_NAME.get(rresp, rresp)} "
             f"wdata=0x{new:08x} bresp={RESP_NAME.get(bresp, bresp)} readback=0x{got & mask:08x} "
             f"nresp={RESP_NAME.get(nresp, nresp)} restore={restore or 'ok'} "
-            "expect=rdata==pre,readback==wdata,nresp=OKAY"
-        )
-        self.logger.info(
-            "OBS-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s",
-            self.c.seed,
-            tag,
-            RESP_NAME.get(rresp, rresp),
-            RESP_NAME.get(bresp, bresp),
+            "expect=rdata==pre,readback==wdata,rresp=bresp=nresp=OKAY"
         )
         if (
-            nresp != RESP_OKAY
+            any(r != RESP_OKAY for r in (rresp, bresp, nresp))
             or (rdata & mask) != (pre & mask)
             or (got & mask) != (new & mask)
             or restore is not None
@@ -2266,12 +2542,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         chk = "CHK-WDT-MAXI-HOLD"
         width = len(cocotb.top.m_axi_awid)
         ids = dict(zip(WDT_HOLD_REGS, rng.sample(range(1 << width), len(WDT_HOLD_REGS))))
-        writes = [
-            (r, ids[r], rng.randrange(1, WDT_TIMER.mask32(r) + 1))
-            for _ in range(WDT_HOLD_PER_REG)
-            for r in WDT_HOLD_REGS
-        ]
-        final = {r: v for r, _, v in writes}
+        writes, final = [], {}
+        for _ in range(WDT_HOLD_PER_REG):
+            for r in WDT_HOLD_REGS:
+                v = rng.randrange(1, WDT_TIMER.mask32(r) + 1)
+                while v in final.values():
+                    v = rng.randrange(1, WDT_TIMER.mask32(r) + 1)
+                writes.append((r, ids[r], v))
+                final[r] = v
         self.logger.info(
             "INFO-DRAW wdt_maxi_hold ids=%s final=%s",
             ids,
@@ -2281,7 +2559,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         hold = SepAxiReadyHold(self, "m_axi")
         try:
             wr = await self._wdt_held(mon, hold, "b", writes)
-            reads = [(r, ids[r], final[r]) for _ in range(WDT_HOLD_PER_REG) for r in WDT_HOLD_REGS]
+            # Consecutive reads of one ID go to different registers, whose values
+            # differ, so read data returned out of order within the ID miscompares.
+            regs = WDT_HOLD_REGS
+            reads = [
+                (r, ids[regs[(k + n) % len(regs)]], final[r])
+                for n in range(WDT_HOLD_PER_REG)
+                for k, r in enumerate(regs)
+            ]
             rd = await self._wdt_held(mon, hold, "r", reads)
         finally:
             hold.release_all()
@@ -2430,6 +2715,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         await self._open()
         await self._leg_ctrl()
         await self._leg_partial()
+        await self._leg_zero_strobe()
         await self._leg_past_ext()
         await self._leg_latch()
         await self._leg_other_holes()

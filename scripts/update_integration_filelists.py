@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,16 @@ FILELIST_NAMES = (
     *(f"{system}.synth.f" for system in SYSTEMS),
     *(f"{system}.emul.f" for system in SYSTEMS),
 )
+
+
+def require_bender() -> None:
+    found = subprocess.run(
+        ["bender", "--version"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    version = re.match(r"bender (\d+)\.(\d+)", found)
+    # Older releases write package comments and order the defines differently.
+    if not version or tuple(map(int, version.groups())) < (0, 31):
+        raise SystemExit(f"error: the filelists need Bender 0.31 or newer, found '{found}'")
 
 
 def generate_dv_filelist(system: str, tool: str, output: Path) -> None:
@@ -113,6 +124,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="check committed filelists")
     args = parser.parse_args()
     try:
+        require_bender()
         if args.check:
             return check()
         generate(OUTPUT)

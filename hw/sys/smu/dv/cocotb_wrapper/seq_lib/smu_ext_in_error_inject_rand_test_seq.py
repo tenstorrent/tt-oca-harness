@@ -14,17 +14,20 @@ the bench samples on ``dtp_smc_dbg_bresp_o`` and ``dtp_smc_dbg_rresp_o``. The SE
 module's system bus reports a failed access as a non-zero ``sbcs.sberror`` (RISC-V Debug
 Specification 0.13, ``sbcs``); neither that specification nor a document or RDL in this tree maps
 an AXI SLVERR or DECERR to a value of the field, so a SEP cell grades ``sberror`` non-zero and logs
-the value it reads as an observation. The iDMA (``hw/sys/smc/doc/dma.adoc``) exposes no error
-status; its outcome after an errored beat is logged only.
+the value it reads as an observation. An iDMA command whose bursts receive an error response
+"still retires once", and "a read beat answered SLVERR or DECERR is written to the destination with
+the read data the responder returned with it, and the rest of the command proceeds"
+(``hw/sys/smc/doc/dma.adoc``, "Retirement Counting"), so an iDMA cell grades ``DONE_0`` and the
+destination bytes of the errored copy and logs ``STATUS_0``.
 
 Every cell is a control access with the hook disarmed, the same access with a one-shot code
 armed through ``inject_error`` of the responder at the 8-byte word of the chosen beat (the
 responder keys a read inject per R beat word and a write inject per W beat word, answers the
 errored write burst's one B with the code and does not store the errored write beat), and a
-recovery write and read at that word. Eight cells are pinned on every seed (both codes, both
-directions, the bridge, the SEP system bus and the first, middle and last beat of an iDMA read
-burst and the last beat of an iDMA write burst) and two more are drawn from the seed. An iDMA
-cell's burst is the first INCR burst of three or more beats the disarmed copy issues on the
+recovery write and read at that word. Sixteen cells are pinned on every seed: each code on the read
+and on the write of the bridge and of the SEP system bus, on the first, middle and last beat of an
+iDMA read burst and on the last beat of an iDMA write burst. Two more are drawn from the seed. An
+iDMA cell's burst is the first INCR burst of three or more beats the disarmed copy issues on the
 cell's side: with the ``CONFIG`` this test writes, no burst crosses a 2 KiB-aligned boundary and
 read and write bursts are formed in lockstep (``dma_ctrl.rdl`` ``CONFIG``), so a block that
 straddles such a boundary is issued as two or three bursts and the first can be one beat. Every
@@ -163,7 +166,8 @@ SB_ACCESS_64 = 3
 BRIDGE, IDMA, SEP = "bridge", "idma", "sep"
 READ, WRITE = "r", "w"
 SINGLE, FIRST, MIDDLE, LAST = "single", "first", "middle", "last"
-# (initiator, direction, code, beat class) issued on every seed beside the drawn cells.
+# (initiator, direction, code, beat class) issued on every seed beside the drawn cells: every read
+# beat class and every write initiator with both codes.
 PINNED_CELLS = (
     (BRIDGE, READ, SLVERR, SINGLE),
     (BRIDGE, WRITE, DECERR, SINGLE),
@@ -173,6 +177,14 @@ PINNED_CELLS = (
     (IDMA, WRITE, DECERR, LAST),
     (SEP, READ, DECERR, SINGLE),
     (SEP, WRITE, SLVERR, SINGLE),
+    (BRIDGE, READ, DECERR, SINGLE),
+    (BRIDGE, WRITE, SLVERR, SINGLE),
+    (IDMA, READ, DECERR, FIRST),
+    (IDMA, READ, SLVERR, MIDDLE),
+    (IDMA, READ, DECERR, LAST),
+    (IDMA, WRITE, SLVERR, LAST),
+    (SEP, READ, SLVERR, SINGLE),
+    (SEP, WRITE, DECERR, SINGLE),
 )
 DRAWN_CELLS = 2
 # Draws of one page, one payload or one copy image before the run fails.
@@ -367,7 +379,7 @@ def _covered(phases, lo: int, hi: int) -> int:
 
 
 class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
-    """Responder codes on drawn beats reach the bridge and the SEP bus; the iDMA is logged."""
+    """Responder codes on drawn beats reach the bridge and the SEP bus; the iDMA copy completes."""
 
     def __init__(self, test) -> None:
         super().__init__(test)
@@ -412,7 +424,7 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
                 "expired": int(not done),
             }
         )
-        if not done and kind != "dma_obs":
+        if not done:
             raise AssertionError(
                 f"TIMEOUT {kind} {label}: bound={bound} {unit} used={used} {unit} last={last}"
             )
@@ -712,12 +724,25 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
             MIDDLE: (1 + (cell["mid"] - 1) % (len(beats) - 2)) if cell["mid"] else len(beats) // 2,
         }[cell["beat"]]
         word = beats[k]
+        # The destination is cleared, so a word the errored copy does not write reads 0. An
+        # errored read beat returns the cell's recovery payload, which no image word equals; the
+        # responder does not store an errored write beat.
+        self.mem.write(dst, bytes(COPY_LENGTH))
         self.mem.inject_error(
-            word, CODE_RESP[code], read=direction == READ, write=direction == WRITE
+            word,
+            CODE_RESP[code],
+            read=direction == READ,
+            write=direction == WRITE,
+            rdata=cell["rec"] if direction == READ else 0,
+        )
+        offset = word - (src if direction == READ else dst)
+        errored = cell["rec"] if direction == READ else 0
+        want_dst = (
+            image[:offset] + errored.to_bytes(WORD_BYTES, "little") + image[offset + WORD_BYTES :]
         )
         armed = self._armed()
         mark = self.tap.mark()
-        _, launched = await self._dma_launch()
+        baseline, launched = await self._dma_launch()
         hit: list = []
 
         def target_done() -> bool:
@@ -756,14 +781,26 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
             want,
             evidence="CHK-EXTERR-BEAT",
         )
-        retired = await self._dma_poll("dma_obs", f"err copy {label}", launched)
+        await self._dma_poll("dma_done", f"err copy {label}", launched)
         status = await self._j2a_rd32(DMA_STATUS_0)
         await self._await_tap("tap_idle", f"after err copy {label}", self.tap.idle)
+        # Read again with the bus idle: a second retirement of the command would show here.
+        done = await self._j2a_rd32(DMA_DONE_0)
+        got_dst = self.mem.read(dst, COPY_LENGTH)
         self._log(
-            f"OBSERVATION iDMA after the {code} beat {label}: launched={launched} "
-            f"DONE_0={retired} STATUS_0=0x{status:x} dst_matches_image="
-            f"{self.mem.read(dst, COPY_LENGTH) == image}; no cited document states the iDMA "
-            "outcome of an error beat, logged only"
+            f"CHK-EXTERR-IDMA {label}: launched={launched} DONE_0 {baseline}->{done} "
+            f"dst word {offset // WORD_BYTES}=0x"
+            f"{int.from_bytes(got_dst[offset : offset + WORD_BYTES], 'little'):x} "
+            f"want=0x{errored:x} other words match={got_dst == want_dst}"
+        )
+        self._log(f"OBSERVATION iDMA STATUS_0 after the {code} beat {label}: 0x{status:x}")
+        sb.expect_eq(
+            f"CHK-EXTERR-IDMA the copy with the {code} beat retires once and the destination "
+            f"holds the returned read data or keeps the unstored write word, and the image "
+            f"elsewhere {label}",
+            (done, (done - baseline) & 0xFFFF_FFFF, got_dst.hex()),
+            (launched, 1, want_dst.hex()),
+            evidence="CHK-EXTERR-IDMA",
         )
         await self._mark(f"C{cell['index']}-ERR", f"inject {label} beat {k}")
 
@@ -934,7 +971,7 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
                 f"last={rec['last']}"
             )
         kinds = Counter(rec["kind"] for rec in self.sites)
-        expired = sum(rec["expired"] for rec in self.sites if rec["kind"] != "dma_obs")
+        expired = sum(rec["expired"] for rec in self.sites)
         idma = sum(1 for c in self.plan if c["initiator"] == IDMA)
         bridge_or_sep = len(self.plan) - idma
         sep = sum(1 for c in self.plan if c["initiator"] == SEP)
@@ -944,17 +981,15 @@ class smu_ext_in_error_inject_rand_test_seq(smu_dtp_sep_dm_sba_test_seq):
             expired,
             kinds["ext_resp"],
             kinds["dma_done"],
-            kinds["dma_obs"],
             kinds["tap_idle"],
             kinds["axi_in"],
             kinds["j2a"] > 0,
             kinds["sba"] > 0,
         )
-        want = (0, 4 * len(self.plan) + 1, idma, idma, idma, 1, True, sep > 0)
+        want = (0, 4 * len(self.plan) + 1, 2 * idma, idma, 1, True, sep > 0)
         self._log(
             f"CHK-TIMEOUT-PATHS: sites={len(self.sites)} kinds={dict(kinds)} expired={expired} "
-            f"cells idma={idma} bridge/sep={bridge_or_sep}; dma_obs is the logged window after "
-            "an errored copy, its expiry not a failure"
+            f"cells idma={idma} bridge/sep={bridge_or_sep}"
         )
         sb.expect_eq(
             "CHK-TIMEOUT-PATHS no bounded wait expired, tap/iDMA/ext_in waits per cell",

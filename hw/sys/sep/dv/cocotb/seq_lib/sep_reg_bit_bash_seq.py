@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import contextlib
 from collections import defaultdict
+from dataclasses import replace
 
 from env.sep_axi_agent import SepAxiOp
 from env.sep_seeded_rng import SepSeededRng
@@ -104,7 +105,6 @@ def esrc_reset_skip() -> frozenset[str]:
 RESET_EXCLUDE_SUFFIX: dict[str, str] = {
     "STATUS": "hw-driven",
     "READ_DATA": "FIFO",
-    "CMD": "trigger",
 }
 
 # Blocks the aggressive complement/all-ones bash may not enter, block-wide.
@@ -125,24 +125,22 @@ WRITE_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("SPI_CONTROLLER", None): "trigger",
 }
 
-# Registers whose write has a side effect beyond its own storage: it moves
-# the LSU, changes the fabric window, re-selects the entropy source, fires a
-# key wipe, or is not storage at all (read-only / write-once-set). No write
-# path may touch one, so write_reason and the masked storage touch both gate
-# on this table through side_effect_reason.
+# Registers whose write has a side effect beyond its own storage (it moves
+# the LSU, changes the fabric window, re-selects the entropy source or fires a
+# key wipe), or whose storage another test grades. No write path may touch one,
+# so write_reason and the masked storage touch both gate on this table through
+# side_effect_reason. What the RDL field contract states (read-only,
+# write-one-to-set) is refused before these rows by contract_write_reason;
+# dead_side_effect_rows keeps such a row out.
 SIDE_EFFECT_EXCLUDE: dict[tuple[str, str | None], str] = {
-    ("SEP_CPU_CTRL", "CLOCK_GATE_CTRL"): "side-effect",
+    ("SEP_CPU_CTRL", "CLOCK_GATE_CTRL"): "storage graded by sep_address_map_test",
     ("SEP_CPU_CTRL", "SEP_GLOBAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SEP_LOCAL_BASE_ADDR"): "side-effect: fabric remap",
-    ("SEP_CPU_CTRL", "SEP_REGION_SIZE"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SMU_GLOBAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SMU_REGION_SIZE"): "side-effect: fabric remap",
-    ("SEP_CPU_CTRL", "SEP_NMI_VEC_LOCK"): "woset lock",
     ("SEP_CPU_CTRL", "EXT_TRNG_SRC_SEL"): "side-effect: entropy mux",
-    ("SEP_CPU_CTRL", "EXT_TRNG_SRC_SEL_LOCK"): "woset lock",
     ("SEP_CPU_CTRL", "KM_WIPE_CTRL"): "trigger",
-    ("SEP_CPU_CTRL", "SEP_VERSION_ID"): "read-only",
-    ("SEP_CPU_CTRL", "SEP_SW_DEBUG"): "side-effect: debug",
+    ("SEP_CPU_CTRL", "SEP_SW_DEBUG"): "storage graded by sep_address_map_test",
 }
 
 # Write bash stays on blocks whose restore cannot redirect the LSU.
@@ -187,7 +185,6 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "KEY": "key material",
     "IV_": "key material",
     "WIPE": "trigger",
-    "PREFIX_": "multi-field encoding",
     "LOAD_CHECKSUM": "hw-produced result",
     "INSN_CNT": "engine-updated",
     # Labels follow the access vocabulary of sep_reg_meta (read-write, read-only, ...).
@@ -199,7 +196,7 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "WDOG_CTRL": "arms the watchdog",
     "WKUP_CTRL": "arms the wakeup timer",
     "SW_RESET": "trigger",
-    "CLEAR_INTR": "trigger",
+    "CLEAR_INTR": "selects the interrupt-clear writes of a handshake transfer",
 }
 
 # Exact names: enable-ish and multi-field CSRs the RDL declares as plain rw
@@ -209,22 +206,20 @@ _TOUCH_DENY_NAME: dict[str, str] = {
     # "Unsupported values are sanitized to REPCNT_HI", so a legal encoding lands
     # and any other reads back 0.
     "HT_WATERMARK_NUM": "enumerated selector; an unsupported value sanitizes",
-    "CTRL": "trigger",
+    # EDN and CSRNG CTRL enable the block; otbn.hjson CTRL: "Writes are ignored
+    # if OTBN is not idle".
+    "CTRL": "enables the block, or accepts a write only while the block is idle",
     "CFG": "multi-field encoding",
     "RANGE_VALID": "arms the range",
-    # Thresholds clamp to FIFO depth; export mask is wider than storage.
+    # axil_mailbox.rdl WIRQT / RIRQT: a value of MailboxDepth or more "gets
+    # reduced to MailboxDepth - 1", so most mask-legal values do not read back.
     "RIRQT": "clamped to FIFO depth",
     "WIRQT": "clamped to FIFO depth",
-    # Entropy CSRs need KMAC CFG / runtime; not plain POR storage.
-    "ENTROPY_PERIOD": "needs KMAC cfg",
-    "ENTROPY_REFRESH_THRESHOLD_SHADOWED": "needs KMAC cfg",
     # ABR key-vault read controls (kv_def.rdl `kv_read_ctrl_reg`, `swwe` on
     # every field). `read_en` is `hwclr` and "initiates copying of data from the
-    # key vault"; abr_ctrl.sv drives the software write enables: `read_en` and
-    # `read_entry` only while the engine is ready and no key-vault data is
-    # present, `pcr_hash_extend` and `rsvd` never. A written value does not
-    # read back, and a set `read_en` locks the API registers under the rest of
-    # the sweep. KV_MLKEM_SHAREDKEY_WR_CTRL is refused as key material above.
+    # key vault". Hardware decides when a write lands, so a written value has no
+    # stated readback, and a set `read_en` starts an operation under the rest
+    # of the sweep. KV_MLKEM_SHAREDKEY_WR_CTRL is refused as key material above.
     "KV_MLDSA_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
     "KV_MLKEM_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
     "KV_MLKEM_MSG_RD_CTRL": "starts a key-vault read; hw-gated write enable",
@@ -379,14 +374,39 @@ def dead_touch_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
     return sorted(row for row in rows if row not in seen)
 
 
+def dead_side_effect_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """``SIDE_EFFECT_EXCLUDE`` rows that decide no register of the inventory.
+
+    ``write_reason`` and the storage touch both ask the reset arms and the RDL
+    write arms before this table. A row that decides none names no register of
+    the model, or only registers that those arms or a more specific row refuse.
+    ``SepRegBitBashCfg`` raises on a non-empty answer.
+    """
+    seen: set[tuple[str, str | None]] = set()
+    for info in inventory:
+        if reset_reason(info) is not None or contract_write_reason(info) is not None:
+            continue
+        for key in ((info.block, info.name), (info.block, None)):
+            if key in SIDE_EFFECT_EXCLUDE:
+                seen.add(key)
+                break
+    return sorted(
+        f"{block}.{name or '*'}" for block, name in SIDE_EFFECT_EXCLUDE if (block, name) not in seen
+    )
+
+
 # Registers no write path may reach, whatever table or arm refuses them. Only
 # an RDL field property (``woset`` / ``wzc`` / ``woclr``, read-only,
 # singlepulse, read-clear) keeps each one out of a write, and a write would
-# set a lock, clear a status or fire a trigger, so the names are pinned here:
-# ``SepRegBitBashCfg`` raises when one is admitted to the write bash or the
-# storage touch, and when a pattern matches no register.
+# set a lock, move the fabric window, clear a status or fire a trigger, so the
+# names are pinned here: ``SepRegBitBashCfg`` and the order sweep raise when one
+# is admitted to the write bash or the storage touch, and when a pattern matches
+# no register.
 MUST_REFUSE_NAME: dict[str, str] = {
     "FIPS_LOCK": "sticky lock; setting it freezes the block for the rest of the run",
+    "SEP_NMI_VEC_LOCK": "write-one-to-set lock",
+    "EXT_TRNG_SRC_SEL_LOCK": "write-one-to-set lock",
+    "SEP_REGION_SIZE": "read-only size of the fabric window",
     "WKUP_CAUSE": "write-zero-to-clear status",
     "NOISE_OBS_CTRL": "write-only singlepulse flush inside the mask",
     "INTR_STATE": "W1C status",
@@ -561,6 +581,33 @@ def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
     return sorted(row for row, seen in hits.items() if not seen)
 
 
+def _access_bits(info: RegInfo, sw: str) -> int:
+    """Bits of the row's word in a field with software access ``sw``.
+
+    A hand-built row carries no instance and has none.
+    """
+    if info.inst is None:
+        return 0
+    bits = 0
+    for field in info.inst.fields:
+        if field.sw == sw:
+            bits |= field.mask
+    return (bits >> (32 * info.word)) & 0xFFFF_FFFF
+
+
+def readonly_bits(info: RegInfo) -> int:
+    """Bits of the row's word in a field that software can only read (sw=r)."""
+    return _access_bits(info, "r")
+
+
+def writeonly_bits(info: RegInfo) -> int:
+    """Bits of the row's word in a field that software can only write (sw=w).
+
+    No source states what such a bit reads, so no reset compare grades it.
+    """
+    return _access_bits(info, "w")
+
+
 def graded_bits(info: RegInfo) -> int:
     """Bits of the row's word that the write checks grade.
 
@@ -591,22 +638,33 @@ def nofield_bits(info: RegInfo) -> int:
 
     No source states their reset value, so ``reset_compare_mask`` leaves them
     out and ``check_reset`` logs their value as ``INFO-RESET-NOFIELD``. They
-    stay in ``graded_bits``: CHK-RO and CHK-BLOCK-TOUCH grade them as unchanged
-    by a write. A hand-built row carries no instance and has none.
+    stay in ``graded_bits``: in a row of the write or storage-touch walk, CHK-RO
+    or CHK-BLOCK-TOUCH grades them as unchanged by a write. A hand-built row carries no instance and has none.
     """
     if info.word != 0 or info.inst is None:
         return 0
     return ~_field_bits(info) & 0xFFFF_FFFF
 
 
+def restore_value(info: RegInfo, before: int) -> int:
+    """Expected word after the reset value is written back.
+
+    The reset value, with the value read before the first write on the word-0
+    bits that no field holds: no source states a reset value for those.
+    """
+    nofield = nofield_bits(info)
+    return (info.reset & ~nofield) | (before & nofield)
+
+
 def reset_compare_mask(info: RegInfo) -> int:
-    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits
-    and word-0 bits no field holds.
+    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits,
+    write-only-field bits and word-0 bits no field holds.
 
     Reserved fields stay in the compare (they read 0). Fields with no RDL reset
     leave it, because ``info.reset`` holds a generator placeholder for them.
     """
-    return graded_bits(info) & ~info.unreset & ~nofield_bits(info) & 0xFFFF_FFFF
+    ungraded = info.unreset | writeonly_bits(info) | nofield_bits(info)
+    return graded_bits(info) & ~ungraded & 0xFFFF_FFFF
 
 
 # Entropy-source sample-clock registers. Software changes a lane's clock source
@@ -632,8 +690,7 @@ def side_effect_reason(info: RegInfo) -> str | None:
     The side-effect half of write_reason, shared with the masked storage touch
     so the two gates cannot drift apart. Covers the registers whose write
     reaches past their own storage -- fabric and alias remap, outbound filter,
-    the entropy mux, the write-once-set locks -- plus the ones that are not
-    storage at all. FILTER_CONFIG carries a read-only field in the same word,
+    the entropy mux. FILTER_CONFIG carries a read-only field in the same word,
     so a full-mask compare on it measures the generator, not the DUT.
     """
     if info.name == "FILTER_CONFIG":
@@ -714,6 +771,14 @@ class SepRegBitBashCfg:
                 "model, or already refused by the RDL field contract): " + ", ".join(dead)
             )
 
+        dead = dead_side_effect_rows(walk.words)
+        if dead:
+            raise RuntimeError(
+                "side-effect exclusions that decide no register (not in the register "
+                "model, or already refused by a reset arm, the RDL field contract or a "
+                "more specific row): " + ", ".join(dead)
+            )
+
         broken = must_refuse_violations(walk.words)
         if broken:
             raise RuntimeError("must-refuse list: " + "; ".join(broken))
@@ -765,7 +830,7 @@ class SepRegBitBashCfg:
             )
 
         # Masked storage touch: every register that is plain storage AND whose
-        # write has no side effect. touch_reason alone would admit the
+        # write is on no side-effect exclusion. touch_reason alone would admit the
         # outbound-filter, alias-remap and fabric-remap banks, so the two
         # halves are ANDed and the side-effect half is the shared predicate,
         # not a second copy of the tables.
@@ -839,6 +904,10 @@ class SepRegBitBash:
         self.write_ok = 0
         self.lands_ok = 0
         self.touch_ok = 0
+        # Touches that also wrote word-0 bits no field holds.
+        self.touch_nofield = 0
+        # Touches that also wrote bits of a field software can only read.
+        self.touch_readonly = 0
         # Falsifiable-only tallies, reported separately from the register
         # count. ro_ok counts registers with out-of-mask bits that are not
         # reserved, the only bits CHK-RO grades; reserved_ok counts registers
@@ -851,6 +920,8 @@ class SepRegBitBash:
         # bits [2:0] are pinned by that model compare, not by the move, so
         # they are not full-mask CHK-WRITE-LANDS evidence.
         self.lands_upper_ok = 0
+        # Inbound START/END writes that the same-beat wrap changed on readback.
+        self.rounded_ok = 0
         # All-ones writes that read back every software-usable bit set.
         self.lands_ones_ok = 0
         # Registers cleared before the all-ones write because they already
@@ -936,8 +1007,8 @@ class SepRegBitBash:
             self.reset_masked += 1
             self.log.info(
                 "INFO-RESET-MASKED %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
-                "mask 0x%08x (unreset-field bits 0x%08x and bits with no "
-                "field 0x%08x not graded) chk=CHK-RESET",
+                "mask 0x%08x (unreset-field bits 0x%08x, write-only-field bits "
+                "0x%08x and bits with no field 0x%08x not graded) chk=CHK-RESET",
                 info.block,
                 info.label,
                 info.addr,
@@ -945,6 +1016,7 @@ class SepRegBitBash:
                 info.reset,
                 keep,
                 info.unreset,
+                writeonly_bits(info),
                 (~graded_bits(info) | nofield) & 0xFFFF_FFFF,
             )
         if nofield:
@@ -966,13 +1038,9 @@ class SepRegBitBash:
         inbound = _is_inbound_addr(info)
         mask = write_mask(info)
         # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
-        # bits, so each fails on its own fault. A register with no
-        # software-usable field (mask 0) has no reserved compare: its RDL
-        # `reserved` field is sw=rw storage (TIMEOUT_COUNT_*) and reads back
-        # what was written. A register whose write mask drops a field has none
-        # either.
+        # bits, so each fails on its own fault.
         graded = graded_bits(info)
-        rsvd = info.reserved & graded if mask != 0 and mask == info.mask else 0
+        rsvd = info.reserved & graded
         ro = ~(mask | rsvd) & graded
 
         def check_reserved(after: int, step: str) -> None:
@@ -1011,14 +1079,13 @@ class SepRegBitBash:
             )
             if ro:
                 self.ro_ok += 1
-            if mask != 0:
-                landed = moved & mask
-                assert landed == mask, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} mask "
-                    f"0x{mask:08x} moved 0x{landed:08x} "
-                    f"(before 0x{entry:08x} after 0x{after:08x})"
-                )
-                self.lands_ok += 1
+            landed = moved & mask
+            assert landed == mask, (
+                f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} mask "
+                f"0x{mask:08x} moved 0x{landed:08x} "
+                f"(before 0x{entry:08x} after 0x{after:08x})"
+            )
+            self.lands_ok += 1
             return after
 
         async def clear_before_ones(entry: int) -> int:
@@ -1032,7 +1099,7 @@ class SepRegBitBash:
                 expected = inbound_addr_expected(info.name, 0)
                 pat = 0
             else:
-                if mask == 0 or entry & mask != mask:
+                if entry & mask != mask:
                     return entry
                 pat = entry & ~mask & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
@@ -1076,13 +1143,33 @@ class SepRegBitBash:
                 f"CHK-RO FAIL: {info.block}.{info.label} all-ones moved outside mask "
                 f"and reserved 0x{leaked:08x}"
             )
-            if mask != 0:
-                assert after & mask == mask, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} all-ones read "
-                    f"0x{after:08x} mask 0x{mask:08x}"
-                )
-                self.lands_ones_ok += 1
+            assert after & mask == mask, (
+                f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} all-ones read "
+                f"0x{after:08x} mask 0x{mask:08x}"
+            )
+            self.lands_ones_ok += 1
             return after
+
+        async def do_round() -> None:
+            """Write the peer's beat with every granule bit opposite to its wrap value.
+
+            The rounded value is the reset value, so an all-ones write goes first:
+            a dropped rounding write then reads back all ones.
+            """
+            round_pat = _GRANULE if info.name == "START_ADDR" else 0
+            for pat in (0xFFFF_FFFF, round_pat):
+                expected = inbound_addr_expected(info.name, pat)
+                wr = await self._wr(info.addr, pat, name=f"{tag}_round")
+                assert wr == 0, (
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} rounding write resp={wr}"
+                )
+                rd, after = await self._rd(info.addr, name=f"{tag}_round")
+                assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} rounding read resp={rd}"
+                assert after == expected, (
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} rounding wrote "
+                    f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x}"
+                )
+            self.rounded_ok += 1
 
         if ones_first:
             mid = await do_ones(before)
@@ -1095,16 +1182,24 @@ class SepRegBitBash:
         assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} restore write resp={wr}"
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
         assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} restore read resp={rd}"
-        assert got & graded == info.reset & graded, (
+        want = restore_value(info, before)
+        assert got & graded == want & graded, (
             f"CHK-WRITE FAIL: {info.block}.{info.label} restore read 0x{got:08x} "
-            f"!= reset 0x{info.reset:08x} under mask 0x{graded:08x}"
+            f"!= 0x{want:08x} (reset 0x{info.reset:08x}) under mask 0x{graded:08x}"
         )
         self.write_ok += 1
+        if inbound:
+            await do_round()
 
-    async def touch_write(self, info: RegInfo, x: int) -> int:
+    async def touch_write(self, info: RegInfo, x: int) -> tuple[int, int]:
         """RW storage proof: write ``x``, check ``(read & mask) == (x & mask)``.
 
-        Returns the readback the compare graded, before the restore.
+        The word-0 bits that no field holds, and the bits of a field that
+        software can only read, are written with the complement of their value
+        before the write, so a register that stores one moves it.
+
+        Returns the value written and the readback the compare graded, before
+        the restore.
 
         Inbound-filter START/END compare against the same-beat wrap model
         instead of ``x``: the peer is at reset here (each touch restores before
@@ -1120,6 +1215,9 @@ class SepRegBitBash:
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
             f"resp={resp} before write"
         )
+        nofield, readonly = nofield_bits(info), readonly_bits(info)
+        flip = nofield | readonly
+        x = (x & ~flip) | (~before & flip)
         wr = await self._wr(info.addr, x, name=f"{tag}_wr")
         assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} write resp={wr}"
         if shadowed:
@@ -1150,12 +1248,15 @@ class SepRegBitBash:
             )
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
         assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore read resp={rd}"
-        assert got & graded == info.reset & graded, (
+        want = restore_value(info, before)
+        assert got & graded == want & graded, (
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore read "
-            f"0x{got:08x} != reset 0x{info.reset:08x} under mask 0x{graded:08x}"
+            f"0x{got:08x} != 0x{want:08x} (reset 0x{info.reset:08x}) under mask 0x{graded:08x}"
         )
         self.touch_ok += 1
-        return after
+        self.touch_nofield += nofield != 0
+        self.touch_readonly += readonly != 0
+        return x, after
 
 
 def _selftest() -> None:
@@ -1374,6 +1475,27 @@ def _selftest() -> None:
     ro_ctrl = probe("AES", "CTRL", "r", 0, reset=0, mask=1, mask_all=1)
     assert "CTRL" in dead_touch_rows((ro_ctrl,))
 
+    # The same two cases for a side-effect row.
+    assert "SEP_CPU_CTRL.SEP_SW_DEBUG" in dead_side_effect_rows(())
+    sw_debug = probe("SEP_CPU_CTRL", "SEP_SW_DEBUG", "rw", 0, reset=0, mask=1, mask_all=1)
+    assert "SEP_CPU_CTRL.SEP_SW_DEBUG" not in dead_side_effect_rows((sw_debug,))
+    ro_debug = probe("SEP_CPU_CTRL", "SEP_SW_DEBUG", "r", 0, reset=0, mask=1, mask_all=1)
+    assert "SEP_CPU_CTRL.SEP_SW_DEBUG" in dead_side_effect_rows((ro_debug,))
+    # A row for a register that only a reset arm refuses is dead too, and a
+    # block-wide row is live as long as one register has no row of its own.
+    SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", "REFERENCE_COUNTER")] = "probe"
+    SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", None)] = "probe"
+    try:
+        counter = probe("SEP_CPU_CTRL", "REFERENCE_COUNTER", "rw", 0, reset=0, mask=1, mask_all=1)
+        other = probe("SEP_CPU_CTRL", "PKA_CTRL", "rw", 0, reset=0, mask=1, mask_all=1)
+        assert contract_write_reason(counter) is None
+        assert "SEP_CPU_CTRL.REFERENCE_COUNTER" in dead_side_effect_rows((counter,))
+        assert "SEP_CPU_CTRL.*" in dead_side_effect_rows((sw_debug,))
+        assert "SEP_CPU_CTRL.*" not in dead_side_effect_rows((sw_debug, other))
+    finally:
+        del SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", "REFERENCE_COUNTER")]
+        del SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", None)]
+
     # The RDL write arms that refuse the locks and the clear-on-write status
     # registers: a write-one-to-set bit and a write-zero-to-clear field under
     # the mask.
@@ -1437,6 +1559,15 @@ def _selftest() -> None:
     assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_F000
     assert nofield_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0x0000_0FFF
     assert graded_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
+    # A write-only field leaves the reset compare.
+    trigger = replace(
+        attrs,
+        fields=(
+            FieldSpec("enable", 0, 0, "rw", "r", "", "", False, False, 0),
+            FieldSpec("flush", 1, 1, "w", "r", "", "", True, False, 0),
+        ),
+    )
+    assert reset_compare_mask(word_row(trigger, 0, 0x3)) == 0x0000_0001
     assert nofield_bits(word_row(attrs, 1, 0x8FFF_FFFF)) == 0
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
     assert touch_reason(scratch) is None

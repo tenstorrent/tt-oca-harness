@@ -290,6 +290,11 @@
 // docs/SEP_TB_ARCH.adoc. See the force block in tb_top.sv.
 `SEP_TB_IN(logic [11:0], esrc_noise_stuck_en_i)
 `SEP_TB_IN(logic [11:0], esrc_noise_stuck_val_i)
+// ESRC ring-output inject. Default 0. While esrc_ring_noise_en_i is 1, the noise
+// output port of the ring oscillator array is forced to esrc_ring_noise_val_i,
+// bit i for ring i. Error inject, docs/SEP_TB_ARCH.adoc.
+`SEP_TB_IN(logic, esrc_ring_noise_en_i)
+`SEP_TB_IN(logic [11:0], esrc_ring_noise_val_i)
 // ESRC main state machine error-output inject. Default 0. While
 // esrc_main_sm_err_inject_i is 1, the error output of the entropy-source main
 // state machine, as entropy_source reads it (main_sm_err), is forced to 1. The
@@ -555,8 +560,8 @@
 // internal LSU bus, this path traverses the SEP inbound filter
 // (u_inbound_filter), which is block-by-default and is skipped
 // only when feat_ctrl.sep_debug=1. `sep_lcc_uvm_inbound_filter_gating_test` drives
-// it to prove external AXI is blocked (PROD) / allowed (PROD_DBG_1). Idle for
-// every other test (the agent drives these to a clean idle from t=0).
+// it to prove external AXI is blocked (PROD) / allowed (PROD_DBG_1). Idle
+// unless a test drives it (the agent drives these to a clean idle from t=0).
 // ------------------------------------------------------------------
 // Write address channel
 `SEP_TB_IN(logic [5:0], m_axi_awid)
@@ -660,9 +665,9 @@
 // pulses it to 0 to exercise wdt_rst_ni -> sep_cpu_reset_n.
 `SEP_TB_IN(logic, wdt_rst_ni_i)
 // EL2 debugger reset INPUT to the DUT (sep.sv dbg_rstb_i, a real sep primary
-// input). Default-driven 1 (deasserted) by sep_base_test; the CPU debug-reset
-// isolation test pulses it to 0 to prove it does NOT disturb the system/CPU
-// reset domain.
+// input). sep_base_test pulses it low during the cold reset and then holds it
+// at 1. sep_debug_master_target_matrix_test (CHK-DBG-RST) pulses it to 0 and
+// grades that the CPU and SEP resets stay released.
 `SEP_TB_IN(logic, dbg_rstb_i)
 `SEP_TB_OUT(logic, o_cpu_run_ack_o)  // core run acknowledge (XMR-tapped)
 `SEP_TB_OUT(logic, cpu_trace_valid_o)  // retired-instruction valid
@@ -748,7 +753,8 @@
 `SEP_TB_OUT(logic [1:0], aes_sec_params_o)
 // CSRNG gate inputs at the DRBG instance: the OTP enable of the software
 // application read (MuBi8) and the lifecycle hardware-debug enable (lc_tx_t).
-// Observation-only. User: sep_drbg_cmd_sequence_rand_test.
+// Observation-only. Users: sep_drbg_cmd_sequence_rand_test; the hardware-debug enable also
+// sep_lcc_demote_feat_ctrl_matrix_test and sep_sec_dis_override_test.
 `SEP_TB_OUT(logic [7:0], csrng_sw_app_read_en_o)
 `SEP_TB_OUT(logic [3:0], csrng_lc_hw_debug_en_o)
 // Count of SEP->SMC accesses that landed outside every register window the
@@ -825,6 +831,13 @@
 `SEP_TB_OUT(logic [255:0], km_abr_sk_key_o)
 `SEP_TB_OUT(logic, km_abr_sk_irq_status_o)
 `SEP_TB_OUT(logic, km_abr_sk_irq_enable_o)
+// KM-SHARE: one bit for each stored key-share word of the eight engine key
+// banks, the reduction OR of the word (1 = not zero, X = unknown). Banks in
+// DEST_VALID bit order from bit 0, in each bank share 0 then share 1, word 0
+// first: HMAC [0+:16], KMAC [16+:16], AES [32+:16], OTBN [48+:24],
+// MLDSA_SEED [72+:16], MLKEM_SEED_D [88+:16], MLKEM_SEED_Z [104+:16],
+// MLKEM_MSG [120+:16]. The ABR bits read 0 in the build without Adams Bridge.
+`SEP_TB_OUT(logic [135:0], km_share_nonzero_o)
 // KM-KPV: CTRL[s] at [4*s +: 4] in register bit order {seal, erase, lock_use,
 // lock_write}, and the stored KPV words in stored (physical) order,
 // word i at [32*i +: 32]. The stored words have no reset.
@@ -1007,6 +1020,10 @@
 `SEP_TB_OUT(logic [11:0], esrc_noise_bit_o)
 // Lane i: u_generator.detune, the effective ring-oscillator detune select.
 `SEP_TB_OUT(logic [11:0], esrc_detune_o)
+// Input ports of the ring oscillator array (u_entropy_rosc_array): bit 25
+// shared_detune_i, bit 24 shared_enable_i, bits 23:12 noise_detune_i, bits 11:0
+// noise_enable_i.
+`SEP_TB_OUT(logic [25:0], esrc_ring_ctrl_probe_o)
 // Lane i: u_decorrelator.noise_i, the decorrelator input bit of the lane.
 `SEP_TB_OUT(logic [11:0], esrc_decor_noise_o)
 // entropy_source window_wrap_pulse: 1 for the clk_i cycle that ends a
@@ -1308,6 +1325,9 @@
 // side, bit 0 the clk_i side
 // (u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd/_write).
 `SEP_TB_OUT(logic [1:0], refcnt_rst_n_probe_o)
+// Reset of the load-settled pulse synchronizer of the reference counter, on clk_i
+// (u_reference_counter_counter.u_sync_load_settled.u_dest.src_reset_n_reg_dst_clk).
+`SEP_TB_OUT(logic, refcnt_settle_rst_n_probe_o)
 // Output of the eFuse interface reset synchronizer
 // (u_efuse_interface_controller.u_reset_n_sync.sync_rst_no), the source of
 // sep_intermediate_reset_n. Read-only.
@@ -2047,6 +2067,9 @@
 // The packed 64-bit sep_efuse_map_lc_disable_reg_t feature-control decode,
 // read-only XMR.
 `SEP_TB_OUT(logic [63:0], lcc_feat_ctrl_probe_o)
+// feat_ctrl_o of sep: the registered feature-control vector (frontdoor DUT
+// output), one clk_i after the decode above, 0 in reset.
+`SEP_TB_OUT(logic [63:0], feat_ctrl_o)
 // lc_state_o of sep: the differentially encoded lifecycle state (frontdoor DUT
 // output).
 `SEP_TB_OUT(logic [2*sep_pkg::LcStateBitWidth-1:0], lc_state_probe_o)
@@ -2075,6 +2098,9 @@
 `SEP_TB_OUT(logic, dbg_disable_smc_otp_jtag2axi_o)
 `SEP_TB_OUT(logic, dbg_disable_sep_otp_jtag2axi_o)
 `SEP_TB_OUT(logic [$bits(sep_lifecycle_ctrl_pkg::dbg_disable_t)-1:0], dbg_disable_all_o)
+// DMI core enable at the sep_cpu input (read-only XMR): dmi_core_enable_i gated
+// with dbg_disable_o.stap_sep.
+`SEP_TB_OUT(logic, dmi_core_en_probe_o)
 // DFT-inserted fuse-path disables. Real DUT outputs (sep_wrapper), not
 // internal probes: no functional consumer and no CSR mirror. Disable
 // polarity: SEP is Case 3 AND sep_fuse_dbg (bit 2), inverted; SMC is

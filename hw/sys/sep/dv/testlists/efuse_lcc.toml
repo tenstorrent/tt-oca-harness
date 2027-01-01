@@ -34,10 +34,32 @@ tags = ["efuse"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # The shadow file takes the committed default image through the preload plusarg in
-# place of a sense; the leaf grades every readable shadow word against that image.
+# place of a sense; the leaf grades every readable shadow word against that image. The
+# OTP bank holds another image, so a sense of the bank does not pass.
 args = [
     "+skip_fuse_sense",
+    "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
     "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
+]
+
+[[tests]]
+name = "sep_efuse_shadow_preload_test_policy_locks"
+module = "efuse.sep_efuse_shadow_preload_test"
+seed = 1
+timeout_sec = 900
+tags = ["efuse", "lock"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+# The pre-sim hook builds out/sep_efuse.hex from the configuration, and the shadow file
+# takes that file through the preload plusarg. It sets both lock bits of every
+# signing-policy slot, which the preload loads as 0, and a mix of the other lock bits,
+# which it loads as staged. The OTP bank holds another image, whose lock words are 0, so a
+# sense of the bank does not pass.
+args = [
+    "+skip_fuse_sense",
+    "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
+    "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_policy_lock_preload.toml",
+    "+sep_shadow_reg_preload=out/sep_efuse.hex",
 ]
 
 [[tests]]
@@ -58,8 +80,9 @@ tags = ["lcc", "subsystem", "efuse", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # count=1 fails the first bank write after each reset, the floor the retry check
-# needs. percent stays 0: a random failure looks the same as the secure-TM guard
-# refusal. The LFSR seed keeps the one-shot reproducible.
+# needs. A failed write reads the same status as the secure-TM refusal, so percent
+# stays 0 and the leaf counts the fuse commands of the blocked starts. The LFSR seed
+# keeps the one-shot reproducible.
 args = [
     "+sep_efuse_prog_fail_count=1",
     "+sep_efuse_prog_fail_percent=0",
@@ -139,8 +162,8 @@ args = [
 ]
 
 [[tests]]
-# Lifecycle demote product: LC x DEMOTE_1/2 x a small DIS subset vs the FEAT_CTRL
-# golden. RAND-REP.
+# Lifecycle demote cells: LC x DEMOTE_1/2 x a small DIS subset (non-zero DIS at PROD
+# only) vs the FEAT_CTRL golden. RAND-REP.
 name = "sep_lcc_demote_feat_ctrl_matrix_test"
 module = "lcc.sep_lcc_demote_feat_ctrl_matrix_test"
 seed = 1
@@ -253,7 +276,8 @@ args = ["+secure_tm_lock"]
 
 [[tests]]
 # Both eFuse FSMs fail closed from an illegal state encoding. No frontdoor
-# stimulus reaches 2'b00 or 2'b11, so the test forces each for one cycle.
+# stimulus reaches the two codes outside the idle and waiting encodings, so the
+# test forces each for one cycle.
 name = "sep_efuse_illegal_state_fail_closed_test"
 module = "efuse.sep_efuse_illegal_state_fail_closed_test"
 seed = 1
@@ -267,7 +291,7 @@ target = "lsu_stub_all_live"
 # deposit that survives reset, so each sensed start state is its own leaf:
 # +lc_start must agree with the image dv_sim_prestage.py stages for that leaf
 # name, and the test fails if the sensed nibble disagrees. RANDCFG: tokens and
-# LC_STATE[31:8] only; the cells within a leaf are fixed, so no entry takes a reseed.
+# LC_STATE[23:8] only; the cells within a leaf are fixed, so no entry takes a reseed.
 # The seven sep_lcc_lc_state_w1s_* entries are plusarg-selected variants of
 # sep_lcc_lc_state_transition_matrix_test. See Naming Rules in docs/SEP_VPLAN.adoc.
 #
@@ -365,7 +389,8 @@ args = ["+lc_start=8", "+lc_transient_rma"]
 name = "sep_secure_tm_strap_sampling_test"
 module = "efuse.sep_secure_tm_strap_sampling_test"
 seed = 1
-# No reseed: every run runs all four events; the seed selects only the flip offset and their order.
+# No reseed: every run runs its whole event set (dbg_rstb_i on VCS only); the seed selects only the
+# flip offset and the event order.
 timeout_sec = 900
 tags = ["lcc", "efuse", "strap", "reset", "subsystem", "scan_secure_tm", "sep_spec_log", "lcc_gate_checks", "grades_spec_km_efuse_scan"]
 run_modes = ["no_cpu"]
@@ -412,9 +437,9 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Lifecycle integrity error: any corrupt state code word gives feature control 0 and the
-# error output, SEC_DIS overrides to all ones, and the JTAG lifecycle filter refuses
-# while its error flag is high. RAND-REP.
+# Lifecycle integrity error: a state code word with both rails at 0 or both at 1 on 1 to 4
+# pairs gives feature control 0 and the error output, SEC_DIS overrides to all ones, and the
+# JTAG lifecycle filter refuses while its error flag is high. RAND-REP.
 name = "sep_lcc_state_codeword_rand_test"
 module = "lcc.sep_lcc_state_codeword_rand_test"
 seed = 1
@@ -443,7 +468,8 @@ target = "lsu_stub_all_live"
 name = "sep_lcc_feat_ctrl_state_matrix_rand_test_rma_chiplet_c"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
-# No reseed: the plan, and so the stimulus, is fixed by the plan seed.
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
 timeout_sec = 900
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
@@ -459,7 +485,8 @@ args = [
 name = "sep_lcc_feat_ctrl_state_matrix_rand_test_test_dev_b"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
-# No reseed: the plan, and so the stimulus, is fixed by the plan seed.
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
 timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
@@ -475,7 +502,8 @@ args = [
 name = "sep_lcc_feat_ctrl_state_matrix_rand_test_prod_b"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
-# No reseed: the plan, and so the stimulus, is fixed by the plan seed.
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
 timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
@@ -483,6 +511,23 @@ target = "lsu_stub_all_live"
 args = [
   "+sep_pin_cell=prod_b",
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_feat_ctrl_prod_b.toml",
+]
+
+[[tests]]
+# Same module with leg E pinned, so each regression closes each debug bit of the fuse
+# DFT disables alone: the plan comes from plan seed 3, and the preload is that plan's t=0 image.
+name = "sep_lcc_feat_ctrl_state_matrix_rand_test_leg_e"
+module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
+seed = 1
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
+timeout_sec = 1800
+tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = [
+  "+sep_pin_cell=leg_e",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_feat_ctrl_leg_e.toml",
 ]
 
 [[tests]]
@@ -599,7 +644,7 @@ module = "efuse.sep_efuse_interface_status_rand_test"
 seed = 1
 # No reseed: every run walks the nine cases; the seed selects only order, slots and values.
 timeout_sec = 2400
-tags = ["efuse", "interface", "rand_rep", "subsystem", "sep_spec_log", "lcc_gate_checks", "logs_open_spec_value"]
+tags = ["efuse", "interface", "rand_rep", "subsystem", "sep_spec_log", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
@@ -684,7 +729,12 @@ args = [
 # Policy-slot lock rules: the twelve policy lock fuses sense as 0, the policy read locks
 # read 0 and block nothing, firmware-set policy write locks are set-only and refuse
 # programs, and shadow writes except REQUIRED_SIGNERS and REQUIRED_ALGS; a resense
-# clears them. Real fuse sense. Every leaf grades all six policy slots; the seed draws
+# clears them. The locks are set one at a time, in a drawn order and its reverse, so a
+# policy lock that closes another policy slot fails, and with all six set the open non-policy
+# neighbours still take a program and a shadow write (the read-locked one the program only).
+# JTAG reads, writes and programs follow the same rules, and
+# PIC source 34 pulses once per blocked shadow read or write over the whole run.
+# Real fuse sense. Every leaf grades all six policy slots; the seed draws
 # the control and reach slots, the unburned lock fuse, the field values and the bits.
 name = "sep_efuse_policy_lock_test"
 module = "efuse.sep_efuse_policy_lock_test"
@@ -722,9 +772,10 @@ target = "lsu_stub_all_live"
 
 [[tests]]
 # SEC_DIS match before and during sense, shadow hold and reset values under the match.
-# VCS only: the reset values of unreset shadow words need X. The JTAG reset override
-# resets the crypto engines without isolation, so +sep_edn_jtag_reset_waive turns the
-# crypto EDN request-hold checks off. RAND-REP.
+# VCS only: a four-state simulator shows an X on a compared match, shadow word or output
+# that has no known value; a two-state simulator can resolve it to 0, the value that these
+# checks expect. The JTAG reset override resets the crypto engines without isolation, so
+# +sep_edn_jtag_reset_waive turns the crypto EDN request-hold checks off. RAND-REP.
 name = "sep_sec_dis_timing_rand_test"
 module = "efuse.sep_sec_dis_timing_rand_test"
 seed = 1

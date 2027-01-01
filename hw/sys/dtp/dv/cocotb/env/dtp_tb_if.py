@@ -299,6 +299,14 @@ class DtpTbIf:
         """True when the build elaborates the TAP of the DUT (``JTAG_ENABLE`` at 1)."""
         return self.sample("cfg_jtag_enable") == 1
 
+    def has_test_rst_bypass(self) -> bool:
+        """True when the build sets ``JTAG_TEST_RST_BYPASS_ENABLE`` of the DUT to 1."""
+        return self.sample("cfg_test_rst_bypass_enable") == 1
+
+    def tlr_rst_bypassed(self) -> bool:
+        """True while test mode keeps the TAP resets off Test-Logic-Reset."""
+        return self.sample("tlr_rst_bypassed") == 1
+
     def check_dv_cfg(self) -> None:
         """Compare the configuration ``tb_top`` elaborated with this realization's copy."""
         mismatches: dict[str, tuple[int, int]] = {}

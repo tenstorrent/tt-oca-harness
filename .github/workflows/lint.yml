@@ -132,7 +132,7 @@ jobs:
           exit "$status"
 
   lint-sv-verilator:
-    name: lint-sv-verilator/${{ matrix.block }}
+    name: lint-sv-verilator/${{ matrix.name }}
     needs: [diff-class, setup-tools, setup-verilator]
     if: needs.diff-class.outputs.run_hardware_ci == 'true'
     runs-on: ubuntu-latest
@@ -141,7 +141,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        block: [aou, dtp, sep, smc, smu]
+        include:
+          - { name: aou, block: aou }
+          - { name: dtp, block: dtp }
+          - { name: sep, block: sep }
+          - { name: smc, block: smc }
+          - { name: smu, block: smu }
+          # Every preset holds the test-mode reset bypasses at 0, so only these rows
+          # elaborate the reset muxes that a bypass adds.
+          - { name: dtp-test-rst-bypass, block: dtp, param_flag: -GJTAG_TEST_RST_BYPASS_ENABLE=1 }
+          - { name: smc-test-rst-bypass, block: smc, param_flag: -GDM_TEST_RST_BYPASS_ENABLE=1 }
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -163,16 +172,16 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 \
             install -y --no-install-recommends libfl2
-      - name: Lint ${{ matrix.block }} (Verilator)
+      - name: Lint ${{ matrix.name }} (Verilator)
         id: lint
         shell: bash
         run: |
           set +e
-          sarif="$GITHUB_WORKSPACE/verilator_${{ matrix.block }}.sarif"
+          sarif="$GITHUB_WORKSPACE/verilator_${{ matrix.name }}.sarif"
           make ocah-lint-verilator-all \
             BLOCK="${{ matrix.block }}" \
-            OCAH_LINT_VERILATOR_EXTRA_FLAGS="--diagnostics-sarif-output $sarif" \
-            2>&1 | tee "lint_sv_verilator_${{ matrix.block }}.log"
+            OCAH_LINT_VERILATOR_EXTRA_FLAGS="--diagnostics-sarif-output $sarif ${{ matrix.param_flag }}" \
+            2>&1 | tee "lint_sv_verilator_${{ matrix.name }}.log"
           exit_code=${PIPESTATUS[0]}
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
           if [ ! -s "$sarif" ]; then
@@ -184,9 +193,9 @@ jobs:
       - uses: ./.github/actions/reviewdog-report
         continue-on-error: true
         with:
-          log-file: verilator_${{ matrix.block }}.sarif
+          log-file: verilator_${{ matrix.name }}.sarif
           format: sarif
-          name: lint-sv-verilator/${{ matrix.block }}
+          name: lint-sv-verilator/${{ matrix.name }}
       - name: Gate on Verilator exit status
         if: always() && steps.lint.outputs.exit_code != '0'
         run: |
@@ -650,7 +659,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install Verible
-        uses: chipsalliance/verible-actions-common/install-verible@main
+        uses: chipsalliance/verible-actions-common/install-verible@5430dd21cbfbb02b904f4d4474139e4d12a90ef8 # main (2025-09-17)
         with: { verible_version: v0.0-4080-ga0a8d8eb }
       - name: Lint SystemVerilog style (verible-verilog-lint)
         run: make ocah-lint-sv-verible 2>&1 | tee lint_sv_verible.log || true

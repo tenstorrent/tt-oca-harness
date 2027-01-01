@@ -26,20 +26,18 @@ schema_version = 1
 #     demand. The hours-long dual-SMC boot case belongs to `occp_rom`.
 #   * `held_out` -- leaves whose comparison the specification does not support,
 #     and leaves blocked by a filed RTL defect; each entry's comment states the
-#     disagreement or the defect in words. An observation leaf waiting on a
-#     specification ruling belongs here too: it passes, logs `OBS-*` lines for
-#     the disputed value and grades nothing about it; its comment states the
-#     open question in words and the VPLAN held-out table names the issue that
-#     holds the ruling.
+#     disagreement or the defect in words. A graded leaf whose rules leaves of
+#     `all` also grade may stay here and run on demand; its comment says so.
 #   * scope-named UVM groups -- UVM-only leaves excluded from `all` and
 #     `hosted` because those groups do not run the UVM framework. Each group is
 #     named for the verification scope it exercises (`csr_uvm_extended`,
 #     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`,
 #     `reset_uvm_extended`, `zeroer_uvm_extended`) and runs on demand.
 #     `uvm_extended` (not scope-named) collects the UVM leaves that run on Verilator or VCS;
-#     the two left out of it are kept on VCS, a four-state simulator, because each samples
-#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own,
-#     and `zeroer_uvm_extended` runs on VCS only.
+#     four are left out of it. Two are kept on VCS, a four-state simulator, because each
+#     samples DUT taps on every clock of its watch window with `$isunknown` as a check term of
+#     its own; `smc_zeroer_reset_during_operation_test` runs on VCS only; and
+#     `smc_uart_log_engine_clock_gate_test` has not been run on Verilator.
 #
 # `ci` marks the leaves a hosted runner can run to PASS; no entry here carries
 # it.
@@ -82,10 +80,10 @@ args = [
 ]
 
 [[tests]]
-# Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
-# hold is M, and an edge during a running sequence is ignored; reset_unit.rdl
-# names neither the clock nor the offset. The OBS-FLR lines record each
-# (N, M) leg; the CHK line grades liveness only.
+# Graded against reset_unit.rdl: the FLR pre-delay is N+1 clk_ref_i cycles, the
+# hold is M, and an edge during a running sequence is ignored. The
+# isolate-acknowledge and hold-edge leaves of `all` grade the same rules at
+# other counts; this one sweeps small counts, on demand.
 name = "smc_flr_counter_timing_obs_test"
 module = "smc_flr_counter_timing_obs_test"
 seed = 1
@@ -187,12 +185,25 @@ run_modes = ["smoke"]
 expect_fail = "an SPM write cut by a watchdog warm reset receives no B after the release and later writes with its AXI ID bits [2:0] never complete"
 expect_fail_match = "CHK-SPM-WRITE-CUT-BY-WARM-RESET FAIL"
 
+[[tests]]
+# Checks UART log fetches across UART clock-gate requests with a held SYS_OUT response.
+# SV-UVM only and kept on VCS: it has not been run on Verilator. No check term of its own
+# needs a four-state simulator.
+name = "smc_uart_log_engine_clock_gate_test"
+module = { uvm = "smc_uart_log_engine_clock_gate_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["uvm", "clock"]
+args = ["+SMC_UART_LOG_ENGINE_CLOCK_GATE_TEST_LOOPS=2"]
+
 [[groups]]
-# Register-clock gate mapping, traffic-bearing wakes and closure.
+# Register-clock gate mapping, wakes, closure and UART log-fetch completion.
 name = "cg_uvm_extended"
-expected_count = 1
+expected_count = 2
 tests = [
     "smc_fabric_reg_clock_gate_test",
+    "smc_uart_log_engine_clock_gate_test",
 ]
 
 [[tests]]
@@ -304,8 +315,8 @@ tests = [
 ]
 
 [[groups]]
-# Leaves whose comparison the specification does not support, and the
-# observation leaf waiting on a specification ruling; run on demand.
+# Leaves whose comparison the specification does not support, and the graded
+# FLR counter sweep whose rules `all` also grades; run on demand.
 name = "held_out"
 expected_count = 1
 tests = [

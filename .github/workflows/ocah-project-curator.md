@@ -29,11 +29,21 @@ concurrency:
   group: ocah-project-curator
   cancel-in-progress: false
 
+# A runtime import does not resolve the hyphenated needs.board-read expression.
+inlined-imports: true
+
 tools:
   github:
-    mode: remote
-    toolsets: [default, projects, actions]
-    github-token: ${{ secrets.GH_AW_READ_PROJECT_TOKEN }}
+    toolsets: [default, actions]
+
+jobs:
+  board-read:
+    uses: ./.github/workflows/project-291-read.yml
+    permissions:
+      contents: read
+      id-token: write
+  agent:
+    if: needs.board-read.outputs.board != ''
 
 post-steps:
   - name: Unwrap backtick-wrapped GitHub mentions
@@ -41,10 +51,23 @@ post-steps:
     env:
       GH_AW_SAFE_OUTPUTS: ${{ steps.set-runtime-paths.outputs.GH_AW_SAFE_OUTPUTS }}
     run: python3 "${GITHUB_WORKSPACE}/.github/scripts/unwrap_github_mentions.py"
+  # gh-aw v0.86.2 drops the worker name and inputs of a call_workflow item when it
+  # collects the agent output (github/gh-aw#58113). The raw output still has them.
+  - name: Restore the call_workflow fields
+    env:
+      GH_AW_SAFE_OUTPUTS: ${{ steps.set-runtime-paths.outputs.GH_AW_SAFE_OUTPUTS }}
+    run: |
+      out=/tmp/gh-aw/agent_output.json
+      jq --slurpfile raw "$GH_AW_SAFE_OUTPUTS" '.items |= map(
+        if .type == "call_workflow" then first($raw[] | select(.type == "call_workflow")) else . end
+      )' "$out" > "$out.new"
+      mv "$out.new" "$out"
 
 safe-outputs:
   staged: false
   report-failed-jobs: false
+  threat-detection:
+    continue-on-error: false
   mentions:
     allowed-collaborators: true
     allow-context: true
@@ -139,11 +162,9 @@ safe-outputs:
       - yiyiwuTT
       - zchenTT
       - ziuziakowska
-  update-project:
-    project: https://github.com/orgs/tenstorrent/projects/291
-    target-repo: tenstorrent/tt-oca-harness
-    github-token: ${{ secrets.GH_AW_WRITE_PROJECT_TOKEN }}
-    max: 100
+  call-workflow:
+    workflows: [project-291-write]
+    max: 1
   update-issue:
     target: "*"
     target-repo: tenstorrent/tt-oca-harness
@@ -204,8 +225,9 @@ Skip items where all of the following hold: fields complete, Curation state Mana
 present, and title and body in style. This keeps credit use bounded while guaranteeing nothing
 is permanently missed.
 
-There is no per-run count cap in the taxonomy. If a write budget is exhausted, apply newest
-items first and report how many remain.
+There is no per-run count cap in the taxonomy. Put the newest items first in every kind of
+write. When a limit is reached (150 entries for the board, or the max of another safe output),
+stop there and report how many items remain.
 
 Within the window, process in this priority order so field-fill work is never starved by
 cheaper Managed-stamp updates:
@@ -214,44 +236,48 @@ cheaper Managed-stamp updates:
 2. Items where fields are complete but Curation state is unset (stamp-Managed pass).
 3. All other window criteria (assignee, style).
 
-Skip Curation state = Locked. Skip protected authors. Skip protected milestones for Project
-field fills, title prefixes, assignments, and milestone backstop.
+Skip Curation state = Locked: no board entry, title, body, assignee, comment, or milestone.
+The board state below shows no Curation state for archived items and for open items it does not
+list at all, so skip those in the same way. The GitHub tools hide items of some outside
+authors: make no change for a listed item that they do not return, and report how many. Skip
+protected authors. Skip protected milestones for Project field fills, title prefixes,
+assignments, and milestone backstop.
 
 ## Shared project writes
 
-update_project is the only tool that writes Project 291, and one call does
-both jobs: it adds the item when it is missing, then sets the fields given.
-Call it with arguments in this shape:
+This is the board state, read just before this run. It is the only source for
+board values: this workflow has no other access to Project 291.
+
+${{ needs.board-read.outputs.board }}
+
+`-` means the field is empty. An issue or PR under "Not on the board" has no
+values yet.
+
+project_291_write is the only tool that writes Project 291. Collect all board
+changes of the run and call it ONE time, with the single argument `changes`: a
+string that holds a JSON list. Do not call it when there is no change. Never use
+the tool named call_workflow: it reports success but writes nothing.
 
 ```json
-{"project": "https://github.com/orgs/tenstorrent/projects/291",
- "content_type": "issue",
- "content_number": 1234,
- "target_repo": "tenstorrent/tt-oca-harness",
- "fields": {"Workstream": "RTL", "Subsystem": "SMC",
-            "Component": "General", "Curation state": "Managed"}}
+{"changes": "[{\"number\":1234,\"field\":\"Workstream\",\"value\":\"RTL\"},{\"number\":1234,\"field\":\"Curation state\",\"value\":\"Managed\"},{\"number\":1235}]"}
 ```
 
-`project` is that full URL in every call. A bare number (`291`) is rejected
-with "must be a full GitHub project URL": that is a malformed call, not a
-missing capability. `content_type` is `issue` or `pull_request` and
-`content_number` is that item's number.
+- One entry sets one field of one item. An item that is not on the board is
+  added first. An entry with only `number` just adds the item.
+- At most 150 entries and 10,000 characters. Write the list without spaces
+  between its parts, as above; the tool rejects a longer string.
+- `number` is the issue or PR number, as a number. Use no other keys.
+- `field` and `value` are exactly as under project.fields in
+  .github/issue-taxonomy.yml, including letter case.
+- Never `Target release`, and never `Curation state` = `Locked`. Only people set
+  these.
+- Give an entry only for a field that is empty now, and only one value per
+  field of an item.
+- No entry for an item that a person removed from the board.
 
-Use the field names and values in .github/issue-taxonomy.yml exactly. Names
-match case-insensitively, but a name or a single-select value that matches
-nothing on the board is created there rather than rejected, so a typo adds a
-field or an option to Project 291.
-
-Omit `operation`. Its two values, create_fields and create_view, build the
-board's own fields and views, which this workflow never does. Omitting it is
-what sets item fields.
-
-Read current values first, so a set field is never overwritten: `projects_list`
-with `method: list_project_items`, `owner: tenstorrent`, `owner_type: org`,
-`project_number: 291`, and `field_names` naming the fields you care about
-(Workstream, Subsystem, Component, Priority, Target release, Curation state).
-Without `field_names` the response carries item titles only, and every field
-then looks empty. Page with `perPage` and the `after` cursor.
+The write workflow checks the list before it writes. One wrong entry refuses
+the WHOLE list, and then nothing is written in this run. Check every entry
+against these rules before the call.
 
 Never report project item field writes as a missing tool.
 
@@ -304,8 +330,8 @@ that already has a taxonomy prefix.
 
 ## Issues
 
-Add the issue to Project 291 if it is missing; the update_project call in
-Shared project writes does that and the field fill together.
+Add the issue to Project 291 if it is missing. Its entries in the one call of
+Shared project writes do that and the field fill together.
 
 When reading a `[PREFIX/SUFFIX]` bracket title to derive Workstream and Subsystem, apply
 these normalizations before checking against the taxonomy allow-lists. Do not require an
@@ -388,8 +414,12 @@ comment: the opener knows they opened it.
 
 Emit this as the one noop message, even when other safe outputs already ran.
 
-By number: applied, skipped, needs-review, added to Project 291, assigned
-(issues and PRs separately), milestones set, title or body edited, PR bodies
-normalized, conflicts left untouched, remaining because the write budget ended.
-Name the window criterion used (last-run cutoff or state-driven). These counts
-are applied changes, not proposals.
+By number: applied, skipped, needs-review, assigned (issues and PRs separately),
+milestones set, title or body edited, PR bodies normalized, conflicts left
+untouched, remaining because a limit was reached. Name the window criterion used
+(last-run cutoff or state-driven). These counts are applied changes, not
+proposals.
+
+Report board changes separately, as proposed: items to add to Project 291 and
+fields to fill. The write workflow runs after this message, and its own log
+shows what it applied.

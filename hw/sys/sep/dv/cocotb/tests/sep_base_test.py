@@ -423,19 +423,38 @@ class sep_base_test(uvm_test):
             raise ValueError(f"{name} start phase {phase_ps} is not a whole, non-negative ps")
         period_ps = self._whole_ps(period_ns, f"{name} period")
         clk = Clock(getattr(dut, name), period_ps, units="ps")
+        task = None
         if not phase_ps:
-            task = cocotb.start_soon(clk.start())
+            started = clk.start()
+            # cocotb 1.x returns the clock coroutine; cocotb 2.x runs its own task.
+            if inspect.iscoroutine(started):
+                task = cocotb.start_soon(started)
         else:
 
             async def _delayed() -> None:
                 await Timer(int(phase_ps), units="ps")
                 started = clk.start()
-                # cocotb 1.x returns the clock coroutine; cocotb 2.x runs its own task.
                 if inspect.iscoroutine(started):
                     await started
 
             task = cocotb.start_soon(_delayed())
         self._clock_drivers[name] = (clk, task)
+
+    @staticmethod
+    async def _stop_clock(clk) -> None:
+        """Stop a cocotb 2.x clock; a cocotb 1.x clock ends with its own task.
+
+        Runs as a task of its own: the GPI clock of cocotb 2.0, the Verilator
+        default, runs on when stop() comes before the drive task that start() queued
+        has run. The tasks run in order, so that drive task has run when this one does.
+        """
+        stop = getattr(clk, "stop", None)
+        if stop is not None:
+            try:
+                stop()
+            except RuntimeError:
+                # The clock of a delayed start had not started yet.
+                pass
 
     def restart_clock(self, name: str, period_ns: float, phase_ps: int = 0, dut=None) -> None:
         """Stop the clock on pin ``name`` and start it again at ``period_ns``.
@@ -449,15 +468,9 @@ class sep_base_test(uvm_test):
         if name not in clocks:
             raise KeyError(f"restart_clock: {name} was not started by start_clocks")
         clk, task = clocks.pop(name)
-        stop = getattr(clk, "stop", None)
-        if stop is not None:
-            try:
-                stop()
-            except RuntimeError:
-                # cocotb 2.x: the clock of a delayed start had not started yet.
-                pass
-        if not task.done():
+        if task is not None and not task.done():
             task.cancel()
+        cocotb.start_soon(self._stop_clock(clk))
         self._start_clock(dut, name, period_ns, phase_ps)
 
     def bind_smc_responder(self, dut) -> None:
@@ -499,8 +512,8 @@ class sep_base_test(uvm_test):
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)
-        # EL2 debugger reset deasserted by default; the CPU debug-reset isolation
-        # test pulses it low itself.
+        # EL2 debugger reset deasserted by default; a debug-reset test pulses it
+        # low itself.
         self._set_if_exists(dut, "dbg_rstb_i", 1)
         self._set_if_exists(dut, "rst_vec_i", rst_vec)
         self._set_if_exists(dut, "esrc_noise_ext_i", 0)
@@ -556,6 +569,8 @@ class sep_base_test(uvm_test):
             "esrc_cntr_inject_bit_i",
             "esrc_noise_stuck_en_i",
             "esrc_noise_stuck_val_i",
+            "esrc_ring_noise_en_i",
+            "esrc_ring_noise_val_i",
             "ext_trng_drive_en_i",
             "ext_trng_tvalid_i",
             "ext_trng_tdata_i",
@@ -675,8 +690,8 @@ class sep_base_test(uvm_test):
         Every bring-up gates on this signal. With +skip_fuse_sense the RTL asserts
         the done flop ~1 cycle after reset release; without it the real 256-word
         sense runs and the sensed shadow is compared against the staged eFuse
-        image. A skip without ``+sep_efuse_preload`` leaves the shadow at its
-        reset (zero); a skip-mode leaf must not grade a shadow value.
+        image. A skip without ``+sep_shadow_reg_preload`` leaves the shadow at its
+        reset (zero, ``LC_STATE`` INVALID), and such a leaf must not grade a shadow value.
         """
         dut = cocotb.top
         for cycle in range(max_cycles):
@@ -806,7 +821,8 @@ class sep_base_test(uvm_test):
                 fired = await First(RisingEdge(done), FallingEdge(memif_rst_n), expiry)
             if fired is expiry:
                 raise AssertionError(
-                    "SRAM-INIT-TIMEOUT: pr_sram_init_done_o=0 with "
+                    f"FAIL-SRAM-INIT: {'SRAM still in reset' if in_reset else 'zeroing not done'}, "
+                    "pr_sram_init_done_o=0 with "
                     f"pr_sram_memif_rst_n_o={memif_rst_n.value} for {bound} clocks "
                     f"(bound {hold_bound} in reset, "
                     f"{_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN} out of reset); "
@@ -1547,11 +1563,17 @@ class sep_base_test(uvm_test):
         """
         m = self.jtag_axil_master()
         kwargs = {"check_response": False, "timeout_ns": timeout_ns}
-        if write:
-            result = await m.write_result(addr, wdata, **kwargs)
-            return result.resp, 0
-        result = await m.read_result(addr, **kwargs)
-        return result.resp, result.data
+        try:
+            if write:
+                result = await m.write_result(addr, wdata, **kwargs)
+            else:
+                result = await m.read_result(addr, **kwargs)
+        except AssertionError as exc:
+            raise AssertionError(
+                f"FAIL-AXI-NO-RESP j_axi {'write' if write else 'read'} @0x{addr:08x}: "
+                f"no response in {timeout_ns} ns"
+            ) from exc
+        return result.resp, 0 if write else result.data
 
     # --- entropy (ESRC->DRBG->CSRNG->EDN->KM) bring-up observers --------------
     # Shared poll/check helpers for any entropy-consumer test (the SEQUENCES that
@@ -1823,8 +1845,8 @@ class sep_base_test(uvm_test):
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
         mismatch or under-evidence stream. ``score_km`` defaults to True:
         CHK5_km grades every Key Manager word as a member of the CHK4-verified
-        genbits words and logs the beat order as OBS-KM-BEAT-ORDER (open
-        specification question). Set ``score_km="observe"`` for a consumer
+        genbits words and logs the beat order as INFO-KM-BEAT-ORDER.
+        Set ``score_km="observe"`` for a consumer
         whose pull order is not golden-predictable (e.g. real ``rom_main``): CHK1..CHK4
         stay strict, and CHK5 requires real KM tvalid&&tready beats without a
         bit-exact value compare.
@@ -1867,7 +1889,7 @@ class sep_base_test(uvm_test):
         await self.start_seq(SepEsrcEnableGeneratorsSeq("esrc_enable_gens"))
         if not await self.wait_seed_ready():
             await self.report_entropy_stall()
-            raise AssertionError("ESRC never produced a seed (drbg_seed_valid_o)")
+            raise AssertionError("FAIL-ESRC-NO-SEED: no seed from ESRC (drbg_seed_valid_o)")
         await self.drbg_sb.grade_ro_enable(self, GENERATORS_ON)
         self.drbg_sb.enable_chk5()
         await self.start_seq(SepEsrcEnableEdnSeq("esrc_enable_edn"))

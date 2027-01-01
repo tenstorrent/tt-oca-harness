@@ -69,7 +69,10 @@ lands, so that read can show a change (CTRL-SECDIS-FD-WR-LIVE). A JTAG read of
 the token block answers OKAY with the retained MATCH code before and after the
 denied accesses (CTRL-SECDIS-JTAG-LIVE). The external debug bus is watched
 around the writes and in a quiet window on each side of them and logged
-(INFO-SECDIS-DBG-BUS): no specification puts eFuse state on that bus.
+(INFO-SECDIS-DBG-BUS). SEP lane 15, bits [255:240], carries the eFuse controller
+flags and the read, program and sense FSM codes (hw/sys/smc/doc/dfd.adoc:175-176,
+:203); no text states the meaning of a flag bit or the value of an FSM code, so
+the line has no verdict.
 
 Before sense and before any token, on the first ``clk_i`` edge with ``rst_ni``
 high, ``lc_state_o`` reads the ``LC_STATE`` reset value 0x0F, the INVALID
@@ -77,12 +80,11 @@ encoding (CHK-LC-STATE-PORT). The debug and test gate ports are read in two
 windows with sense still open: before the token (SEC_DIS 0, the INVALID
 profile, every feature closed) and after the stopped-sense match (SEC_DIS 1,
 every feature open). ``dbg_disable_<path>_o`` has a stated level in both
-(CHK-DBG-DISABLE). No document states the level of ``sep_fuse_dft_disable_o``
-and ``smc_fuse_dft_disable_o``, so they are graded against two controls of the
-same leaf, read after the full sense: the fail-closed PROD profile (closed) and
-the post-sense match (open). The pre-sense read equals the closed control, the
-stopped-sense SEC_DIS read equals the open control, and the two controls differ
-(CHK-FUSE-DFT-CLASS); OBS-DTP-PORT-LEVEL logs the levels.
+(CHK-DBG-DISABLE). ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read
+1 when their path is disabled (doc/integrator/src/smu-sep.adoc:322-325, "1
+(disabled)") and 0 when it is open. They are graded in those two windows and in
+two more after the full sense, the fail-closed PROD profile (closed, 1) and the
+post-sense match (open, 0) (CHK-FUSE-DFT-CLASS).
 
 ``dbg_disable_o`` leaves ``sep_lifecycle_ctrl`` from flops on ``clk_i`` that
 reset to disabled; the two OTP JTAG2AXIL bits are constant 0 outside the flop
@@ -94,6 +96,20 @@ In the retained window the decode opens every gated path, yet while ``rst_ni``
 is low and at its release each gated port reads 1, and the first edge after
 the release loads the decode (CHK-DBG-DISABLE-RST).
 
+``feat_ctrl_o``, ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` leave
+``sep_lifecycle_ctrl`` from flops on ``clk_i`` too; ``feat_ctrl_o`` resets to all
+zeros and the two fuse DFT disables reset to 1 (lifecycle_controller.adoc:885-887,
+hw/sys/sep/doc/port_table.adoc:111, :113-114). The same two windows grade them:
+the match changes all 64 feature bits from 0 to 1, and in the retained window the
+decode is all ones and both fuse DFT paths are open, so each reset value differs
+from the decode. These four checks record a failure and the leaf runs on; the
+scenario raises for all of them at its end.
+
+The CSRNG ``lc_hw_debug_en_i`` input (``csrng_lc_hw_debug_en_o``) carries Case 3
+from flops on ``clk_i`` that reset to ``Off`` (the same section). It is read at
+the points of CHK-DBG-DISABLE (CHK-CSRNG-LC-DBG-EN) and of CHK-DBG-DISABLE-RST
+(CHK-CSRNG-LC-DBG-EN-RST) and graded against Case 3 of the feature-control golden.
+
 After a later full sense, a fresh match on the PROD image opens
 ``FEAT_CTRL`` with the ``TEST_EN`` strap at 0: the register and the
 feature-control probe are all ones and ``secure_tm_o`` is 0.
@@ -104,8 +120,9 @@ locks are in force (CTRL-SECDIS-LOCK-LIVE, otp_fuse_controller.adoc). The same
 two accesses then run with the SEC_DIS match held, and the locks still refuse
 them (CHK-SECDIS-LOCK-ACCESS, hw/sys/sep/doc/otp_fuse_controller.adoc:117-120).
 
-Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises;
-INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
+Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises, the
+CHK-FEAT-PORT-* and CHK-FUSE-DFT-RST/-LATENCY failures at the scenario end;
+INFO-SECDIS-DBG-BUS is a log line):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
                          lc_state_o == LC_STATE reset value 0x0F (INVALID)
@@ -113,17 +130,28 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
                          FEAT_CTRL closed
   CHK-DBG-DISABLE        sense open: every gated dbg_disable path 1 and the ungated
                          paths 0 before the token; every path 0 under the match
-  CHK-DBG-DISABLE-LATENCY  every clk_i edge from before the match to two edges
-                         after CHK-FEAT-PRESENSE: each dbg_disable port equals the
+  CHK-CSRNG-LC-DBG-EN    at the same two points: csrng_lc_hw_debug_en_o Off before the
+                         token, On under the match; any other value, X included, fails
+  CHK-DBG-DISABLE-LATENCY  every clk_i edge from before the match to the last edge
+                         of the 32-cycle window: each dbg_disable port equals the
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
                          one edge changes the decode (the match: old decode on that
                          edge, new decode one edge later)
+  CHK-FEAT-PORT-LATENCY  on the same edges: feat_ctrl_o equals lcc_feat_ctrl_probe_o
+                         on the edge before; one edge changes it from 0 to all ones
+  CHK-FUSE-DFT-LATENCY   on the same edges: both fuse DFT ports equal the decode of
+                         lcc_feat_ctrl_probe_o on the edge before; one edge changes
+                         the decode of both ports from 1 to 0
   CTRL-SECDIS-ZERO-LANDS a marker token with every word nonzero answers MISMATCH
-                         with sec_dis 0; the zero token after it answers MATCH, so
-                         its eight zero words replaced the marker words
+                         with sec_dis 0 and all eight token words then read
+                         0xffffffff at token_sdis_words_o; the zero token after it
+                         answers MATCH and all eight words then read 0 there, so its
+                         eight zero words replaced the marker words
   CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset: both
                          reset probes read 0 on every clk_i edge of a 32-cycle
-                         window with sense open (the cycle count is logged)
+                         window with sense open (the cycle count is logged), and on
+                         every clk_i edge from before the zero token to the last
+                         edge of the 32-cycle window, with the sec_dis rise inside
   CHK-FEAT-PRESENSE      at one clock after the match, with no override, sense not
                          done: lcc_feat_ctrl_probe_o all ones and
                          sep_cpu_reset_n_o = dbg_sep_reset_n_o = 0. Control window:
@@ -136,6 +164,15 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
                          0): on each edge with rst_ni low and at the release every
                          gated dbg_disable port 1, both OTP JTAG2AXIL ports 0; the
                          first clk_i edge after the release reads the decode
+  CHK-CSRNG-LC-DBG-EN-RST  in that pulse: csrng_lc_hw_debug_en_o Off on each edge with
+                         rst_ni low and at the release, On at the first clk_i edge
+                         after the release
+  CHK-FEAT-PORT-RST      in that pulse (decode all ones): feat_ctrl_o 0 on each edge with
+                         rst_ni low and at the release, the decode at the first
+                         clk_i edge after the release
+  CHK-FUSE-DFT-RST       in that pulse (decode 0, open): both fuse DFT ports 1 on each
+                         edge with rst_ni low and at the release, 0 at the first
+                         clk_i edge after the release
   CHK-RETAIN-*           the same five contracts after rst_ni with the token kept
   CHK-RETAIN-LC-RESET    after that rst_ni the LC_STATE word reads its reset value
                          0x0F (control: the word read a sensed value before it)
@@ -149,16 +186,17 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
   CTRL-SECDIS-FD-WR-LIVE a frontdoor write of REQUIRED_SIGNERS in that release lands
   CHK-SECDIS-LC-WR       the JTAG write of PROD to the INVALID LC_STATE word answers
                          SLVERR; the frontdoor read reads 0x0000000f
-  OBS-SECDIS-JTAG-TOKEN-RESP  the JTAG token presentations: accesses not answered
-                         OKAY (no TT text states their response code)
+  CHK-SECDIS-JTAG-TOKEN-RESP  each JTAG token presentation: every token word write,
+                         the go write and every match read answers OKAY
   CHK-DROP               a mismatch drops SEC_DIS
   CHK-SENSE-CONTROL      a healthy sense finishes inside each stuck window
   CHK-MISMATCH, CHK-NO-OVERRIDE  mismatch code and the fail-closed PROD FEAT_CTRL
   CTRL-SECDIS-LOCK-LIVE  SEC_DIS 0, both lock bits set at the shadow probe: the
                          SIP_UID word-0 read answers SLVERR with 0xBADCAB1E and the
-                         word is unchanged (acc=rd); the SYS_UID word-0 write answers
-                         SLVERR, the word is unchanged, and its read-back answers
-                         OKAY with the stored word (acc=wr)
+                         probe word equals the staged image word before and after it
+                         (acc=rd); the SYS_UID word-0 write answers SLVERR, the probe
+                         word equals the staged image word before and after it, and
+                         its read-back answers OKAY with that word (acc=wr)
   CHK-MATCH, CHK-OVERRIDE        match code and the all-ones FEAT_CTRL
   CHK-OVERRIDE-TM0       at CHK-OVERRIDE with the strap at 0 (control: CHK-HOOK):
                          FEAT_CTRL == lcc_feat_ctrl_probe_o == all ones, secure_tm_o == 0
@@ -166,17 +204,21 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
                          SEC_DIS 1 and the lock bit set right before and after the
                          SIP_UID read and the SYS_UID write
   CHK-SECDIS-LOCK-ACCESS with the match held, both locks still refuse: acc=rd
-                         SLVERR with 0xBADCAB1E; acc=wr SLVERR, probe word and
-                         read-back keep the staged word; source 34 rises once each
+                         SLVERR with 0xBADCAB1E; acc=wr SLVERR, and the read-back
+                         equals the staged image word; the probe word equals the
+                         staged image word before and after each access, and source 34
+                         rises once each
   CTRL-SECDIS-LOCK-WR-RB the read-back of the written SYS_UID word answers OKAY
-  CHK-FUSE-DFT-CLASS     each fuse DFT port: pre-sense read == closed control,
-                         stopped-sense SEC_DIS read == open control, controls differ
+  CHK-FUSE-DFT-CLASS     each fuse DFT port: 1 before sense and at the sensed PROD
+                         profile, 0 under the stopped-sense and the post-sense match
   CHK-DEACTIVATE, CHK-RESTORE    mismatch code and the PROD FEAT_CTRL again
 
-FCOV owner windows (``env/sep_fcov_gate.py``). The sampler holds each owned
-event as pending and samples it only on the rise of its bit of the pass label
-``ovr_pass``, which the leaf writes after the check of that event passes. A
-FAIL closes the window before the label, which drops the pending event.
+FCOV owner windows (``env/sep_fcov_gate.py``). ``cp_alone`` ``override_open``
+and ``x_secdis_stm_feat`` ``secure_tm_0`` are held as pending and sample only on
+the rise of their bit of the pass label ``ovr_pass``, which the leaf writes after
+the check of that event passes. A FAIL closes the window before the label, which
+drops the pending event. ``cp_presense_port`` and the ``x_cond_gate`` cells sample
+at their condition while the owner window is open.
 
 * From before the first ``rst_ni`` release to the stopped-sense gate read: the
   port value at the first clock after the release
@@ -202,6 +244,7 @@ pass label rises, so its pending ``x_secdis_stm_feat`` event drops: there
 from __future__ import annotations
 
 from collections.abc import Awaitable
+from typing import NamedTuple
 
 import cocotb
 import pyuvm
@@ -210,7 +253,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import SepBitWatch
 from env.sep_efuse_image import LC_FIELD_MASK, SepEfuseImage, lc_encode
 from env.sep_efuse_plan import field_word, shadow_addr
-from env.sep_efuse_test_lib import SepEfuseFd, shadow_word
+from env.sep_efuse_test_lib import SepEfuseFd, probe_word, shadow_word, sig_bits
 from env.sep_fabric_common import RESP_OKAY, RESP_SLVERR, resp_name
 from env.sep_fcov_gate import (
     OVR_PASS_ALONE_OPEN,
@@ -222,11 +265,13 @@ from env.sep_fcov_gate import (
 from env.sep_lcc_golden import (
     DBG_DISABLE_FIELDS,
     LC_PROD,
+    LC_TX_OFF,
     M64,
     dbg_disable_expected,
     feat_ctrl_expected,
     fuse_dft_disable_expected,
     is_invalid_lc,
+    lc_hw_debug_en_expected,
     lc_state_name,
 )
 from env.sep_locked_field_irq import DENY_DATA_MARKER, IRQ_LOCKED_FIELD
@@ -257,8 +302,9 @@ _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _MATCH_TOKEN = 0
 _MISMATCH_TOKEN = 1
 # Every 32-bit word nonzero: a zero-token presentation that drops any word
-# write leaves a marker word in place and cannot hash to SHA-256(0).
+# write leaves a marker word in place, which the word readback shows.
 _MARKER_TOKEN = (1 << 256) - 1
+_TOKEN_WORDS = 8
 # hw/sys/sep/doc/lifecycle_controller.adoc: the OTP controller initializes
 # the shadow output to the INVALID encoding (4'b1111), and the life-cycle
 # controller produces the INVALID feature-control profile before sensing
@@ -269,8 +315,8 @@ _WITHHELD_LC = 0xF
 _TB_SEC_DIS_DIGEST = 0x66687AADF862BD776C8FC18B8E9F8E20089714856EE233B3902A591D0D5F2925
 _M32 = 0xFFFF_FFFF
 # Cycles the debug bus is watched after the last JTAG write of the event window,
-# and the floor of each quiet window (a quiet window is also at least twice the
-# event window).
+# the first quiet window, and the floor of the second (the second is also at least
+# twice the event window).
 _DBG_SETTLE_CYCLES = 16
 _DBG_QUIET_CYCLES = 256
 # Clocks the stopped-sense SEC_DIS condition holds before the gate ports are read;
@@ -363,6 +409,40 @@ def _dbg_word(bits: dict[str, int]) -> str:
     return "".join(str(bits[n]) for n in DBG_DISABLE_FIELDS)
 
 
+class _PortSample(NamedTuple):
+    """One sample of the registered outputs; the ports are bit strings, so X and Z stay visible."""
+
+    rst: int
+    done: int
+    sec_dis: int
+    feat: int  # lcc_feat_ctrl_probe_o, the decode before the flops
+    feat_port: str
+    dft_ports: str  # in _FUSE_DFT_PORTS order
+
+
+def _dft_decode(feat: int) -> str:
+    """Both fuse DFT disables that ``feat`` gives, in ``_FUSE_DFT_PORTS`` order."""
+    want = fuse_dft_disable_expected(feat)
+    return "".join(str(want[n]) for n in _FUSE_DFT_PORTS)
+
+
+# Check name stem, observed port bits, golden port bits for a decode, and reset value
+# (lifecycle_controller.adoc:885-887) of each registered output.
+_REG_PORTS = (
+    ("CHK-FEAT-PORT", lambda s: s.feat_port, lambda feat: f"{feat:064b}", "0" * 64),
+    ("CHK-FUSE-DFT", lambda s: s.dft_ports, _dft_decode, "11"),
+)
+
+
+def _show(bits: str) -> str:
+    """A known 64-bit value in hex; a short value, or one with an X or Z bit, in binary."""
+    return f"0x{int(bits, 2):016x}" if len(bits) == 64 and set(bits) <= {"0", "1"} else f"0b{bits}"
+
+
+# Eight token words, the go and at least one match read.
+_TOKEN_ACCESSES_MIN = 10
+
+
 class _CountedTokenSeq(SepRmaTokenMatchSeq):
     """Token presentation that counts the Idle (0x00) status reads after its go.
 
@@ -372,13 +452,15 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
     one, gave the code it returns.
 
     With ``jtag`` set, every access goes through that JTAG AXI-Lite op instead
-    of the LSU sequencer, and each non-OKAY response is kept in ``bad_resp``.
+    of the LSU sequencer and is counted in ``jtag_accesses``, and each non-OKAY
+    response is kept in ``bad_resp``.
     """
 
     def __init__(self, kind: int, token: int, jtag=None) -> None:
         super().__init__(kind, token)
         self.idle_reads = 0
         self._jtag = jtag
+        self.jtag_accesses = 0
         self.bad_resp: list[tuple[str, int, int]] = []
 
     async def _write(self, addr: int, data: int, label: str) -> None:
@@ -386,6 +468,7 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
             await super()._write(addr, data, label)
             return
         resp, _ = await self._jtag(write=True, addr=addr, wdata=data)
+        self.jtag_accesses += 1
         if resp != RESP_OKAY:
             self.bad_resp.append((label, addr, resp))
 
@@ -394,6 +477,7 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
             raw = await super()._read(addr, label)
         else:
             resp, raw = await self._jtag(write=False, addr=addr)
+            self.jtag_accesses += 1
             if resp != RESP_OKAY:
                 self.bad_resp.append((label, addr, resp))
         if label == "token_match" and (raw & _STATUS_MASK) >> _STATUS_LSB == 0:
@@ -405,6 +489,15 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
 class sep_sec_dis_override_test(sep_base_test):
     """Match opens FEAT_CTRL but does not release the sense-gated reset."""
 
+    required_evidence = (
+        "CHK-CSRNG-LC-DBG-EN",
+        "CHK-CSRNG-LC-DBG-EN-RST",
+        "CHK-FEAT-PORT-LATENCY",
+        "CHK-FEAT-PORT-RST",
+        "CHK-FUSE-DFT-LATENCY",
+        "CHK-FUSE-DFT-RST",
+    )
+
     async def _present(self, token: int) -> _CountedTokenSeq:
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token)
         await self.start_seq(seq)
@@ -415,20 +508,29 @@ class sep_sec_dis_override_test(sep_base_test):
 
         otp_fuse_controller.adoc, Shadow Register and JTAG Access Control: the
         held INVALID state before sense restricts JTAG to the eFuse MMR token
-        block, and every token presentation access is inside that block. No TT
-        text states the response code of an access inside the block, so
-        ``OBS-SECDIS-JTAG-TOKEN-RESP`` logs every access that did not answer
-        OKAY. The match code the caller grades shows that the go reached the
-        block; CTRL-SECDIS-ZERO-LANDS shows that the token words reached it.
+        block, and every token presentation access is inside that block. Every
+        other JTAG access completes with SLVERR, so each of these answers OKAY
+        (CHK-SECDIS-JTAG-TOKEN-RESP). The match code the caller grades shows
+        that the go reached the block; CTRL-SECDIS-ZERO-LANDS reads the token
+        words of the marker and of the zero token back at the token registers.
         """
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token, jtag=self.jtag_axil_op)
-        await seq.body()
-        self.logger.info(
-            "OBS-SECDIS-JTAG-TOKEN-RESP %s non_okay=%d %s",
-            label,
-            len(seq.bad_resp),
-            ", ".join(f"({lb}, 0x{a:08x}, {r})" for lb, a, r in seq.bad_resp) or "-",
+
+        def _line() -> str:
+            bad = ", ".join(f"({lb}, 0x{a:08x}, {r})" for lb, a, r in seq.bad_resp) or "-"
+            return f"{label} accesses={seq.jtag_accesses} non_okay={len(seq.bad_resp)} {bad}"
+
+        try:
+            await seq.body()
+        except AssertionError:
+            # A refused access can also stop the match poll; name the refusal.
+            if seq.bad_resp:
+                self.logger.error("CHK-SECDIS-JTAG-TOKEN-RESP FAIL: %s", _line())
+            raise
+        assert seq.jtag_accesses >= _TOKEN_ACCESSES_MIN and not seq.bad_resp, (
+            f"CHK-SECDIS-JTAG-TOKEN-RESP FAIL: {_line()}"
         )
+        self.logger.info("CHK-SECDIS-JTAG-TOKEN-RESP PASS: %s", _line())
         return seq
 
     async def _check_feat(self, sec_dis: int, label: str) -> int:
@@ -675,6 +777,51 @@ class sep_sec_dis_override_test(sep_base_test):
             ",".join(DBG_DISABLE_FIELDS),
         )
         self._gates[window] = (ports, feat)
+        self._check_csrng_dbg_en(window, feat)
+
+    @staticmethod
+    def _csrng_dbg_en() -> str:
+        """The CSRNG ``lc_hw_debug_en_i`` input as a bit string; X and Z stay visible."""
+        return str(cocotb.top.csrng_lc_hw_debug_en_o.value)
+
+    def _check_csrng_dbg_en(self, window: str, feat: int) -> None:
+        """CHK-CSRNG-LC-DBG-EN: the CSRNG debug enable against Case 3 of the golden ``feat``."""
+        got = self._csrng_dbg_en()
+        want = lc_hw_debug_en_expected(feat)
+        fields = f"window={window} csrng_lc_hw_debug_en=0b{got} golden=0b{want} feat=0x{feat:016x}"
+        assert got == want, f"CHK-CSRNG-LC-DBG-EN FAIL: {fields}"
+        self.logger.info("CHK-CSRNG-LC-DBG-EN PASS: %s", fields)
+
+    def _check_csrng_dbg_en_rst(self, held: list[str], first: str) -> None:
+        """CHK-CSRNG-LC-DBG-EN-RST: ``Off`` under ``rst_ni``, the decode one clk_i after it.
+
+        ``held`` is the input on each clk_i edge with ``rst_ni`` low and at the
+        release, ``first`` on the first edge after the release. SEC_DIS is 1 in
+        the whole pulse, so Case 3 of the feature-control golden is open and the
+        reset level differs from the decode.
+        """
+        label = "CHK-CSRNG-LC-DBG-EN-RST"
+        decode = lc_hw_debug_en_expected(feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1))
+        assert decode != LC_TX_OFF, f"test bug: {label} decode equals the reset level"
+        for k, got in enumerate(held):
+            phase = "release" if k == len(held) - 1 else f"held edge {k}"
+            assert got == LC_TX_OFF, (
+                f"{label} FAIL: {phase} csrng_lc_hw_debug_en=0b{got} want 0b{LC_TX_OFF} "
+                f"(decode would give 0b{decode})"
+            )
+        assert first == decode, (
+            f"{label} FAIL: first clk_i edge after the release csrng_lc_hw_debug_en=0b{first} "
+            f"want the decode 0b{decode}"
+        )
+        self.logger.info(
+            "%s PASS: sec_dis=1 decode=0b%s; rst_ni low for %d edges and at the release "
+            "csrng_lc_hw_debug_en=0b%s; first clk_i edge after the release 0b%s",
+            label,
+            decode,
+            len(held) - 1,
+            LC_TX_OFF,
+            first,
+        )
 
     def _keep_gates(self, window: str, feat: int) -> None:
         """Read the fuse DFT ports of a control window (feature control known, no grade)."""
@@ -685,45 +832,26 @@ class sep_sec_dis_override_test(sep_base_test):
 
         lifecycle_controller.adoc (Debug and Test Port Path Gating) and
         port_table.adoc: ``sep_fuse_dft_disable_o`` follows Case 3 AND
-        SEP_FUSE_DBG, ``smc_fuse_dft_disable_o`` Case 2 AND SMC_FUSE_DBG. No
-        text states the port level, so each window is compared with the same
-        leaf's closed control (the sensed fail-closed PROD profile) and open
-        control (the sensed match). The INVALID profile before sense closes
-        every case; the stopped-sense match opens every feature (SEC_DIS =
-        1). OBS-DTP-PORT-LEVEL logs the levels.
+        SEP_FUSE_DBG, ``smc_fuse_dft_disable_o`` Case 2 AND SMC_FUSE_DBG.
+        doc/integrator/src/smu-sep.adoc:322-325: the value 1 is "disabled". So
+        a closed window reads 1 and an open window reads 0. The INVALID profile
+        before sense and the sensed fail-closed PROD profile close every case;
+        each match opens every feature (SEC_DIS = 1).
         """
         label = "CHK-FUSE-DFT-CLASS"
-        for window, opened in (("presense", 0), ("sec_dis", 1), ("closed", 0), ("open", 1)):
+        want = {}
+        for window, level in (("presense", 1), ("sec_dis", 0), ("closed", 1), ("open", 0)):
             feat = self._gates[window][1]
-            klass = {n: int(fuse_dft_disable_expected(feat)[n] == 0) for n in _FUSE_DFT_PORTS}
-            assert set(klass.values()) == {opened}, (
+            want[window] = fuse_dft_disable_expected(feat)
+            assert set(want[window].values()) == {level}, (
                 f"test bug: window={window} feat=0x{feat:016x} does not put both fuse DFT "
-                f"ports in the {'open' if opened else 'closed'} class: {klass}"
+                f"ports in the {'closed' if level else 'open'} class: {want[window]}"
             )
-        lv = {w: self._gates[w][0] for w in ("presense", "sec_dis", "closed", "open")}
-        self.logger.info(
-            "OBS-DTP-PORT-LEVEL: sep_open=%d sep_closed=%d smc_open=%d smc_closed=%d "
-            "sep_presense=%d sep_sec_dis=%d smc_presense=%d smc_sec_dis=%d",
-            *(lv[w][n] for n in _FUSE_DFT_PORTS for w in ("open", "closed")),
-            *(lv[w][n] for n in _FUSE_DFT_PORTS for w in ("presense", "sec_dis")),
-        )
         for n in _FUSE_DFT_PORTS:
-            closed, opened = lv["closed"][n], lv["open"][n]
-            pre, sdis = lv["presense"][n], lv["sec_dis"][n]
-            assert closed != opened and pre == closed and sdis == opened, (
-                f"{label} FAIL: {n}_o closed_ctl={closed} open_ctl={opened} "
-                f"presense={pre} (want closed_ctl) sec_dis={sdis} (want open_ctl)"
-            )
-            self.logger.info(
-                "%s PASS: %s_o presense=%d == closed_ctl=%d, sec_dis=%d == open_ctl=%d, "
-                "controls differ",
-                label,
-                n,
-                pre,
-                closed,
-                sdis,
-                opened,
-            )
+            got = {w: self._gates[w][0][n] for w in want}
+            line = f"{n}_o " + " ".join(f"{w}={got[w]} exp={want[w][n]}" for w in want)
+            assert all(got[w] == want[w][n] for w in want), f"{label} FAIL: {line}"
+            self.logger.info("%s PASS: %s", label, line)
 
     async def _check_override_alone(self) -> None:
         """The override input releases reset and leaves feature control closed.
@@ -882,6 +1010,25 @@ class sep_sec_dis_override_test(sep_base_test):
             _STUCK_CYCLES,
         )
 
+    def _token_words_held(self, who: str, want: int) -> int:
+        """Require every SEC_DIS token word to read ``want``; return how many do.
+
+        ``SEC_DISABLE_TOKEN_I`` is ``sw = rw`` (hw/ip/efuse/regs/efuse_mmr.rdl), so
+        each word holds the value last written to it. ``token_sdis_words_o`` shows
+        the eight word registers, and a read of it takes no simulation time, so the
+        sense window and the clock edges that the later checks sample stay in place.
+        An X or Z bit is a miss.
+        """
+        bits = sig_bits(cocotb.top.token_sdis_words_o)
+        words = [probe_word(bits, k) for k in range(_TOKEN_WORDS)]
+        held = [k for k, w in enumerate(words) if w == want]
+        assert len(held) == _TOKEN_WORDS, (
+            f"CTRL-SECDIS-ZERO-LANDS FAIL: after the {who} token {len(held)} of "
+            f"{_TOKEN_WORDS} token words read 0x{want:08x}, words that do not: "
+            f"{[k for k in range(_TOKEN_WORDS) if k not in held]}"
+        )
+        return len(held)
+
     async def _pulse_rst(self) -> None:
         """Pulse ``rst_ni`` with the clocks running. Does not wait for sense."""
         dut = cocotb.top
@@ -901,8 +1048,123 @@ class sep_sec_dis_override_test(sep_base_test):
             ports,
         )
 
+    def _reset_sample(self) -> tuple[int, int]:
+        """(``sep_cpu_reset_n_o``, ``dbg_sep_reset_n_o``)."""
+        dut = cocotb.top
+        return self.rd_known(dut.sep_cpu_reset_n_o), self.rd_known(dut.dbg_sep_reset_n_o)
+
+    def _match_sample(self) -> tuple[tuple, int, int, int, _PortSample]:
+        """(``_dbg_sample()``, both reset probes, sense done, ``_port_sample()``)."""
+        sense_done = self.rd_known(cocotb.top.sep_fuse_sense_done_o)
+        return (self._dbg_sample(), *self._reset_sample(), sense_done, self._port_sample())
+
+    def _port_sample(self) -> _PortSample:
+        """The registered lifecycle outputs next to the decode that they load."""
+        dut = cocotb.top
+        return _PortSample(
+            self.rd_known(dut.rst_ni),
+            self.rd_known(dut.sep_fuse_sense_done_o),
+            self.rd_known(dut.lcc_security_disable_probe_o) & 0x1,
+            self.rd_known(dut.lcc_feat_ctrl_probe_o),
+            str(dut.feat_ctrl_o.value),
+            "".join(str(getattr(dut, f"{n}_o").value) for n in _FUSE_DFT_PORTS),
+        )
+
+    def _port_verdict(self, label: str, bad: list[str], passed: str) -> None:
+        """Log the verdict of a registered-output check; a failure raises at the scenario end."""
+        if bad:
+            line = f"{label} FAIL: {bad[0]} (first of {len(bad)} failing samples)"
+            self.logger.error(line)
+            self._port_fails.append(line)
+        else:
+            self.logger.info("%s PASS: %s", label, passed)
+
+    def _check_port_latency(self, rows: list[_PortSample]) -> None:
+        """CHK-FEAT-PORT-LATENCY, CHK-FUSE-DFT-LATENCY: the ports follow the decode by one clk_i.
+
+        port_table.adoc:111, :113-114: each output is "Registered on ``clk_i``", read as
+        one flop (lifecycle_controller.adoc:885-887). So the port on an edge equals the
+        decode of ``lcc_feat_ctrl_probe_o`` on the edge before. The decode is a DUT value,
+        so its two levels are graded too: before sensing it is the INVALID row, 0 with
+        SEC_DIS 0 and all ones with SEC_DIS 1 (lifecycle_controller.adoc:395-397). The
+        window needs an edge that changes the decode from the first level to the second
+        and has a successor in ``rows``. A pair with ``rst_ni`` 0 on either edge is left
+        out, because the reset acts between clock edges.
+        """
+        closed = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=0)
+        opened = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1)
+        pairs = [k for k in range(1, len(rows)) if rows[k - 1].rst and rows[k].rst]
+        opens = [
+            k
+            for k in pairs
+            if (rows[k - 1].feat, rows[k].feat) == (closed, opened) and k + 1 in pairs
+        ]
+        for stem, port, decode, _reset in _REG_PORTS:
+            bad = []
+            for k in pairs:
+                prev, now = rows[k - 1], rows[k]
+                want = decode(prev.feat)
+                if port(now) != want or prev.feat not in (closed, opened):
+                    bad.append(
+                        f"edge {k} port={_show(port(now))} want {_show(want)}, the decode on the "
+                        f"edge before (decode now {_show(decode(now.feat))}, feat "
+                        f"0x{prev.feat:016x}->0x{now.feat:016x}, "
+                        f"sec_dis {prev.sec_dis}->{now.sec_dis}, sense_done={now.done})"
+                    )
+            if not opens:
+                bad.append(
+                    f"WINDOW-CLOSED: no edge of {len(rows)} changes feat from 0x{closed:016x} "
+                    f"to 0x{opened:016x} with an edge after it"
+                )
+            passed = "".join(
+                f"; edge {n} feat 0x{closed:016x}->0x{opened:016x}: port={_show(port(rows[n]))} on "
+                f"that edge (old decode), {_show(port(rows[n + 1]))} one edge later (new decode)"
+                for n in opens
+            )
+            self._port_verdict(f"{stem}-LATENCY", bad, f"{len(pairs)} edges compared{passed}")
+
+    def _check_port_rst(self, held: list[_PortSample], first: _PortSample) -> None:
+        """CHK-FEAT-PORT-RST, CHK-FUSE-DFT-RST: the reset value, then the decode one clk_i later.
+
+        ``held`` has each clk_i edge with ``rst_ni`` low, then the release;
+        ``first`` is the first edge after the release. port_table.adoc:111, :113-114 and
+        lifecycle_controller.adoc:885-887: ``feat_ctrl_o`` resets to all zeros and the
+        two fuse DFT disables reset to 1. The retained match keeps feature control at
+        all ones (security_disable.adoc:60-66), so the decode is the inverse of each
+        reset value; a sample where it is not cannot show the reset. The first edge is
+        the live-port control: a two-state simulator reads an open port as 0.
+        """
+        opened = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1)
+        for stem, port, decode, reset in _REG_PORTS:
+            want = decode(opened)
+            bad = []
+            for k, row in enumerate(held):
+                phase = "release" if k == len(held) - 1 else f"held edge {k}"
+                if row.sec_dis != 1 or row.feat != opened:
+                    bad.append(
+                        f"WINDOW-CLOSED: {phase} sec_dis={row.sec_dis} feat=0x{row.feat:016x}: "
+                        "the decode does not differ from the reset value"
+                    )
+                if port(row) != reset:
+                    bad.append(
+                        f"{phase} rst_ni={row.rst} port={_show(port(row))} want the reset value "
+                        f"{_show(reset)} (decode would give {_show(want)})"
+                    )
+            if port(first) != want:
+                bad.append(
+                    f"first clk_i edge after the release rst_ni={first.rst} "
+                    f"port={_show(port(first))} want the decode {_show(want)}"
+                )
+            self._port_verdict(
+                f"{stem}-RST",
+                bad,
+                f"sec_dis=1 decode={_show(want)}; rst_ni low for {len(held) - 1} edges and at the "
+                f"release port={_show(port(held[-1]))}; first clk_i edge after the release "
+                f"port={_show(port(first))}",
+            )
+
     async def _pulse_rst_dbg_disable(self) -> None:
-        """Pulse ``rst_ni`` with the match retained and grade CHK-DBG-DISABLE-RST.
+        """Pulse ``rst_ni`` with the match retained; grade the reset level of each gated output.
 
         lifecycle_controller.adoc (Debug and Test Port Path Gating):
         ``dbg_disable_o`` leaves ``sep_lifecycle_ctrl`` from flops on ``clk_i``
@@ -913,25 +1175,39 @@ class sep_sec_dis_override_test(sep_base_test):
         while ``rst_ni`` is low, and at the release, every gated port reads 1 and
         both OTP bits read 0. The release is driven on a falling edge, so the next
         rising edge is the first that loads the flop: there each port reads the
-        decode of the feature control sampled at the release.
+        decode of the feature control sampled at the release. CHK-FEAT-PORT-RST,
+        CHK-FUSE-DFT-RST and CHK-CSRNG-LC-DBG-EN-RST grade the same samples.
+
+        Both reset probes read 0 on the same held edges and at the release
+        (CHK-RETAIN-RESET). The task returns on the first rising edge after the
+        release, in the read-only phase, and does not grade the reset probes there:
+        that edge is the first sample of the caller's CHK-RETAIN-RESET window.
         """
         label = "CHK-DBG-DISABLE-RST"
         dut = cocotb.top
         reset_level = {n: int(n in _GATED_DBG) for n in DBG_DISABLE_FIELDS}
         self.logger.info("Pulsing rst_ni")
         dut.rst_ni.value = 0
-        held = []
+        held, resets, csrng_held, ports_held = [], [], [], []
         for _ in range(_RST_HOLD_CYCLES):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             held.append(self._dbg_sample())
+            resets.append(self._reset_sample())
+            csrng_held.append(self._csrng_dbg_en())
+            ports_held.append(self._port_sample())
         await FallingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await ReadOnly()
         release = self._dbg_sample()
+        resets.append(self._reset_sample())
+        csrng_held.append(self._csrng_dbg_en())
+        ports_held.append(self._port_sample())
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         first = self._dbg_sample()
+        csrng_first = self._csrng_dbg_en()
+        self._check_port_rst(ports_held, self._port_sample())
 
         for k, (rst, sec_dis, feat, ports) in enumerate(held + [release]):
             phase = "release" if k == len(held) else f"held edge {k}"
@@ -965,6 +1241,18 @@ class sep_sec_dis_override_test(sep_base_test):
             _dbg_word(first[3]),
             ",".join(DBG_DISABLE_FIELDS),
         )
+        moved = [(k, *r) for k, r in enumerate(resets) if r != (0, 0)]
+        assert not moved, (
+            f"CHK-RETAIN-RESET FAIL: (sample, sep_cpu_reset_n_o, dbg_sep_reset_n_o)={moved[0]} "
+            f"is the first of {len(moved)} samples with a reset released while rst_ni is low "
+            f"(samples 0 to {len(held) - 1}) or at its release (sample {len(held)}), want 0/0"
+        )
+        self.logger.info(
+            "CHK-RETAIN-RESET PASS: sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 on %d clk_i edges "
+            "with rst_ni low and at its release",
+            len(held),
+        )
+        self._check_csrng_dbg_en_rst(csrng_held, csrng_first)
 
     def _check_dbg_disable_latency(self, rows: list) -> None:
         """CHK-DBG-DISABLE-LATENCY: each ``dbg_disable`` port follows the decode one clk_i later.
@@ -1011,6 +1299,37 @@ class sep_sec_dis_override_test(sep_base_test):
                 _dbg_word(rows[n + 1][3]),
                 ",".join(DBG_DISABLE_FIELDS),
             )
+
+    def _check_reset_over_match(self, rows: list) -> None:
+        """CHK-SENSE-GATED-RESET on the edges around the match itself.
+
+        security_disable.adoc: "A match does not release the SEP reset, which stays
+        held until fuse sensing completes". ``rows`` starts before the zero token,
+        so the edge where ``sec_dis`` rises and the status reads that follow it are
+        in the trace. Both reset probes read 0 on every edge. A trace without
+        exactly one ``sec_dis`` rise, or with sense done, does not grade the match.
+        """
+        label = "CHK-SENSE-GATED-RESET"
+        sec_dis = [dbg[1] for dbg, *_ in rows]
+        rises = [k for k in range(1, len(rows)) if (sec_dis[k - 1], sec_dis[k]) == (0, 1)]
+        done = sum(row[3] for row in rows)
+        assert len(rises) == 1 and done == 0, (
+            f"{label} WINDOW-CLOSED: {len(rows)} edges, sec_dis rises at {rises} want one, "
+            f"sense done on {done} edges want 0"
+        )
+        moved = [(k, cpu, fabric) for k, (_d, cpu, fabric, *_) in enumerate(rows) if cpu or fabric]
+        assert not moved, (
+            f"{label} FAIL: (edge, sep_cpu_reset_n_o, dbg_sep_reset_n_o)={moved[0]} is the first "
+            f"of {len(moved)} edges with a reset released, sec_dis rises at edge {rises[0]}, want "
+            "0/0 on every edge -- the match released the reset"
+        )
+        self.logger.info(
+            "%s PASS: sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 on every one of %d clk_i edges "
+            "around the match, sec_dis rises at edge %d, sense_done=0",
+            label,
+            len(rows),
+            rises[0],
+        )
 
     async def _healthy_sense_cycles(self) -> int:
         """Pulse ``rst_ni`` with SEC_DIS inactive and count cycles to sense-done."""
@@ -1164,8 +1483,10 @@ class sep_sec_dis_override_test(sep_base_test):
         OKAY with the RDL reset word 0x0000000f.
 
         CTRL-SECDIS-SHADOW-WR: SEC_DIS stays 1 and sense stays stopped around
-        the debug-bus watch and both JTAG writes. No specification puts eFuse
-        state on ``ext_debug_bus_o`` (port_table.adoc names the port only), so
+        the debug-bus watch and both JTAG writes. SEP lane 15 of
+        ``ext_debug_bus_o``, bits [255:240], carries the eFuse controller flags
+        and FSM codes (hw/sys/smc/doc/dfd.adoc:175-176, :203), but no text
+        states the meaning of a flag bit or the value of an FSM code, so
         INFO-SECDIS-DBG-BUS logs the bits that change while the two JTAG writes
         run and in a quiet window before them and one after them, without a
         verdict. The frontdoor write keeps its new bit until the rst_ni pulse
@@ -1342,6 +1663,7 @@ class sep_sec_dis_override_test(sep_base_test):
         assert closed != opened, "CHK-OVERRIDE FAIL: fail-closed and override goldens are identical"
 
         self._gates: dict[str, tuple[dict[str, int], int]] = {}
+        self._port_fails: list[str] = []
         open_graded_window(_TEST, self.logger)
         first = cocotb.start_soon(self._first_clock_port())
         await self.release_no_cpu_reset()
@@ -1354,30 +1676,39 @@ class sep_sec_dis_override_test(sep_base_test):
         # sense stays stopped runs inside an override release (_released).
         # The token words have no reset, and simulation reads unwritten words as
         # 0, so the zero token matches even if its word writes are dropped. A
-        # marker token first puts a nonzero value in every word.
+        # marker token first puts a nonzero value in every word, and both tokens
+        # are read back at the token registers.
         marker = await self._present_jtag(_MARKER_TOKEN, "CTRL-SECDIS-ZERO-LANDS")
         marker_sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
         assert marker.match_code == TOKEN_MISMATCH and marker_sec_dis == 0, (
             f"CTRL-SECDIS-ZERO-LANDS FAIL: marker token code=0x{(marker.match_code or 0):02x} "
             f"want MISMATCH 0x{TOKEN_MISMATCH:02x}, sec_dis={marker_sec_dis} want 0"
         )
+        marker_words = self._token_words_held("marker", _M32)
         self._require_sense_open("CTRL-SECDIS-ZERO-LANDS", sec_dis=0)
-        trace = _EdgeTrace(self._dbg_sample, cocotb.top.clk_i).start()
+        trace = _EdgeTrace(self._match_sample, cocotb.top.clk_i).start()
         pre = await self._present_jtag(_MATCH_TOKEN, "CHK-SENSE-GATED-RESET")
         assert pre.match_code == TOKEN_MATCH, (
             f"CTRL-SECDIS-ZERO-LANDS FAIL: zero token code=0x{(pre.match_code or 0):02x} "
             f"want MATCH 0x{TOKEN_MATCH:02x} before sense-done"
         )
+        zero_words = self._token_words_held("zero", 0)
         self.logger.info(
-            "CTRL-SECDIS-ZERO-LANDS PASS: marker token (every word 0xffffffff) "
-            "code=0x%02x sec_dis=0, then zero token code=0x%02x: the zero words "
-            "replaced the marker words",
+            "CTRL-SECDIS-ZERO-LANDS PASS: marker token code=0x%02x sec_dis=0 "
+            "words_0xffffffff=%d/%d, then zero token code=0x%02x words_0x00000000=%d/%d: "
+            "the zero words replaced the marker words",
             marker.match_code,
+            marker_words,
+            _TOKEN_WORDS,
             pre.match_code,
+            zero_words,
+            _TOKEN_WORDS,
         )
         await self._check_reset_stays_sense_gated(feat_label="CHK-FEAT-PRESENSE")
         await trace.stop()
-        self._check_dbg_disable_latency(trace.rows)
+        self._check_reset_over_match(trace.rows)
+        self._check_dbg_disable_latency([dbg for dbg, *_ in trace.rows])
+        self._check_port_latency([row[4] for row in trace.rows])
         await ClockCycles(cocotb.top.clk_i, _GATE_SETTLE_CYCLES)
         self._require_sense_open("CHK-DBG-DISABLE", sec_dis=1)
         self._read_gates("sec_dis", feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1))
@@ -1391,7 +1722,6 @@ class sep_sec_dis_override_test(sep_base_test):
 
         # Recovery flow: reset with the token kept.
         await self._pulse_rst_dbg_disable()
-        await ClockCycles(cocotb.top.clk_i, 2)
         await self._check_reset_stays_sense_gated("CHK-RETAIN-RESET")
         await self._released("CHK-RETAIN-FEAT", self._check_window_feat(1, "CHK-RETAIN-FEAT"))
         lc_post_reset = await self._released(
@@ -1459,6 +1789,7 @@ class sep_sec_dis_override_test(sep_base_test):
         await self._locked_access_under_sec_dis()
         self._check_fuse_dft_class()
         await self._deactivate_restore()
+        assert not self._port_fails, "; ".join(self._port_fails)
 
     async def _graded(self, step: Awaitable[None], bit: int) -> None:
         """Run ``step`` inside the owner window; raise pass label ``bit`` only after it passes.
@@ -1537,14 +1868,21 @@ class sep_sec_dis_override_test(sep_base_test):
         await watch.stop()
         return result, rises
 
-    async def _locked_read(self) -> tuple[int, str, int, int, int]:
+    def _staged_word(self, name: str) -> int:
+        """Word 0 of field ``name`` as the staged image senses it."""
+        return self._efuse_compare_image.shadow_word(field_word(name)) & _M32
+
+    async def _locked_read(self) -> tuple[int, str, int, int, int, int]:
         """Frontdoor read of ``SIP_UID`` word 0.
 
-        Returns (address, response name, data, probe word, source 34 rises).
+        Returns (address, response name, data, probe word before, probe word
+        ``_WR_SETTLE`` clocks after the R, source 34 rises).
         """
         addr = shadow_addr("SIP_UID")
+        idx = field_word("SIP_UID")
+        before = shadow_word(self, idx)
         (resp, rdata), rises = await self._irq_rises(self._read_back(addr))
-        return addr, resp, rdata, shadow_word(self, field_word("SIP_UID")), rises
+        return addr, resp, rdata, before, shadow_word(self, idx), rises
 
     async def _locked_write(self) -> tuple[int, int, str, int, int, int]:
         """Frontdoor write of ``SYS_UID`` word 0 with ``_write_data`` of its probe word.
@@ -1570,51 +1908,59 @@ class sep_sec_dis_override_test(sep_base_test):
         """CTRL-SECDIS-LOCK-LIVE: with SEC_DIS 0 the two staged locks are in force.
 
         otp_fuse_controller.adoc, Shadow Register and JTAG Access Control: a read
-        of a read-locked shadow completes with SLVERR and read data ``0xBADCAB1E``;
-        a write to a write-locked shadow completes with SLVERR and leaves it
-        unchanged, and each pulses the locked-field interrupt (PIC source 34) once,
+        of a read-locked shadow completes with SLVERR and read data ``0xBADCAB1E``,
+        a write to a write-locked shadow completes with SLVERR, and each leaves the
+        shadow unchanged and pulses the locked-field interrupt (PIC source 34) once,
         which an APB decode error does not. ``SYS_UID`` is not read-locked, so its
         read-back answers OKAY with the stored word. These are the controls of the
-        same two accesses under SEC_DIS.
+        same two accesses under SEC_DIS. ``staged`` is the word of the staged image;
+        the probe word before the access must equal it, so a shadow that lost the
+        word fails.
         """
         label = "CTRL-SECDIS-LOCK-LIVE"
+        staged = self._staged_word("SIP_UID")
         sec_dis, lock = self._lock_state(_SIP_UID_READ_LOCK)
-        addr, resp, rdata, _, rises = await self._locked_read()
+        addr, resp, rdata, before, after, rises = await self._locked_read()
         msg = (
             f"acc=rd sec_dis={sec_dis} lock={lock} addr=0x{addr:08x} resp={resp} "
-            f"rdata=0x{rdata:08x} src34_rises={rises}"
+            f"rdata=0x{rdata:08x} staged=0x{staged:08x} probe_before=0x{before:08x} "
+            f"probe_after=0x{after:08x} src34_rises={rises}"
         )
         assert (
             sec_dis == 0
             and lock == 1
             and resp == resp_name(RESP_SLVERR)
             and rdata == DENY_DATA_MARKER
+            and before == staged
+            and after == before
             and rises == 1
         ), (
             f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR "
-            f"rdata=0x{DENY_DATA_MARKER:08x} src34_rises=1"
+            f"rdata=0x{DENY_DATA_MARKER:08x} probe_before=probe_after=staged src34_rises=1"
         )
         self.logger.info("%s PASS: %s", label, msg)
 
+        staged = self._staged_word("SYS_UID")
         sec_dis, lock = self._lock_state(_SYS_UID_WRITE_LOCK)
         addr, wdata, resp, before, after, rises = await self._locked_write()
         rb_resp, rb = await self._read_back(addr)
         msg = (
             f"acc=wr sec_dis={sec_dis} lock={lock} addr=0x{addr:08x} wdata=0x{wdata:08x} "
-            f"resp={resp} staged=0x{before:08x} probe_after=0x{after:08x} "
-            f"src34_rises={rises} rb_resp={rb_resp} rb=0x{rb:08x}"
+            f"resp={resp} staged=0x{staged:08x} probe_before=0x{before:08x} "
+            f"probe_after=0x{after:08x} src34_rises={rises} rb_resp={rb_resp} rb=0x{rb:08x}"
         )
         assert (
             sec_dis == 0
             and lock == 1
             and resp == resp_name(RESP_SLVERR)
+            and before == staged
             and after == before
             and rises == 1
             and rb_resp == resp_name(RESP_OKAY)
-            and rb == before
+            and rb == staged
         ), (
-            f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR probe_after=staged "
-            "src34_rises=1 rb_resp=OKAY rb=staged"
+            f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR "
+            "probe_before=probe_after=staged src34_rises=1 rb_resp=OKAY rb=staged"
         )
         self.logger.info("%s PASS: %s", label, msg)
 
@@ -1625,31 +1971,37 @@ class sep_sec_dis_override_test(sep_base_test):
         (hw/sys/sep/doc/otp_fuse_controller.adoc:117-120: a shadow write or read
         that a lock blocks completes with SLVERR and read data ``0xBADCAB1E``,
         leaves the shadow unchanged, and pulses PIC source 34). The ``SIP_UID``
-        read answers SLVERR with ``0xBADCAB1E`` and one source 34 rise (acc=rd);
-        the ``SYS_UID`` write answers SLVERR, the probe word and the read-back
-        keep the staged word, and source 34 rises once (acc=wr). Both legs are
+        read answers SLVERR with ``0xBADCAB1E``, the probe word equals the word of
+        the staged image before and after the access, and source 34 rises once
+        (acc=rd); the ``SYS_UID`` write answers SLVERR, the probe word before and
+        after it and the read-back equal the word of the staged image, and source
+        34 rises once (acc=wr). Both legs are
         graded and one FAIL line lists every failing leg. CTRL-SECDIS-LOCK-RD-REACH and
         CTRL-SECDIS-LOCK-WR-REACH sample SEC_DIS 1 and the lock bit set right
         before and right after each access. CTRL-SECDIS-LOCK-WR-RB: the read-back
         of the written ``SYS_UID`` word answers OKAY (security_disable.adoc: a
         read of the shadow map over the SEP bus completes with OKAY; the field is
-        not read-locked) with either the stored word or the written word, and the
+        not read-locked) with either the probe word before the write or the written word, and the
         shadow probe holds the same word.
         """
         label = "CTRL-SECDIS-LOCK-RD-REACH"
         pre = self._lock_state(_SIP_UID_READ_LOCK)
-        staged = shadow_word(self, field_word("SIP_UID"))
-        addr, resp, rdata, _, rises = await self._locked_read()
+        addr, resp, rdata, before, after, rises = await self._locked_read()
         post = self._lock_state(_SIP_UID_READ_LOCK)
         msg = f"(sec_dis, lock) pre={pre} post={post}"
         assert pre == (1, 1) and post == (1, 1), f"{label} FAIL: {msg}; want (1, 1) at both"
         self.logger.info("%s PASS: %s", label, msg)
         want_resp = resp_name(RESP_SLVERR)
+        staged = self._staged_word("SIP_UID")
         legs = {
             "rd": (
                 f"addr=0x{addr:08x} resp={resp} rdata=0x{rdata:08x} staged=0x{staged:08x} "
-                f"src34_rises={rises}",
-                resp == want_resp and rdata == DENY_DATA_MARKER and rises == 1,
+                f"probe_before=0x{before:08x} probe_after=0x{after:08x} src34_rises={rises}",
+                resp == want_resp
+                and rdata == DENY_DATA_MARKER
+                and before == staged
+                and after == before
+                and rises == 1,
             )
         }
 
@@ -1665,23 +2017,28 @@ class sep_sec_dis_override_test(sep_base_test):
         rb_resp, rb = await self._read_back(addr)
         msg = (
             f"read-back @0x{addr:08x} resp={rb_resp} rb=0x{rb:08x} probe_after=0x{after:08x} "
-            f"staged=0x{before:08x} wdata=0x{wdata:08x}"
+            f"probe_before=0x{before:08x} wdata=0x{wdata:08x}"
         )
         assert rb_resp == resp_name(RESP_OKAY) and rb == after and rb in (before, wdata), (
-            f"{label} FAIL: {msg}; want OKAY, rb=probe_after, rb in (staged, wdata)"
+            f"{label} FAIL: {msg}; want OKAY, rb=probe_after, rb in (probe_before, wdata)"
         )
         self.logger.info("%s PASS: %s", label, msg)
+        staged = self._staged_word("SYS_UID")
         legs["wr"] = (
-            f"addr=0x{addr:08x} wdata=0x{wdata:08x} resp={resp} staged=0x{before:08x} "
-            f"probe_after=0x{after:08x} rb=0x{rb:08x} landed={int(rb == wdata)} "
-            f"src34_rises={rises}",
-            resp == want_resp and after == before and rb == before and rises == 1,
+            f"addr=0x{addr:08x} wdata=0x{wdata:08x} resp={resp} staged=0x{staged:08x} "
+            f"probe_before=0x{before:08x} probe_after=0x{after:08x} rb=0x{rb:08x} "
+            f"landed={int(rb == wdata)} src34_rises={rises}",
+            resp == want_resp
+            and before == staged
+            and after == before
+            and rb == staged
+            and rises == 1,
         )
         bad = [f"acc={acc} {msg}" for acc, (msg, ok) in legs.items() if not ok]
         assert not bad, (
             f"CHK-SECDIS-LOCK-ACCESS FAIL: sec_dis=1 lock=1: {'; '.join(bad)}; want "
-            f"resp={want_resp} rdata=0x{DENY_DATA_MARKER:08x} (rd), probe_after=rb=staged "
-            "(wr), src34_rises=1 (both)"
+            f"resp={want_resp} rdata=0x{DENY_DATA_MARKER:08x} (rd), rb=staged (wr), "
+            "probe_before=probe_after=staged and src34_rises=1 (both)"
         )
         for acc, (msg, _) in legs.items():
             self.logger.info("CHK-SECDIS-LOCK-ACCESS PASS: sec_dis=1 lock=1 acc=%s %s", acc, msg)

@@ -17,9 +17,11 @@ operation so the LC_STATE token gates authorize the OTP bit program. SIP_DIS
 and SYS_DIS are pinned to distinct non-zero vectors so the decoded FEAT_CTRL
 differs per state and the golden check cannot pass vacuously.
 
-The observed lc_state sequence is also validated against the LCC encoding /
-W1S-monotonic / valid-transition rules; the fixed monotonic chain covers the
-forward-only and terminal-stability properties.
+Each observed lc_state is also checked for a legal encoding and, from the second
+state read on, for a legal transition from the state observed before it (the same
+state is legal after a re-sense with no program). The walk tries no refused
+transition: sep_lcc_lc_state_transition_matrix_test grades set-only bits and the
+terminal INVALID state.
 
 After the initial TEST_DEV sense (TEST_EN strap = 0) the test raises the
 frontdoor ``test_en_strap_i``, re-senses, and proves the latched
@@ -27,13 +29,21 @@ frontdoor ``test_en_strap_i``, re-senses, and proves the latched
 golden (SECURE_TM does not qualify feature control). The same legs also
 score ``dbg_disable.dft_secure`` against Case 3 of the DTP gating ladder
 (hw/sys/sep/dv/docs/SEP_VPLAN.adoc, "Debug-disable gating ladder"): the strap
-is not a term, so the bit must not follow ``secure_tm``. With the strap high,
-two program attempts of the next LC_STATE bit are refused
-(CHK-SECURE-TM-PROG-BLOCK), and each completes with ``program_busy`` = 0,
-``program_done`` = 1 and ``program_status`` = 1 (CHK-STM-PROG-BLOCK-STATUS,
-``efuse_interface_ctrl.rdl:76``, ``:90``). The strap is then
-lowered; the rest of the walk runs at ``secure_tm=0`` so LC_STATE programming
-is not blocked by ``efuse_guard``.
+is not a term, so the bit must not follow ``secure_tm``. The last leg repeats the
+check in RMA_CHIPLET at strap 1, where Case 3 is open and the bit must be 0.
+With the strap high in TEST_DEV, the test writes two program starts of the next
+LC_STATE bit. Both writes land (``program_enable`` and ``efuse_data`` read 0 before
+each start and 1 after it), no fuse command reaches ``efuse_shim_command_req_o``
+(CHK-STM-PROG-BLOCK-STATUS, ``hw/ip/efuse/doc/architecture.adoc:455-457``) and the bit
+stays 0 (CHK-SECURE-TM-PROG-BLOCK). The first start is refused: it goes from
+``program_done`` = 0 and ``program_status`` = 0 to ``program_busy`` = 0,
+``program_done`` = 1 and ``program_status`` = 1 (``efuse_interface_ctrl.rdl:76``). After
+the second start the three fields hold the values from before it, so they do not show
+whether that start was refused again or ignored (``:90``). The strap is then lowered,
+and each program at strap 0 shows its PROGRAM command at the same port
+(CTRL-STM-PROG-TAP), so the count of 0 is not a dead tap; the rest of
+the walk runs at ``secure_tm=0`` so LC_STATE programming is not blocked by
+``efuse_guard``. The strap rises again after the release check.
 
 ``lc_sigint_err`` has no legal OTP stimulus -- sense regenerates ``{~raw, raw}``.
 The test injects a broken pair at the LCC decoder input through the tb_top
@@ -63,6 +73,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
+from env.sep_efuse_bank_watch import SepShimCmdMonitor
 from env.sep_efuse_field_map import spec_secret_regs
 from env.sep_efuse_image import LC_WORD_IDX, SepEfuseImage
 from env.sep_efuse_plan import feat_ctrl_profile
@@ -73,10 +84,12 @@ from env.sep_fcov_gate import (
     set_stitch_state_pass,
 )
 from env.sep_lcc_golden import (
+    CHIPLET_DBG_BIT,
     LC_PROD,
     LC_RMA_CHIP_1,
     LC_RMA_SIP_1,
     LC_TEST_DEV,
+    SEP_DBG_BIT,
     SIP_DBG_BIT,
     dbg_disable_expected,
     dbg_disable_sample,
@@ -128,9 +141,9 @@ _RMA_CHIPLET_TOKEN_I = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_
 _TOKEN_EOP = sym("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR")
 _RMA_SIP_TOKEN_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR")
 _RMA_CHIPLET_TOKEN_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR")
-# Match-status encoding is a periphs.adoc value the RDL does not express; take the
-# shared DV-owned constant rather than a second copy of it. The field it lands in
-# is generated, so the mask comes from the export.
+# The match code is stated in hw/ip/efuse/regs/efuse_mmr.rdl:58 and
+# hw/sys/sep/doc/token_processing.adoc:120. The generated export has no symbol for
+# it, so take the shared DV-owned constant. The field mask comes from the export.
 _TOKEN_MATCH_STATUS = EFUSE_MMR.field_mask("TOKEN_MATCH", "token_match_status")
 
 _RMA_SIP_TOKEN_DIGEST = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR")
@@ -317,8 +330,25 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             LC_RMA_SIP_1: _TOKEN_RMA_SIP,
             LC_RMA_CHIP_1: _TOKEN_RMA_CHIPLET,
         }[raw]
+        shim = SepShimCmdMonitor().start()
+        shim_mark = shim.mark()
         seq = _lcc_otp_program_seq(bit_addr, token_kind=token_kind)
         await self.start_seq(seq)
+        programs = len(shim.programs_since(shim_mark, address=bit_addr))
+        attempts = len(seq.attempt_status)
+        await shim.stop()
+        assert programs >= 1 and programs == attempts, (
+            f"CTRL-STM-PROG-TAP FAIL: OTP bit[{bit_addr}] at strap 0: {programs} PROGRAM "
+            f"command(s) at efuse_shim_command_req_o for {attempts} attempt(s); a start with "
+            "no command was refused, not failed by the injection"
+        )
+        self.logger.info(
+            "CTRL-STM-PROG-TAP PASS: OTP bit[%d] programmed at strap 0 with %d PROGRAM "
+            "command(s) at efuse_shim_command_req_o for %d attempt(s)",
+            bit_addr,
+            programs,
+            attempts,
+        )
         self._total_program_retries += seq.retry_count
         if raw == LC_PROD:
             assert self._secure_tm_prog_blocked, (
@@ -341,7 +371,8 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             assert got[name] == exp, (
                 f"CHK-DFT-SECURE FAIL: {tag}: dbg_disable.{name}={got[name]} expected {exp} for "
                 f"FEAT_CTRL=0x{feat_ctrl:016x} secure_tm={secure_tm} "
-                f"(sep_dbg={feat_ctrl & 1} chiplet_dbg={(feat_ctrl >> 1) & 1} "
+                f"(sep_dbg={(feat_ctrl >> SEP_DBG_BIT) & 1} "
+                f"chiplet_dbg={(feat_ctrl >> CHIPLET_DBG_BIT) & 1} "
                 f"sip_dbg={(feat_ctrl >> SIP_DBG_BIT) & 1})"
             )
         self.logger.info(
@@ -350,8 +381,8 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             tag,
             got["dft_secure"],
             secure_tm,
-            feat_ctrl & 1,
-            (feat_ctrl >> 1) & 1,
+            (feat_ctrl >> SEP_DBG_BIT) & 1,
+            (feat_ctrl >> CHIPLET_DBG_BIT) & 1,
             (feat_ctrl >> SIP_DBG_BIT) & 1,
         )
 
@@ -461,16 +492,19 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             f"CHK-LC-INPUT FAIL: DUT returned an illegal LC code 0x{observed:x} "
             f"(programmed {lc_state_name(raw)})"
         )
+        transition = "n/a (first state)"
         if prev_raw is not None:
             assert is_valid_lc_transition(prev_raw, observed), (
                 f"CHK-LC-INPUT FAIL: illegal LC transition {lc_state_name(prev_raw)} -> "
                 f"{lc_state_name(observed)} (as observed on the DUT)"
             )
+            transition = f"{lc_state_name(prev_raw)} -> {lc_state_name(observed)} legal"
         self.logger.info(
             "CHK-LC-INPUT PASS: %s observed LC code 0x%x reached the "
-            "controller (legal encoding, legal transition)",
+            "controller (legal encoding, transition %s)",
             lc_state_name(observed),
             observed,
+            transition,
         )
         self.logger.info(
             "CHK-GOLDEN PASS: %s FEAT_CTRL=0x%016x matches the golden decode",
@@ -528,7 +562,7 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # The four fields read as zero downstream while SECURE_TM is 1
                 # (hw/sys/sep/doc/otp_fuse_controller.adoc:24-25), and the eFuse
                 # controller masks the secret shadow outputs to zero
-                # (hw/sys/sep/doc/test_mode.adoc:61-62).
+                # (hw/sys/sep/doc/test_mode.adoc:62-63).
                 for name in _SECRET_FIELDS:
                     blanked = self._sensed_secret(image, name)
                     assert blanked == 0, (
@@ -545,16 +579,18 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
 
                 # CHK-SECURE-TM-PROG-BLOCK: while secure_tm is set, LC_STATE updates
                 # from SEP are blocked (hw/sys/sep/doc/lifecycle_controller.adoc,
-                # "secure_tm and the Secure Scan Chain"). Two program attempts must
-                # not succeed, and after the strap drops and the bank is sensed again
+                # "secure_tm and the Secure Scan Chain"). Two program starts must
+                # not set the bit, and after the strap drops and the bank is sensed again
                 # the LC_STATE shadow still equals the image without the bit.
                 # CHK-STM-PROG-BLOCK-STATUS: a blocked program start completes with
                 # an error without issuing a command (hw/ip/efuse/doc/architecture.adoc,
-                # Fuse Command Blocking), so each attempt ends with program_busy = 0,
-                # program_done = 1 and program_status = 1 (efuse_interface_ctrl.rdl:76).
-                # Both errors come from the block: the one-shot injection fails a bank
-                # write, and a blocked start writes nothing to the bank, so the
-                # injection fails the first real program after the strap drops.
+                # Fuse Command Blocking). The one-shot injection is armed here, and a
+                # program that it fails reads the same program_done, program_status and
+                # bank bit as a refusal, so the command count at
+                # efuse_shim_command_req_o tells the two apart. Both starts stay in one
+                # reset epoch: each reset arms the injection again.
+                shim = SepShimCmdMonitor().start()
+                shim_mark = shim.mark()
                 blocked = _lcc_otp_program_seq(_LC_STATE_BIT_BASE + 0, max_attempts=2)
                 try:
                     await self.start_seq(blocked)
@@ -562,37 +598,48 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                     # A refusal counts only at the address this leg set.
                     if blocked.addr_readback != blocked.addr_written:
                         raise
+                    cmds = shim.commands_since(shim_mark)
+                    await shim.stop()
                     done_err = _PG_DONE | _PG_STATUS
-                    busy_done_err = _PG_BUSY | done_err
-                    pre = [st & done_err for st in blocked.attempt_pre]
-                    ends = [st & busy_done_err for st in blocked.attempt_status]
+                    start_rw = _PG_ENABLE | _PG_DATA
+                    graded = _PG_BUSY | done_err | start_rw
+                    pre = [st & graded for st in blocked.attempt_pre]
+                    ends = [st & graded for st in blocked.attempt_status]
                     statuses = ",".join(f"0x{st:08x}" for st in blocked.attempt_status)
                     pres = ",".join(f"0x{st:08x}" for st in blocked.attempt_pre)
-                    # The first attempt starts from the cleared state after the
-                    # re-sense, so it shows its own completion. The second starts with
-                    # program_done set by the first; a refused go leaves it set and
-                    # sets program_status (efuse_interface_ctrl.rdl:76, :90).
-                    if (
-                        len(pre) != 2
-                        or pre[0] != 0
-                        or len(ends) != 2
-                        or any(end != done_err for end in ends)
-                    ):
+                    # The first start runs from the cleared state after the re-sense, so
+                    # it shows its own completion. The second runs with program_done set
+                    # by the first; a refused go leaves it set and sets program_status
+                    # (efuse_interface_ctrl.rdl:76, :90), so no register or port value
+                    # tells a second refusal from a start that the controller ignores.
+                    # program_enable and efuse_data are software-owned (:69, :102): 0
+                    # before a start and 1 after it show that the start write landed.
+                    if pre != [0, done_err] or ends != [done_err | start_rw] * 2 or cmds:
+                        issued = ",".join(f"{c.name}@0x{c.address:x}" for c in cmds)
                         raise AssertionError(
-                            "CHK-STM-PROG-BLOCK-STATUS FAIL: both blocked attempts must "
-                            "complete with program_busy=0 program_done=1 program_status=1, "
-                            "the first from program_done=0 program_status=0; "
-                            f"pre=[{pres}] status=[{statuses}] ({exc})"
+                            "CHK-STM-PROG-BLOCK-STATUS FAIL: each start must read "
+                            "program_enable=0 efuse_data=0 before it and program_enable=1 "
+                            "efuse_data=1 program_busy=0 program_done=1 program_status=1 after "
+                            "it, the first from program_done=0 program_status=0 and the second "
+                            "from program_done=1 program_status=1, with no fuse command at "
+                            f"efuse_shim_command_req_o; pre=[{pres}] status=[{statuses}] "
+                            f"fuse_cmds={len(cmds)} [{issued}] ({exc})"
                         )
                     self.logger.info(
-                        "CHK-STM-PROG-BLOCK-STATUS PASS: both blocked attempts completed "
-                        "with program_busy=0 program_done=1 program_status=1, the first "
-                        "from program_done=0 program_status=0; pre=[%s] status=[%s]",
+                        "CHK-STM-PROG-BLOCK-STATUS PASS: both start writes landed "
+                        "(program_enable and efuse_data 0 before and 1 after each) and "
+                        "fuse_cmds=%d at efuse_shim_command_req_o; the first start was refused, "
+                        "from program_done=0 program_status=0 to program_busy=0 program_done=1 "
+                        "program_status=1; after the second start they read program_busy=0 "
+                        "program_done=1 program_status=1, as before it, so this does not show "
+                        "whether the second start was refused again or ignored; "
+                        "pre=[%s] status=[%s]",
+                        len(cmds),
                         pres,
                         statuses,
                     )
                     self._secure_tm_prog_blocked = True
-                    blocked_attempts = blocked.retry_count + 1
+                    start_writes = len(blocked.attempt_status)
                 else:
                     raise AssertionError(
                         f"CHK-SECURE-TM-PROG-BLOCK FAIL: OTP bit[{_LC_STATE_BIT_BASE}] programmed "
@@ -618,11 +665,11 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # not hold the blocked bit, so a written bit fails there.
                 self.logger.info(
                     "CHK-SECURE-TM-PROG-BLOCK PASS: OTP bit[%d] (EFUSE_PROGRAM_ADDR read "
-                    "back before the go) not programmed after %d refused attempt(s) under "
+                    "back before the go) not programmed by %d program start write(s) under "
                     "secure_tm=1; the post-sense shadow equals the image without it "
                     "(expected LC=0x%x)",
                     blocked.addr_readback,
-                    blocked_attempts,
+                    start_writes,
                     raw,
                 )
             else:
@@ -715,6 +762,12 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             probe,
             golden,
         )
+
+        # RMA_CHIPLET opens Case 3, so a strap term in dft_secure shows here: the
+        # bit must read 0 at secure_tm=1. TEST_DEV above has Case 3 closed.
+        cocotb.top.test_en_strap_i.value = 1
+        await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        await self._check_state(image, last_raw, secure_tm=1, prev_raw=prev_raw)
 
         assert self._total_program_retries >= 1, (
             "CHK-OTP-RETRY FAIL: OTP-program retry path never exercised: no program failures were "

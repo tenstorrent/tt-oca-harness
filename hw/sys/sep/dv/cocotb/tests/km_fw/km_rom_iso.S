@@ -4,8 +4,8 @@
 # KM ROM for sep_km_isolate_termination_test. Not rom_main: the contract is
 # what a KEY MANAGER master transaction receives when its own AXI-Lite path to
 # a destination engine is isolated, and only code running on the KM CPU can
-# issue that transaction. Every other isolation test in this package drives the
-# SEP host port, which reaches the host_* paths and never the km_* ones.
+# issue that transaction. The SEP host port reaches the host_* paths and never
+# the km_* ones.
 #
 # PicoRV32 is RV32E (x0-x15 only). Do not use x16+.
 #
@@ -14,7 +14,8 @@
 # reports what IRQ_STATUS says about it. One leg per inbound mailbox word:
 #
 #   word != 0  bits [31:2] are a KM bus word address (a destination key
-#              aperture); bit 0 selects the access: 0 a store of 0, 1 a load.
+#              aperture or an eFuse register); bit 0 selects the access: 0 a
+#              store of 0, 1 a load.
 #              Bit 1 set selects a loop instead: with bit 0 clear the image
 #              publishes the loop marker and then loads from the address
 #              forever; with bit 0 set it publishes the store-loop marker and

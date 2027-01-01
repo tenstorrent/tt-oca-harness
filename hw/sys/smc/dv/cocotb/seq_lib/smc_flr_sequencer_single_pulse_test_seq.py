@@ -61,9 +61,6 @@ _WARM_LOW_BOUND_SMC = 20_000
 #: Timeout of the one bounded ISOLATE_REQ_VIS read made during the long hold.
 _IN_HOLD_READ_NS = 5_000
 
-FLR_IDLE, FLR_COUNT_DOWN, FLR_EQUAL_ZERO = 0, 1, 2
-FLR_NAME = {0: "IDLE", 1: "COUNT_DOWN", 2: "EQUAL_ZERO"}
-
 CHK_PAD = "CHK-COOL-RESET-PAD-OPEN-DRAIN"
 CHK_VIS = "CHK-ISOLATE-VIS-LIVE-LEVELS"
 
@@ -86,7 +83,10 @@ COOL_RESET_OUT_PAD = _pad_index("Cool Reset Out")
 
 
 class RefMon:
-    """clk_ref_i sampler of the FLR edge, counter state, rst_cool_no and the cool-reset-out pad.
+    """clk_ref_i sampler of the FLR edge, rst_cool_no and the cool-reset-out pad.
+
+    ``posedges`` holds (clk_ref_i edge, raw ``tb_flr_counter_state``) per request edge. The
+    state encoding is in no document, so the raw value is for the log only.
 
     A second sampler on clk_smc_i counts falls of the warm smc-clock reset, so a leg armed
     before its request edge sees the warm reset the cool pulse causes.
@@ -119,7 +119,7 @@ class RefMon:
         self._tasks = []
 
     def posedge_text(self) -> str:
-        return ",".join(f"{e}:{FLR_NAME.get(s, s)}" for e, s in self.posedges)
+        return ",".join(f"{e}(state {s})" for e, s in self.posedges)
 
     async def _run_warm(self) -> None:
         dut = cocotb.top
@@ -182,14 +182,13 @@ class SmcFlrLegSeq(SmcCsrSeq):
             f"{label}: rst_cool_from_flr stuck at {last}, want {want}, after {bound} edges"
         )
 
-    async def await_state(self, want: int, label: str) -> None:
-        last = None
+    async def await_request_edge(self, label: str) -> None:
+        """Wait for the reference-domain synchroniser to show the armed leg's first request edge."""
         for _ in range(SYNC_ALLOWANCE):
             await RisingEdge(cocotb.top.clk_ref_i)
-            last = _int(cocotb.top.tb_flr_counter_state)
-            if last == want:
+            if self.mon.posedges:
                 return
-        raise AssertionError(f"{label}: flr_counter_state {FLR_NAME.get(last, last)}, want {want}")
+        raise AssertionError(f"{label}: no tb_flr_posedge_ref within {SYNC_ALLOWANCE} edges")
 
     async def _await_smc_bit(self, want: int, label: str) -> None:
         last = 0

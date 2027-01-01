@@ -264,7 +264,7 @@ leaf set. Use `--dut smc --items all --list` for the catalog.
 | `sanity` | SMC_DUAL class: the three `target = "dual"` bring-up leaves, each loading a ROM or firmware image; held out of `all`, which elaborates one target per run, and of the coverage merge, which cannot combine the `dual` elaboration with `default` |
 | `axil`, `clock`, `combined`, `gpio`, `i2c`, `irq`, `reset`, `uart` | feature subsets of `all` for a local run of one area |
 | `occp_rom` | every BL0/SMC ROM case except `smc_occp_ring_buffer_stress_test`, left out for runtime; includes the hours-long `smc_occp_dual_unsecure_boot_test` and is run on demand |
-| `occp_boot`, `held_out` | on-demand hold-outs (runtime, or waiting on an RTL fix); not in `all` |
+| `occp_boot`, `held_out` | on-demand hold-outs (runtime, waiting on an RTL fix, or a sweep of rules `all` also grades); not in `all` |
 
 Non-ROM leaves outside `all` are defined in `testlists/holdout.toml`, which
 states why. ROM/OCCP leaves outside `all` are defined in
@@ -360,22 +360,25 @@ default and on Verilator with `--tool verilator`. The bench architecture is
 in `docs/SMC_TB_ARCH.adoc` ("SystemVerilog UVM Realization"); the framework
 conventions it follows are in `hw/common/dv/docs/uvm-framework.adoc`.
 
-Sixteen scenarios are bound. Six carry both implementations:
+Eighteen scenarios are bound. Six carry both implementations:
 `smc_register_sanity_test`, `smc_default_reg_rd_test`, `smc_mutex_semaphore_test`,
 `smc_spm_mem_boundary_test`, `smc_reset_unit_lock_test` and
-`smc_multi_reset_csr_persistence_test`. Ten are SV-UVM only and sit in
+`smc_multi_reset_csr_persistence_test`. Twelve are SV-UVM only and sit in
 `testlists/holdout.toml`, by group:
 
 * `csr_uvm_extended`: `smc_regblock_sparse_strobe_test`, `smc_lock_pipelined_write_test`,
   `smc_external_reg_lane_test`, `smc_narrow_access_side_effect_test`;
 * `wdt_uvm_extended`: `smc_wdt_feed_zerocmp_test`, `smc_wdt_core_awake_gate_test`,
   `smc_wdt_second_stage_reset_test`;
-* `cg_uvm_extended`: `smc_fabric_reg_clock_gate_test`;
+* `cg_uvm_extended`: `smc_fabric_reg_clock_gate_test`, `smc_uart_log_engine_clock_gate_test`;
 * `mailbox_uvm_extended`: `smc_mailbox_cool_reset_recovery_test`;
-* `reset_uvm_extended`: `smc_ingress_reset_inflight_test`.
+* `reset_uvm_extended`: `smc_ingress_reset_inflight_test`;
+* `zeroer_uvm_extended`: `smc_zeroer_reset_during_operation_test`.
 
-`uvm_extended` collects the eight of them that run on Verilator or VCS; the
-other two, `smc_wdt_second_stage_reset_test` and
+`uvm_extended` collects the eight of them that run on Verilator or VCS.
+`smc_zeroer_reset_during_operation_test` runs on VCS only, and
+`smc_uart_log_engine_clock_gate_test` runs on VCS and has not been run on
+Verilator. The other two, `smc_wdt_second_stage_reset_test` and
 `smc_fabric_reg_clock_gate_test`, are kept on a four-state simulator (VCS)
 because each samples DUT taps on every clock of its watch window and grades
 `$isunknown` of those taps as a check term of its own, not as a guard on a

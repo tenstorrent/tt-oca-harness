@@ -92,6 +92,7 @@ module tb_top
   logic jtag_bsr_test_logic_reset;
   logic jtag_bsr_runbist;
   logic jtag_bsr_chrst_n;
+  logic jtag_bsr_rst_n;
   logic jtag_dft_secure_select;
   logic jtag_dft_secure_shift_en;
   logic jtag_dft_secure_capture_en;
@@ -593,6 +594,7 @@ module tb_top
   assign jtag_bsr_test_logic_reset = jtag_bsr_host_scan_ctrl.test_logic_reset;
   assign jtag_bsr_runbist          = jtag_bsr_host_scan_ctrl.runbist;
   assign jtag_bsr_chrst_n          = jtag_bsr_host_scan_ctrl.chrst_n;
+  assign jtag_bsr_rst_n            = jtag_bsr_host_scan_ctrl.rst_n;
   assign jtag_dft_secure_select     = jtag_dft_secure_host_scan_ctrl.select;
   assign jtag_dft_secure_shift_en   = jtag_dft_secure_host_scan_ctrl.shift_en;
   assign jtag_dft_secure_capture_en = jtag_dft_secure_host_scan_ctrl.capture_en;
@@ -815,6 +817,12 @@ module tb_top
   logic [31:0] por_assert_count     = '0;
   always @(negedge rst_n_i) sys_rst_assert_count <= sys_rst_assert_count + 32'd1;
   always @(negedge pwr_on_rst_ni) por_assert_count <= por_assert_count + 32'd1;
+
+  // Times that TRST and the power-on reset became 0 together.
+  logic        trst_por_both_low;
+  logic [31:0] trst_por_overlap_count = '0;
+  assign trst_por_both_low = (jtag_trst === 1'b0) && (pwr_on_rst_ni === 1'b0);
+  always @(posedge trst_por_both_low) trst_por_overlap_count <= trst_por_overlap_count + 32'd1;
 
   // stop_clks change counters while rst_n_i is high: every change, and the
   // changes at a time other than the latest clk_i rising edge. The rise time
@@ -1157,6 +1165,7 @@ module tb_top
     .JTAG_STAP_IO_ENABLE      (dtp_dv_cfg_pkg::StapIoEnable),
     .JTAG_IC_RESET_SEP_ENABLE (dtp_dv_cfg_pkg::IcResetSepEnable),
     .JTAG_SEP_DBG_ENABLE      (dtp_dv_cfg_pkg::SepDbgEnable),
+    .JTAG_TEST_RST_BYPASS_ENABLE (dtp_dv_cfg_pkg::TestRstBypassEnable),
     .JTAG_NUM_EXTRA_STAPS     (dtp_dv_cfg_pkg::NumExtraStaps),
     .JTAG_IDCODE_MFR_ID       (dtp_dv_cfg_pkg::IdcodeMfrId),
     .JTAG_IDCODE_PART_NUM     (dtp_dv_cfg_pkg::IdcodePartNum),
@@ -1348,6 +1357,7 @@ module tb_top
     .tap_state_i    (jtag_ptap_state),
     .inst_decoded_i (jtag_ptap_inst_decoded),
     .stap_select_i  (u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.stap_select),
+    .tlr_rst_bypassed_i (u_tb_if.tlr_rst_bypassed),
     .dbg_disable_i  (dbg_disable)
   );
 
@@ -1365,6 +1375,7 @@ module tb_top
     .tap_state_i           (jtag_ptap_state),
     .inst_decoded_i        (jtag_ptap_inst_decoded),
     .ptap_stap_select_i    (u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.stap_select),
+    .tlr_rst_bypassed_i    (u_tb_if.tlr_rst_bypassed),
     .ic_reset_smc_ovrd_i   (jtag_ic_reset_smc_ovrd),
     .ic_reset_smc_ctrl_n_i (jtag_ic_reset_smc_ctrl_n),
     .ic_reset_sep_ovrd_i   (jtag_ic_reset_sep_ovrd),
@@ -1396,6 +1407,7 @@ module tb_top
   dtp_j2a_fcov u_dtp_j2a_fcov (
     .tck_i           (jtag_tck),
     .tap_rst_ni      (jtag_tap_rst_n),
+    .tlr_rst_bypassed_i (u_tb_if.tlr_rst_bypassed),
     .capture_en_i    ({
       u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi_tdr.dmi_capture_en,
       u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi_tdr.dmi_capture_en,
@@ -1585,6 +1597,7 @@ module tb_top
     .tap_state_i              (jtag_ptap_state),
     .inst_decoded_i           (jtag_ptap_inst_decoded),
     .dbg_disable_sync_i       (u_dut.gen_jtag.u_jtag_intf_unit.dbg_disable_q),
+    .tlr_rst_bypassed_i       (u_tb_if.tlr_rst_bypassed),
     .dft_secure_select_i      (jtag_dft_secure_select),
     .dft_secure_shift_en_i    (jtag_dft_secure_shift_en),
     .dft_select_i             (jtag_dft_select),
@@ -1730,6 +1743,7 @@ module tb_top
   assign u_tb_if.sys_rst_assert_count = sys_rst_assert_count;
   assign u_tb_if.rst_n                = rst_n_i;
   assign u_tb_if.por_assert_count     = por_assert_count;
+  assign u_tb_if.trst_por_overlap_count = trst_por_overlap_count;
   assign u_tb_if.stop_clks_change_count   = stop_clks_change_count;
   assign u_tb_if.stop_clks_off_edge_count = stop_clks_off_edge_count;
   assign u_tb_if.tap_state            = jtag_ptap_state;
@@ -1763,6 +1777,7 @@ module tb_top
   assign u_scan_if.jtag_bsr_test_logic_reset = jtag_bsr_test_logic_reset;
   assign u_scan_if.jtag_bsr_runbist          = jtag_bsr_runbist;
   assign u_scan_if.jtag_bsr_chrst_n          = jtag_bsr_chrst_n;
+  assign u_scan_if.jtag_bsr_rst_n            = jtag_bsr_rst_n;
 
   // Lifecycle debug disables and clock-stop requests: sequences drive the
   // named debug disables and the CLA clock-stop request vector through

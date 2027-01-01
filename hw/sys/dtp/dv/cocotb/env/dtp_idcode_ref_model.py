@@ -68,4 +68,4 @@ class DtpIdcodeRefModel(OcahRefModel):
 
     def write_event(self, item: OcahJtagEvent) -> None:
         self._model.sync_power_on_reset(self.tb_if.sample("por_assert_count"))
-        self._model.on_event(item)
+        self._model.on_event(item, tlr_rst_bypassed=self.tb_if.tlr_rst_bypassed())

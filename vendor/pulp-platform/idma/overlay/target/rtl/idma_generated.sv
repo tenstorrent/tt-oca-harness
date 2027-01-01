@@ -30611,7 +30611,6 @@ module idma_reg32_3d #(
     always_comb begin : proc_launch_ok
       launch_ok = 1'b1;
       if (nxt_dma_req.burst_req.opt.compute.enable &&
-          (nxt_dma_req.burst_req.opt.compute.op != idma_pkg::COMPUTE_NONE) &&
           !idma_pkg::compute_op_supported(ComputeOps, nxt_dma_req.burst_req.opt.compute.op)) begin
         launch_ok = 1'b0;
       end
@@ -30643,14 +30642,15 @@ module idma_reg32_3d #(
       end
     end
 
-    // set on the read strobe (or an accept-and-reload in the same cycle), clear on accept
+    // set on the read strobe while nothing is pending, clear on accept; a read during a pending
+    // launch (including its accept cycle) latches nothing, so no transfer reuses the pending id
     always_ff @(posedge clk_i or negedge rst_ni) begin : proc_launch_pending
         if (!rst_ni) begin
             launch_pending_q[i] <= 1'b0;
             held_stream_q   [i] <= '0;
             arb_dma_req_q   [i] <= '0;
         end else begin
-            if (read_happens && (!launch_pending_q[i] || arb_ready[i])) begin
+            if (read_happens && !launch_pending_q[i]) begin
                 launch_pending_q[i] <= 1'b1;
                 held_stream_q   [i] <= read_stream;
                 arb_dma_req_q   [i] <= nxt_dma_req;
@@ -30695,7 +30695,8 @@ module idma_reg32_3d #(
       // Optional on-the-fly compute settings are part of the transfer descriptor and
       // are captured together with the address/stride fields when next_id is read.
       nxt_dma_req.burst_req.opt.compute.enable                    =
-          dma_reg2hw[i].compute_cfg.compute_enable.value;
+          dma_reg2hw[i].compute_cfg.compute_enable.value &&
+          (dma_reg2hw[i].compute_cfg.compute_op.value != idma_pkg::COMPUTE_NONE);
       nxt_dma_req.burst_req.opt.compute.op                        =
           idma_pkg::compute_op_e'(dma_reg2hw[i].compute_cfg.compute_op.value);
       nxt_dma_req.burst_req.opt.compute.params.transpose.mode     =
@@ -30917,7 +30918,6 @@ module idma_reg64_2d #(
     always_comb begin : proc_launch_ok
       launch_ok = 1'b1;
       if (nxt_dma_req.burst_req.opt.compute.enable &&
-          (nxt_dma_req.burst_req.opt.compute.op != idma_pkg::COMPUTE_NONE) &&
           !idma_pkg::compute_op_supported(ComputeOps, nxt_dma_req.burst_req.opt.compute.op)) begin
         launch_ok = 1'b0;
       end
@@ -30943,14 +30943,15 @@ module idma_reg64_2d #(
       end
     end
 
-    // set on the read strobe (or an accept-and-reload in the same cycle), clear on accept
+    // set on the read strobe while nothing is pending, clear on accept; a read during a pending
+    // launch (including its accept cycle) latches nothing, so no transfer reuses the pending id
     always_ff @(posedge clk_i or negedge rst_ni) begin : proc_launch_pending
         if (!rst_ni) begin
             launch_pending_q[i] <= 1'b0;
             held_stream_q   [i] <= '0;
             arb_dma_req_q   [i] <= '0;
         end else begin
-            if (read_happens && (!launch_pending_q[i] || arb_ready[i])) begin
+            if (read_happens && !launch_pending_q[i]) begin
                 launch_pending_q[i] <= 1'b1;
                 held_stream_q   [i] <= read_stream;
                 arb_dma_req_q   [i] <= nxt_dma_req;
@@ -31000,7 +31001,8 @@ module idma_reg64_2d #(
       // Optional on-the-fly compute settings are part of the transfer descriptor and
       // are captured together with the address/stride fields when next_id is read.
       nxt_dma_req.burst_req.opt.compute.enable                    =
-          dma_reg2hw[i].compute_cfg.compute_enable.value;
+          dma_reg2hw[i].compute_cfg.compute_enable.value &&
+          (dma_reg2hw[i].compute_cfg.compute_op.value != idma_pkg::COMPUTE_NONE);
       nxt_dma_req.burst_req.opt.compute.op                        =
           idma_pkg::compute_op_e'(dma_reg2hw[i].compute_cfg.compute_op.value);
       nxt_dma_req.burst_req.opt.compute.params.transpose.mode     =
@@ -31224,7 +31226,6 @@ module idma_reg64_1d #(
     always_comb begin : proc_launch_ok
       launch_ok = 1'b1;
       if (nxt_dma_req.opt.compute.enable &&
-          (nxt_dma_req.opt.compute.op != idma_pkg::COMPUTE_NONE) &&
           !idma_pkg::compute_op_supported(ComputeOps, nxt_dma_req.opt.compute.op)) begin
         launch_ok = 1'b0;
       end
@@ -31244,14 +31245,15 @@ module idma_reg64_1d #(
       end
     end
 
-    // set on the read strobe (or an accept-and-reload in the same cycle), clear on accept
+    // set on the read strobe while nothing is pending, clear on accept; a read during a pending
+    // launch (including its accept cycle) latches nothing, so no transfer reuses the pending id
     always_ff @(posedge clk_i or negedge rst_ni) begin : proc_launch_pending
         if (!rst_ni) begin
             launch_pending_q[i] <= 1'b0;
             held_stream_q   [i] <= '0;
             arb_dma_req_q   [i] <= '0;
         end else begin
-            if (read_happens && (!launch_pending_q[i] || arb_ready[i])) begin
+            if (read_happens && !launch_pending_q[i]) begin
                 launch_pending_q[i] <= 1'b1;
                 held_stream_q   [i] <= read_stream;
                 arb_dma_req_q   [i] <= nxt_dma_req;
@@ -31301,7 +31303,8 @@ module idma_reg64_1d #(
       // Optional on-the-fly compute settings are part of the transfer descriptor and
       // are captured together with the address/stride fields when next_id is read.
       nxt_dma_req.opt.compute.enable                    =
-          dma_reg2hw[i].compute_cfg.compute_enable.value;
+          dma_reg2hw[i].compute_cfg.compute_enable.value &&
+          (dma_reg2hw[i].compute_cfg.compute_op.value != idma_pkg::COMPUTE_NONE);
       nxt_dma_req.opt.compute.op                        =
           idma_pkg::compute_op_e'(dma_reg2hw[i].compute_cfg.compute_op.value);
       nxt_dma_req.opt.compute.params.transpose.mode     =

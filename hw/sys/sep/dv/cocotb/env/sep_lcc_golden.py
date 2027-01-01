@@ -21,7 +21,7 @@ programmed.
 
 from __future__ import annotations
 
-from sep_reg_meta import SEP_LIFECYCLE_CTRL, sym
+from sep_reg_meta import SEP_LIFECYCLE_CTRL, RegBlock, sym
 
 # -- lifecycle-state raw encodings (lifecycle_controller.adoc) -----------------
 LC_TEST_DEV = 0x0
@@ -64,15 +64,31 @@ LCC_DEMOTE_2 = SEP_LIFECYCLE_CTRL.addr("DEMOTE_2")
 #   [47:24] DBG_2    bit 24 sip_debug, [47:25] reserved
 #   [63:48] Function func_reserved[15:0]
 # There is no DFT / test group. SECURE_TM does not qualify feature control.
+# FEAT_CTRL is one 64-bit field in the RDL; LC_DISABLE names the fields of this layout.
 M64 = (1 << 64) - 1
-DBG1_MASK = (1 << 24) - 1  # bits [23:0]
-DBG2_MASK = ((1 << 24) - 1) << 24  # bits [47:24]
-DEBUG_MASK = DBG1_MASK | DBG2_MASK  # bits [47:0]
-FUNC_MASK = ((1 << 16) - 1) << 48  # bits [63:48]
-SIP_DBG_BIT = 24
-SEP_FUSE_DBG_BIT = 2
-SMC_FUSE_DBG_BIT = 3
-ENTROPY_DBG_BIT = 4
+_EFUSE_MAP = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP")
+
+
+def _lcd_mask(*fields: str) -> int:
+    return sum(_EFUSE_MAP.field_mask("LC_DISABLE", f) for f in fields)
+
+
+def _lcd_bit(field: str) -> int:
+    return _EFUSE_MAP.field_lsb("LC_DISABLE", field)
+
+
+DBG1_MASK = _lcd_mask(
+    "sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "entropy_dbg", "debug_reserved_dbg1"
+)
+DBG2_MASK = _lcd_mask("sip_debug", "debug_reserved_dbg2")
+DEBUG_MASK = DBG1_MASK | DBG2_MASK
+FUNC_MASK = _lcd_mask("func_reserved")
+SEP_DBG_BIT = _lcd_bit("sep_debug")
+CHIPLET_DBG_BIT = _lcd_bit("chiplet_dbg")
+SEP_FUSE_DBG_BIT = _lcd_bit("sep_fuse_dbg")
+SMC_FUSE_DBG_BIT = _lcd_bit("smc_fuse_dbg")
+ENTROPY_DBG_BIT = _lcd_bit("entropy_dbg")
+SIP_DBG_BIT = _lcd_bit("sip_debug")
 
 
 def lc_state_name(raw: int) -> str:
@@ -90,9 +106,10 @@ def is_w1s_superset(prev: int, cur: int) -> bool:
 
 
 def is_invalid_lc(raw: int) -> bool:
-    """INVALID: any encoding outside the named set ("All other values" in the
-    chapter's LC-state table). The chapter calls INVALID the end-of-life state --
-    "the chip is permanently inoperable" -- so it is the one terminal condition.
+    """INVALID: any encoding outside the named set.
+
+    The chapter makes every other encoding INVALID and permanent
+    (``lifecycle_controller.adoc:90-91``), so it is the one terminal condition.
     """
     return not is_legal_lc(raw)
 
@@ -109,14 +126,13 @@ def lc_state_next(
     The chapter gives three rules and no per-state destination table:
 
       * The shadow word is write-1-to-set, so a bit only ever goes 0 -> 1
-        ("only transition from 0 to 1, never from 1 to 0").
+        (``lifecycle_controller.adoc:87``).
       * RMA_SIP is ``4'b001X`` and RMA_CHIPLET is ``4'b011X``: bit 0 is a
         DON'T CARE inside either state, so setting it is a move within one
         state, not a transition out of it. Bit 3 (PROD_END) is likewise ungated.
       * The RMA ordering is hardware-enforced: bit 1 needs the RMA_SIP token,
         and bit 2 needs the RMA_CHIPLET token AND RMA_SIP already established
-        ("the device must first enter RMA_SIP via the RMA_SIP_TOKEN, then
-        transition to RMA_CHIPLET via the RMA_CHIPLET_TOKEN").
+        (``lifecycle_controller.adoc:88-90``, ``otp_fuse_controller.adoc:288-290``).
 
     Everything else follows from those three, including the destinations the
     chapter never names: from PROD_END every reachable set lands outside the
@@ -326,15 +342,17 @@ def selftest() -> None:
         "stap_sep Case 3 vs Case 1 must diverge when only SIP_DBG is set"
     )
     # sip=1, chiplet=1, sep=0: Case 2 open, Case 3 still closed.
-    sip_chip = (1 << SIP_DBG_BIT) | (1 << 1)
+    sip_chip = (1 << SIP_DBG_BIT) | (1 << CHIPLET_DBG_BIT)
     got = dbg_disable_expected(sip_chip)
     assert got["stap_smc"] == 0
     assert got["dft_secure"] == 1
     assert got["stap_sep"] == 1
-    sip_chip_sep = sip_chip | 1
+    assert lc_hw_debug_en_expected(sip_chip) == LC_TX_OFF
+    sip_chip_sep = sip_chip | (1 << SEP_DBG_BIT)
     got = dbg_disable_expected(sip_chip_sep)
     assert got["dft_secure"] == 0
     assert got["stap_sep"] == 0
+    assert lc_hw_debug_en_expected(sip_chip_sep) == LC_TX_ON
 
     # SECURE_TM is not a dbg_disable term. The same FEAT_CTRL must produce the
     # same ladder at both strap polarities, and dft_secure is Case 3, not the
@@ -406,8 +424,8 @@ DBG_DISABLE_UNCLAIMED: tuple[str, ...] = ()
 
 def _dbg_cases(feat_ctrl: int) -> tuple[int, int, int]:
     """Nested DTP cases as enable polarity (1 = case open)."""
-    sep_dbg = (feat_ctrl >> 0) & 1
-    chiplet_dbg = (feat_ctrl >> 1) & 1
+    sep_dbg = (feat_ctrl >> SEP_DBG_BIT) & 1
+    chiplet_dbg = (feat_ctrl >> CHIPLET_DBG_BIT) & 1
     sip_dbg = (feat_ctrl >> SIP_DBG_BIT) & 1
     case1 = sip_dbg
     case2 = sip_dbg & chiplet_dbg
@@ -422,6 +440,12 @@ def fuse_dft_disable_expected(feat_ctrl: int) -> dict[str, int]:
     to disable polarity. ``smc_fuse_dft_disable`` is Case 2 AND
     ``smc_fuse_dbg`` (bit 3), inverted. A granular bit is an additional
     term, not a substitute for its case.
+
+    Level: ``doc/integrator/src/smu-sep.adoc:322-325`` names the port value 1
+    "disabled", so 1 is a closed path and 0 an open one. Composition:
+    ``hw/sys/sep/doc/port_table.adoc:113-114`` and
+    ``hw/sys/sep/doc/lifecycle_controller.adoc:815``, ``:818`` (DTP path
+    feature gates).
     """
     _case1, case2, case3 = _dbg_cases(feat_ctrl)
     sep_fuse_dbg = (feat_ctrl >> SEP_FUSE_DBG_BIT) & 1
@@ -430,6 +454,23 @@ def fuse_dft_disable_expected(feat_ctrl: int) -> dict[str, int]:
         "sep_fuse_dft_disable": 1 - (case3 & sep_fuse_dbg),
         "smc_fuse_dft_disable": 1 - (case2 & smc_fuse_dbg),
     }
+
+
+# lc_tx_t codes. hw/sys/sep/doc/lifecycle_controller.adoc:877-881 gives the input "as an
+# `lc_tx_t`: `On` while the Case 3 paths are open, `Off` otherwise", so the enum of that type
+# (vendor/lowRISC/opentitan/upstream/hw/ip/lc_ctrl/rtl/lc_ctrl_pkg.sv:60-63) defines the bits.
+# Bit strings as ``str(port.value)`` gives them, so an X or Z bit equals neither.
+LC_TX_ON = "0101"
+LC_TX_OFF = "1010"
+
+
+def lc_hw_debug_en_expected(feat_ctrl: int) -> str:
+    """Expected CSRNG ``lc_hw_debug_en_i`` for a FEAT_CTRL value.
+
+    The lifecycle chapter (Debug and Test Port Path Gating) gives the input the
+    Case 3 condition: ``On`` while the Case 3 paths are open, ``Off`` otherwise.
+    """
+    return LC_TX_ON if _dbg_cases(feat_ctrl)[2] else LC_TX_OFF
 
 
 def dbg_disable_expected(feat_ctrl: int) -> dict[str, int]:

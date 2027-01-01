@@ -60,8 +60,8 @@ read effect. A check that the value differs from the output before the clear
 fails a healthy DUT with probability 2^-128 and passes a partial clear, so it is
 not a check. The leaf logs ``INFO-BLOCKED CHK-AES-CLEAR-OUT`` and
 ``INFO-AES-CLEAR-OUT`` and grades nothing there. The IV after the clear is logged
-as ``OBS-AES-CLEAR-IV``: the open specification question is the post-clear value
-of IV and DATA_OUT (``aes.hjson``:904 for IV, :912 for DATA_OUT, "pseudo-random data").
+as ``INFO-AES-CLEAR-IV``: the specification states no value for IV and DATA_OUT after
+the clear (``aes.hjson``:904 for IV, :912 for DATA_OUT, "pseudo-random data").
 
 The count of EDN requests and acknowledges per reseed trigger is logged:
   INFO-AES-RESEED-SRC     one line per event: the AES reset pulse, the CTRL
@@ -621,7 +621,7 @@ class sep_aes_reseed_trigger_rand_test(sep_base_test):
         close_graded_window(self.logger)
         iv_ok = iv_before == iv
         self.chk.ctrl("AES-CLEAR-KEY", iv_ok, ctrl_iv_read_equal=int(iv_ok))
-        self.chk.obs(
+        self.chk.info(
             "AES-CLEAR-IV",
             iv_before="0x" + "".join(f"{w:08x}" for w in reversed(iv_before or [])),
             iv_after="0x" + "".join(f"{w:08x}" for w in reversed(iv_after or [])),

@@ -31,6 +31,12 @@ Checks:
   ``SEP_DBG`` set, and every mailbox answers OKAY, holds one entry, raises
   its inbound line, and the popped word equals the pushed word; on mailbox 3
   the outbound occupancy goes from 0 to 1 across the demote.
+* CTRL-MBOX-ATTR-PINS (control): every graded inbound write shows exactly one AW
+  handshake on the ``m_axi`` pins at the ``WRITE_DATA`` address of its mailbox,
+  with the planned source ID in AWUSER[3:0]
+  (``doc/integrator/src/smu-composition.adoc:215-217``) and the planned
+  AWPROT[1]. The CTRL-PROD-BLOCK and CHK-DBG-ACCEPT lines print the values
+  seen on the pins.
 * CTRL-NONVAC (control): the same mailbox 3 write answers DECERR before the
   demote and OKAY after it.
 
@@ -80,6 +86,44 @@ IRQEN_FIELDS = IRQ_WTIRQ | IRQ_RTIRQ | IRQ_EIRQ
 IN_PORT_SPAN = inbound_base(0) - outbound_base(0)
 DEMOTE_TRIES = 16
 MASK64 = (1 << 64) - 1
+
+
+class _AwAttrWatch:
+    """(address, AWUSER[3:0], AWPROT[1]) of every AW handshake on the ``m_axi`` pins.
+
+    It reads the pins on each rising edge of ``clk_i`` in the read-only phase and
+    drives nothing. An X or Z in a value is recorded as None, and an X or Z on
+    VALID or READY as a beat of three None, so either one mismatches the plan.
+    """
+
+    def __init__(self, top: Any) -> None:
+        self.clk = top.clk_i
+        self.valid = top.m_axi_awvalid
+        self.ready = top.m_axi_awready
+        self.attrs = (top.m_axi_awaddr, top.m_axi_awuser, top.m_axi_awprot)
+        self.beats: list[tuple[int | None, int | None, int | None]] = []
+        self.task = cocotb.start_soon(self._run())
+
+    @staticmethod
+    def _val(sig: Any) -> int | None:
+        return int(sig.value) if sig.value.is_resolvable else None
+
+    async def _run(self) -> None:
+        while True:
+            await RisingEdge(self.clk)
+            await ReadOnly()
+            valid, ready = self._val(self.valid), self._val(self.ready)
+            if valid is None or (valid and ready is None):
+                self.beats.append((None, None, None))
+            elif valid and ready:
+                addr, user, prot = (self._val(s) for s in self.attrs)
+                self.beats.append(
+                    (
+                        addr,
+                        None if user is None else user & 0xF,
+                        None if prot is None else (prot >> 1) & 1,
+                    )
+                )
 
 
 @pyuvm.test()
@@ -151,8 +195,24 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
     async def _out_status(self, m: int) -> int:
         return int(await self.ops[m].rd_ok("out", "STATUS"))
 
-    async def _push(self, m: int, src: int, prot1: int, word: int) -> int:
-        return int(await self.ops[m].push("in", word, prot1=prot1, user=src))
+    async def _push(self, m: int, src: int, prot1: int, word: int) -> tuple[int, int, int]:
+        """One graded inbound write: (response, source ID and AxPROT[1] seen on the pins).
+
+        CTRL-MBOX-ATTR-PINS fails here unless the write shows exactly one AW
+        handshake, at ``WRITE_DATA`` of mailbox ``m``, with ``src`` and ``prot1``.
+        """
+        mark = len(self.aw.beats)
+        resp = int(await self.ops[m].push("in", word, prot1=prot1, user=src))
+        beats = self.aw.beats[mark:]
+        want = (self.ops[m].addr("in", "WRITE_DATA"), src, prot1)
+        if beats != [want]:
+            self._fail(
+                "CTRL-MBOX-ATTR-PINS",
+                f"mbox={m} aw_handshakes={len(beats)}/1 seen(addr,src,prot1)={beats} exp={want}",
+            )
+        _, seen_src, seen_prot1 = beats[0]
+        self.pins_seen.append(f"{m}:{seen_src}/{seen_prot1}")
+        return resp, seen_src, seen_prot1
 
     async def _feat_ctrl(self) -> int:
         """Frontdoor read of the 64-bit FEAT_CTRL; bit 0 is SEP_DBG."""
@@ -204,6 +264,8 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
         await self._bring_up()
         await SepMbox(self).ungate_clock()
         self.ops = ports(self)
+        self.aw = _AwAttrWatch(self._top())
+        self.pins_seen: list[str] = []
 
         # Step 2: one ISS entry over mailbox 3; IRQEN.wtirq and WIRQT 0 on all eight inbound ports.
         bank = SepFilterBank(self, "in")
@@ -246,13 +308,16 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
             (ISS_MBOX, WRONG_SRC, 0, blocked3),
             (NOENTRY_MBOX, WRONG_SRC, 1, blocked6),
         ):
-            resp = await self._push(m, src, prot1, w)
+            resp, seen_src, seen_prot1 = await self._push(m, src, prot1, w)
             probe = await self._probe()
             st = await self._out_status(m)
             occ = 0 if st & ST_EMPTY else 1
             line = (probe >> m) & 1
             prod[m] = (resp, occ, line)
-            txt = f"mbox={m} src={src} prot1={prot1} resp={resp_name(resp)} occ={occ} line={line} probe=0x{probe:02x}"
+            txt = (
+                f"mbox={m} src={seen_src} prot1={seen_prot1} resp={resp_name(resp)} occ={occ} "
+                f"line={line} probe=0x{probe:02x}"
+            )
             if resp != RESP_DECERR or occ != 0 or line != 0 or probe != 0:
                 self._fail("CTRL-PROD-BLOCK", txt)
             self.logger.info("CTRL-PROD-BLOCK PASS seed=%d %s", self.seed, txt)
@@ -265,9 +330,9 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
 
         # Step 5: the mailbox 3 write until OKAY, with a bounded number of tries.
         written = 0
-        resp = -1
+        resp, seen_src, seen_prot1 = -1, -1, -1
         for t in range(1, DEMOTE_TRIES + 1):
-            resp = await self._push(ISS_MBOX, WRONG_SRC, 0, words[ISS_MBOX])
+            resp, seen_src, seen_prot1 = await self._push(ISS_MBOX, WRONG_SRC, 0, words[ISS_MBOX])
             if resp == RESP_OKAY:
                 self.logger.info("INFO-DEMOTE-RETRY LOG mbox=3 tries=%d", t)
                 break
@@ -308,12 +373,17 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
         if prod[ISS_MBOX][0] != RESP_DECERR or resp != RESP_OKAY:
             self._fail("CTRL-NONVAC", nonvac)
         self.logger.info("CTRL-NONVAC PASS seed=%d %s", self.seed, nonvac)
+        # Coverage sampling window, not a DUT settle delay: the sampler reads
+        # occupancy and line 16 clocks after the B response of mailbox 3.
+        await ClockCycles(self._top().clk_i, QUIET_CLKS)
 
         # Steps 6 and 7: mailbox 6 (no entry) and the six directed writes.
-        accepted: dict[int, tuple[int, int, int, int]] = {ISS_MBOX: (WRONG_SRC, 0, resp, probe)}
+        accepted: dict[int, tuple[int, int, int, int]] = {
+            ISS_MBOX: (seen_src, seen_prot1, resp, probe)
+        }
         plan = [(NOENTRY_MBOX, WRONG_SRC, 1)] + list(DIRECTED)
         for m, src, prot1 in plan:
-            resp = await self._push(m, src, prot1, words[m])
+            resp, seen_src, seen_prot1 = await self._push(m, src, prot1, words[m])
             if resp != RESP_OKAY:
                 self._fail(
                     "CHK-DBG-ACCEPT",
@@ -326,16 +396,27 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
                     "CHK-DBG-ACCEPT",
                     f"mbox={m} src={src} prot1={prot1} probe=0x{probe:02x} exp=0x{written:02x}",
                 )
-            accepted[m] = (src, prot1, resp, probe)
+            accepted[m] = (seen_src, seen_prot1, resp, probe)
             self.logger.info(
                 "INFO-DBG-PROBE LOG mbox=%d src=%d prot1=%d resp=%s probe=0x%02x exp=0x%02x",
                 m,
-                src,
-                prot1,
+                seen_src,
+                seen_prot1,
                 resp_name(resp),
                 probe,
                 written,
             )
+            # Coverage sampling window, not a DUT settle delay: the check above
+            # has its result. The sampler reads occupancy and line 16 clocks
+            # after the B response, and the next write restarts that count.
+            await ClockCycles(self._top().clk_i, QUIET_CLKS)
+        self.logger.info(
+            "CTRL-MBOX-ATTR-PINS PASS seed=%d writes=%d aw_handshakes_per_write=1/1 "
+            "seen(mbox:src/prot1)=%s",
+            self.seed,
+            len(self.pins_seen),
+            ",".join(self.pins_seen),
+        )
         final = await self._probe()
         final_txt = f"after_all_writes probe=0x{final:02x} exp=0x{written:02x}"
         if final != written:

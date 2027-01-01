@@ -9,7 +9,9 @@ be a fixed constant:
   * the RMA_SIP / RMA_CHIPLET tokens and their OTP digests (delegated to
     ``SepRmaTokenCfg``, so this walk and the token RANDCFG cannot drift), and
   * the ``nuisance`` pattern written into LC_STATE bytes 1..3 alongside the
-    lifecycle nibble. Byte 0 is the differentially encoded lifecycle state.
+    lifecycle nibble. The walk writes bytes 1 and 2 of it and masks byte 3,
+    so an unused bit is always left for its landed-write mark. Byte 0 is the differentially
+    encoded lifecycle state.
     Bytes 1..3 are ``sep_efuse_map.rdl``'s ``rsvd`` field and take a plain
     shadow write; seed data in those bytes proves the byte-0 special case
     does not leak into its neighbours and that the neighbours do not disturb
@@ -25,9 +27,9 @@ from __future__ import annotations
 from sep_rma_token import SepRmaTokenCfg
 from sep_seeded_rng import SepSeededRng
 
-# Pinned non-zero disable vectors, so every decoded FEAT_CTRL in the walk is a
-# different non-trivial value and no golden check can pass vacuously. Same
-# vectors the lifecycle stitch walk uses.
+# Pinned non-zero disable vectors. Every named state decodes to a non-zero
+# FEAT_CTRL and INVALID decodes to 0. PROD and PROD_END decode to the same value;
+# the LC_STATE compare separates them. Same vectors the lifecycle stitch walk uses.
 SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 SYS_DIS = 0x00FF_00FF_00FF_00FF
 

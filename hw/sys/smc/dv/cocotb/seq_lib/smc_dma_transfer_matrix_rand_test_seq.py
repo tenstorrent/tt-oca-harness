@@ -6,14 +6,25 @@ Specs hw/sys/smc/doc/dma.adoc, vendor idma overlay dma_ctrl.rdl,
 doc/programmer/src/smc-programming.adoc (DMA Engine).
 
 Sources and destinations sit in the SYS_OUT responder memory and are preloaded and read back
-through its backdoor. Every AR and AW handshake of the exported SYS_OUT probes is recorded per
-clk_smc_i rise with the length and size from u_output_axi_if, and each burst is attributed to a
-transfer by the address range of that transfer.
+through its backdoor. Each seed launches one copy per row-width class, row-count class and pair of
+start-offset classes, in a drawn order and with the values drawn inside the classes. Every AR and
+AW handshake of the exported SYS_OUT probes is recorded per clk_smc_i rise with the length, size
+and type from u_output_axi_if. One command runs at a time. Every burst recorded from its launch to
+its checks has to be an INCR burst that touches only the 64-bit words that hold a byte of the rows
+it copies, and a burst recorded at any other time fails. The zero-length command is held to the
+rows of the geometry it reuses: no document says whether a command that moves no data may issue a
+burst, so one inside those rows is logged, not failed.
+
+The four cores are out of reset and their boot ROM image is all zeros (dv/README.md, no
++smc_rom_image). No document says that such a core stays off SYS_OUT, so the leaf does not rely on
+it: a core burst that touches a word outside the rows of the running command, or one while no
+command runs, fails the leaf.
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
 import random
 
 import cocotb
@@ -53,14 +64,29 @@ from .smc_addr_map import (
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_output_fabric_vip_utils import PASS_ALL_CONFIG
 
-N_TRANSFERS = 12
+# Row-width, row-count and start-offset classes as (lowest, highest) value: the buckets of
+# smc_dma_geometry_cg inside the drawn range. A row width of 1 and of one word (8) are classes of
+# their own, and so are one row, two rows and the highest row count.
+LENGTH_CLASSES = ((1, 1), (2, 7), (8, 8), (9, 255), (256, 2048))
+REPS_CLASSES = ((1, 1), (2, 2), (3, 15), (16, 16))
+OFFSET_CLASSES = ((0, 0), (1, 7))
+# One copy per cell: (row width class, row count class, source offset class, destination class).
+CELLS = tuple(
+    itertools.product(
+        range(len(LENGTH_CLASSES)),
+        range(len(REPS_CLASSES)),
+        range(len(OFFSET_CLASSES)),
+        range(len(OFFSET_CLASSES)),
+    )
+)
+# (SRC_REDUCE_LEN, DST_REDUCE_LEN, DECOUPLE_AW), each used by the same number of copies.
+SHAPES = tuple(itertools.product((0, 1), repeat=3))
+N_TRANSFERS = len(CELLS)
 N_LAUNCHES = N_TRANSFERS + 2
 WINDOW = 0x0200_0000
 REGION = WINDOW + 0x10_0000
 CASE_SPAN = 0x2_0000
 DST_OFFSET = 0x1_0000
-LENGTH_MIN, LENGTH_MAX = 1, 2048
-REPS_MIN, REPS_MAX = 1, 16
 STRIDE_EXTRA_MAX = 256
 WORD = 8
 LLEN_MAX = 7
@@ -72,6 +98,11 @@ MAX_BEATS = 256
 POLL_LIMIT = 3000
 DRAW_TRIES = 64
 POLL_CYCLES = 50
+# dma.adoc, DMA_MST_MAX_TXNS: the backend's limit of transactions in flight.
+MAX_TXNS = 32
+# Clocks a write that outlives its retirement gets before the last compare and before the last look
+# at the recorded bursts: one per data beat of the most writes in flight at the longest burst.
+DRAIN_CYCLES = MAX_TXNS * MAX_BEATS
 FUSE_SENSE_BOUND = 200_000
 ID_MASK = 0xFFFF_FFFF
 ID_CYCLE = 0xFFFF_FFFE
@@ -85,12 +116,13 @@ DST_LLEN_BM = _field_mask(_DMA_CTRL_H, "DMA_CTRL__CONFIG__DST_MAX_LLEN_bm")
 
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6")
 CHECKS = (
-    ("S3", "CHK-DXM-BYTE-EXACT"),
     ("S3", "CHK-DXM-DONE-ID"),
     ("S3", "CHK-DXM-BURST-BOUND"),
-    ("S4", "CHK-DXM-ND-CLEAR"),
-    ("S5", "CHK-DXM-ZERO-LENGTH"),
     ("S5", "CHK-DXM-ZERO-LENGTH-DONE"),
+    ("S6", "CHK-DXM-BYTE-EXACT"),
+    ("S6", "CHK-DXM-ND-CLEAR"),
+    ("S6", "CHK-DXM-ZERO-LENGTH"),
+    ("S6", "CHK-DXM-BURST-OWNER"),
 )
 
 _TB_SIGNALS = (
@@ -104,20 +136,57 @@ _TB_SIGNALS = (
     "tb_dma_busy",
     "tb_fcov_gate",
 )
-_IF_SIGNALS = ("arlen", "arsize", "awlen", "awsize")
+_IF_SIGNALS = ("arlen", "arsize", "arburst", "awlen", "awsize", "awburst")
+BURST_INCR = 1
 
-# (address, beats, bytes per beat)
-Burst = tuple[int, int, int]
-
-
-def _pattern(tag: int, addr: int) -> int:
-    """A source byte; never the sentinel, so a copied byte always differs from an uncopied one."""
-    value = ((addr * 13) ^ (addr >> 7) ^ (tag * 0x5B) ^ 0x3C) & 0xFF
-    return value ^ 0x01 if value == SENTINEL else value
+# (address, beats, bytes per beat, AxBURST)
+Burst = tuple[int, int, int, int]
 
 
-def _last_byte(addr: int, beats: int, bytes_per_beat: int) -> int:
-    return (addr & ~(bytes_per_beat - 1)) + beats * bytes_per_beat - 1
+def _pattern(tag: int, row: int, col: int) -> int:
+    """Byte `col` of source row `row` in the slot with pattern `tag`.
+
+    The sum runs modulo 255 with factors that share no divisor with 255, and the result skips the
+    sentinel. A copied byte therefore differs from an uncopied one, and at one byte position any
+    two rows of a slot and any two tags below 255 hold different values, as two neighbouring tags
+    do at adjacent positions. With tag factor 172 the last byte of a copy also differs from the
+    first byte of the next tag for each row width up to 24 bytes and row count up to 16; `_draw`
+    keeps wider copies apart.
+    """
+    value = (172 * tag + 37 * row + 13 * col) % 255
+    return value + 1 if value >= SENTINEL else value
+
+
+def _row_bytes(tag: int, row: int, length: int) -> bytes:
+    return bytes(_pattern(tag, row, col) for col in range(length))
+
+
+def _touched(burst: Burst) -> tuple[int, int]:
+    """The first and the last byte address the beats of an INCR burst reach."""
+    addr, beats, bpb, _ = burst
+    return addr, (addr & ~(bpb - 1)) + beats * bpb - 1
+
+
+def _row_words(start: int, stride: int, rows: int, length: int) -> set[int]:
+    """The 64-bit word indices that hold at least one byte of the rows."""
+    return {
+        word
+        for row in range(rows)
+        for word in range(
+            (start + row * stride) // WORD, (start + row * stride + length - 1) // WORD + 1
+        )
+    }
+
+
+def _show(bursts: list[Burst]) -> str:
+    return (
+        ", ".join(f"0x{addr:x} ({beats} beats of {bpb} bytes)" for addr, beats, bpb, _ in bursts)
+        or "none"
+    )
+
+
+def _class_of(classes: tuple[tuple[int, int], ...], value: int) -> int:
+    return next(i for i, (low, high) in enumerate(classes) if low <= value <= high)
 
 
 def _next_id(done: int) -> int:
@@ -132,7 +201,7 @@ def _retired(done: int, retirements: int) -> int:
 
 
 class _Sampler:
-    """Records every SYS_OUT AR and AW handshake with its length and size."""
+    """Records every SYS_OUT AR and AW handshake with its length, size and type."""
 
     def __init__(self, dut) -> None:
         self.dut = dut
@@ -158,29 +227,36 @@ class _Sampler:
                     addr = self._bit(getattr(dut, f"tb_output_axi_{ch}addr"), f"{ch}addr")
                     beats = self._bit(getattr(ifc, f"{ch}len"), f"u_output_axi_if.{ch}len") + 1
                     size = self._bit(getattr(ifc, f"{ch}size"), f"u_output_axi_if.{ch}size")
-                    store.append((addr, beats, 1 << size))
+                    kind = self._bit(getattr(ifc, f"{ch}burst"), f"u_output_axi_if.{ch}burst")
+                    store.append((addr, beats, 1 << size, kind))
 
 
 class _Xfer:
     """One drawn transfer: geometry, CONFIG and what the run recorded."""
 
-    def __init__(self, idx: int, rng: random.Random) -> None:
+    def __init__(
+        self,
+        idx: int,
+        rng: random.Random,
+        cell: tuple[int, int, int, int],
+        shape: tuple[int, int, int],
+    ) -> None:
+        length_cls, reps_cls, src_cls, dst_cls = cell
         self.idx = idx
         self.name = f"T{idx}"
-        self.length = rng.randint(LENGTH_MIN, LENGTH_MAX)
-        self.reps = rng.randint(REPS_MIN, REPS_MAX)
+        self.length = rng.randint(*LENGTH_CLASSES[length_cls])
+        self.reps = rng.randint(*REPS_CLASSES[reps_cls])
         self.src_stride = self.length + rng.randint(0, STRIDE_EXTRA_MAX)
         self.dst_stride = self.length + rng.randint(0, STRIDE_EXTRA_MAX)
-        self.src_off = rng.randint(0, WORD - 1)
-        self.dst_off = rng.randint(0, WORD - 1)
-        self.decouple_aw = rng.randint(0, 1)
-        self.src_reduce = rng.randint(0, 1)
+        self.src_off = rng.randint(*OFFSET_CLASSES[src_cls])
+        self.dst_off = rng.randint(*OFFSET_CLASSES[dst_cls])
+        self.src_reduce, self.dst_reduce, self.decouple_aw = shape
         self.src_llen = rng.randint(0, LLEN_MAX)
-        self.dst_reduce = rng.randint(0, 1)
         self.dst_llen = rng.randint(0, LLEN_MAX)
         base = REGION + idx * CASE_SPAN
         self.src = base + self.src_off
         self.dst = base + DST_OFFSET + self.dst_off
+        self.compares = 0
         self.id = -1
         self.done_before = -1
         self.done_after = -1
@@ -200,6 +276,15 @@ class _Xfer:
         value |= (self.dst_llen << DST_LLEN_BP) & DST_LLEN_BM
         return value
 
+    def programmed_cell(self) -> tuple[int, int, int, int]:
+        """The cell of the values programmed for the launch."""
+        return (
+            _class_of(LENGTH_CLASSES, self.length),
+            _class_of(REPS_CLASSES, self.reps),
+            _class_of(OFFSET_CLASSES, self.src % WORD),
+            _class_of(OFFSET_CLASSES, self.dst % WORD),
+        )
+
     def clone(self, name: str, base: int) -> _Xfer:
         """The same drawn geometry and CONFIG at another base."""
         other = copy.copy(self)
@@ -207,10 +292,16 @@ class _Xfer:
         other.src = base + self.src_off
         other.dst = base + DST_OFFSET + self.dst_off
         other.ar, other.aw = [], []
+        other.compares = 0
         return other
 
-    def span(self, stride: int) -> int:
-        return (self.reps - 1) * stride + self.length
+    def last_byte(self) -> int:
+        """The pattern value of the last byte of the last source row."""
+        return _pattern(self.idx, self.reps - 1, self.length - 1)
+
+    def guarded_span(self, stride: int) -> int:
+        """The span with the place of one more row at its stride, and the guard after it."""
+        return self.reps * stride + self.length + GUARD
 
     def src_rows(self) -> list[int]:
         return [self.src + n * self.src_stride for n in range(self.reps)]
@@ -241,12 +332,12 @@ class _Xfer:
         assert self.src_stride >= self.length and self.dst_stride >= self.length, (
             f"{self.name}: stride below the row width {self.length}"
         )
-        src_end = self.src + self.span(self.src_stride)
-        dst_end = self.dst + self.span(self.dst_stride)
-        assert src_end + GUARD <= self.dst - GUARD or dst_end + GUARD <= self.src - GUARD, (
-            f"{self.name}: source and destination spans overlap"
-        )
-        assert max(src_end, dst_end) + GUARD < ADDR_LIMIT, f"{self.name}: address too high"
+        base = self.src - self.src_off
+        src_end = self.src + self.guarded_span(self.src_stride)
+        dst_end = self.dst + self.guarded_span(self.dst_stride)
+        assert src_end <= self.dst - GUARD, f"{self.name}: source and destination spans overlap"
+        assert dst_end <= base + CASE_SPAN - GUARD, f"{self.name}: past the end of its slot"
+        assert dst_end < ADDR_LIMIT, f"{self.name}: address too high"
 
     def cells(self) -> str:
         return (
@@ -258,7 +349,8 @@ class _Xfer:
 
 
 class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
-    """Twelve seeded copies, an ENABLED_ND-0 single-row launch and a zero-length launch."""
+    """One seeded copy per geometry cell, an ENABLED_ND-0 single-row launch and a zero-length
+    launch."""
 
     def __init__(
         self,
@@ -277,10 +369,16 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         self.nd_src = -1
         self.zero_src = -1
         self.zero_leg: _Xfer | None = None
+        # The ENABLED_ND-0 and the zero-length launch: transfer, pattern tag, rows copied, label.
+        self.legs: list[tuple[_Xfer, int, int, str]] = []
+        # Checker lines printed after the compares behind the final drain.
+        self.late_lines: list[tuple[str, str]] = []
         self.last_done = 0
         self.launches = 0
         self.timeout_paths: list[str] = []
         self.binding: dict[str, list[str]] = {"AR": [], "AW": []}
+        # Per collected launch: its name and the (first, end) indices of its AR and AW bursts.
+        self.owned: list[tuple[str, tuple[int, int], tuple[int, int]]] = []
 
     # -- plumbing ---------------------------------------------------------
 
@@ -317,16 +415,34 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
 
     def _draw(self) -> None:
         for attempt in range(1, DRAW_TRIES + 1):
-            self.xfers = [_Xfer(i, self.rng) for i in range(N_TRANSFERS)]
-            if all(any(x.binding(side) for x in self.xfers) for side in ("src", "dst")):
+            cells = self.rng.sample(CELLS, N_TRANSFERS)
+            shapes = list(SHAPES) * (N_TRANSFERS // len(SHAPES))
+            self.rng.shuffle(shapes)
+            self.xfers = [
+                _Xfer(i, self.rng, cell, shape)
+                for i, (cell, shape) in enumerate(zip(cells, shapes, strict=True))
+            ]
+            binding = all(any(x.binding(side) for x in self.xfers) for side in ("src", "dst"))
+            # A byte left over from one copy has to show at the start of the next.
+            apart = all(
+                x.last_byte() != _pattern(nxt.idx, 0, 0)
+                for x, nxt in itertools.pairwise(self.xfers)
+            )
+            if binding and apart:
                 break
         else:
-            raise AssertionError(f"no draw held a binding reduce-set row per side in {DRAW_TRIES}")
+            raise AssertionError(
+                f"no draw of {DRAW_TRIES} held a binding reduce-set row per side and copies whose "
+                f"last byte differs from the first byte of the next copy"
+            )
         for x in self.xfers:
             x.check_filters()
         multi_row = [i for i, x in enumerate(self.xfers) if x.reps >= 2]
         assert multi_row, f"no copy of two or more rows: {[x.cells() for x in self.xfers]}"
-        self.nd_src = self.rng.choice(multi_row)
+        last = self.xfers[-1].last_byte()
+        self.nd_src = self.rng.choice(
+            [i for i in multi_row if _pattern(N_TRANSFERS + i, 0, 0) != last]
+        )
         self.zero_src = self.rng.choice(multi_row)
         cocotb.log.info(
             "RAND-SEED: %d; RAND-DRAW (attempt %d): %s; ENABLED_ND-0 launch on the geometry "
@@ -339,35 +455,36 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         )
 
     def _seed_rows(self, x: _Xfer, tag: int) -> None:
-        for addr in x.src_rows():
-            self._responder.write(addr, bytes(_pattern(tag, addr + i) for i in range(x.length)))
-        span = x.span(x.dst_stride)
-        self._responder.write(x.dst - GUARD, bytes([SENTINEL]) * (span + 2 * GUARD))
+        """The source rows and one row past them, and the sentinel over the destination window."""
+        for row in range(x.reps + 1):
+            self._responder.write(x.src + row * x.src_stride, _row_bytes(tag, row, x.length))
+        window = GUARD + x.guarded_span(x.dst_stride)
+        self._responder.write(x.dst - GUARD, bytes([SENTINEL]) * window)
 
     def _golden(self, x: _Xfer, tag: int, rows: int) -> bytes:
-        """The destination span with its first `rows` rows copied and sentinel elsewhere."""
-        span = x.span(x.dst_stride)
-        image = bytearray([SENTINEL]) * (span + 2 * GUARD)
-        for n, src in enumerate(x.src_rows()[:rows]):
-            off = GUARD + n * x.dst_stride
-            image[off : off + x.length] = bytes(_pattern(tag, src + i) for i in range(x.length))
+        """The destination window with its first `rows` rows copied and sentinel elsewhere. It
+        reaches past the place of the row after the last, so an extra row changes it."""
+        image = bytearray([SENTINEL]) * (GUARD + x.guarded_span(x.dst_stride))
+        for row in range(rows):
+            off = GUARD + row * x.dst_stride
+            image[off : off + x.length] = _row_bytes(tag, row, x.length)
         return bytes(image)
 
     def _compare(self, x: _Xfer, tag: int, rows: int, label: str) -> None:
-        span = x.span(x.dst_stride) + 2 * GUARD
         want = self._golden(x, tag, rows)
-        got = bytes(self._responder.read(x.dst - GUARD, span))
+        got = bytes(self._responder.read(x.dst - GUARD, len(want)))
         if got != want:
             idx = next(i for i, (a, b) in enumerate(zip(got, want)) if a != b)
             raise AssertionError(
                 f"{label} {x.cells()}: destination byte 0x{x.dst - GUARD + idx:x} is "
                 f"0x{got[idx]:02x}, want 0x{want[idx]:02x}"
             )
-        for addr in x.src_rows():
+        for row, addr in enumerate(x.src_rows()):
             src = bytes(self._responder.read(addr, x.length))
-            assert src == bytes(_pattern(tag, addr + i) for i in range(x.length)), (
+            assert src == _row_bytes(tag, row, x.length), (
                 f"{label} {x.cells()}: source row at 0x{addr:x} changed"
             )
+        x.compares += 1
 
     async def _program(self, x: _Xfer, config: int, length: int) -> None:
         for reg, value in (
@@ -459,26 +576,66 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         if done_compared:
             assert x.done_after == x.id, f"{label}: DONE_0 {x.done_after}, returned id {x.id}"
 
-    def _collect(self, x: _Xfer, ar0: int, aw0: int) -> None:
+    def _collect(self, x: _Xfer, ar0: int, aw0: int, rows: int) -> None:
+        """Takes every burst recorded since the launch of `x`; one that touches a word without a
+        byte of its first `rows` rows fails, so a burst in the gap between two rows does too.
+        Whole words are allowed because every DMA beat is 8 bytes wide and 8-byte aligned
+        (dma.adoc, Linear and Two-Dimensional Copies); a burst of another beat width fails. That
+        chapter also states that the DMA requests incrementing bursts, so another type fails."""
         s = self._s
-        src_end = x.src + x.span(x.src_stride)
-        dst_end = x.dst + x.span(x.dst_stride)
-        x.ar = [b for b in s.ar[ar0:] if x.src - WORD <= b[0] < src_end]
-        x.aw = [b for b in s.aw[aw0:] if x.dst - WORD <= b[0] < dst_end]
+        x.ar, x.aw = s.ar[ar0:], s.aw[aw0:]
+        self.owned.append((x.name, (ar0, len(s.ar)), (aw0, len(s.aw))))
+        for kind, bursts, start, stride in (
+            ("AR", x.ar, x.src, x.src_stride),
+            ("AW", x.aw, x.dst, x.dst_stride),
+        ):
+            words = _row_words(start, stride, rows, x.length)
+            for burst in bursts:
+                addr, beats, bpb, axburst = burst
+                assert axburst == BURST_INCR, (
+                    f"CHK-DXM-BURST-BOUND FAIL: {x.name}: {kind} burst 0x{addr:x} of {beats} "
+                    f"beats has AxBURST {axburst}, not {BURST_INCR} (INCR); {x.cells()}"
+                )
+                first, last = _touched(burst)
+                stray = [w for w in range(first // WORD, last // WORD + 1) if w not in words]
+                assert bpb == WORD and not stray, (
+                    f"CHK-DXM-BURST-BOUND FAIL: {x.name}: {kind} burst 0x{addr:x} of {beats} "
+                    f"beats of {bpb} bytes is not made of {WORD}-byte beats inside the {rows} "
+                    f"rows from 0x{start:x} at stride {stride} (words outside the rows: "
+                    f"{', '.join(f'0x{w * WORD:x}' for w in stray[:4]) or 'none'}); {x.cells()}"
+                )
+
+    def _check_owned(self) -> tuple[int, int]:
+        """Fails on a burst that no collected launch owns; returns the AR and AW counts."""
+        s = self._s
+        for kind, bursts, spans in (
+            ("AR", s.ar, [(name, ar) for name, ar, _ in self.owned]),
+            ("AW", s.aw, [(name, aw) for name, _, aw in self.owned]),
+        ):
+            after, end = "the start of the sampler", 0
+            for name, (first, last) in [*spans, ("the end", (len(bursts), len(bursts)))]:
+                assert first == end, (
+                    f"CHK-DXM-BURST-OWNER FAIL: {kind} bursts {_show(bursts[end:first])} from the "
+                    f"DMA or a CPU core recorded between {after} and {name}, with no command "
+                    f"running"
+                )
+                after, end = f"the checks of {name}", last
+        return len(s.ar), len(s.aw)
 
     @staticmethod
     def _bound(x: _Xfer, kind: str, bursts: list[Burst], reduce: int, llen: int) -> str:
         assert bursts, f"{x.name}: no {kind} burst observed for {x.cells()}"
         beats_max, block = (1 << llen, 1 << (llen + 3)) if reduce else (MAX_BEATS, KIB2)
         longest = 0
-        for addr, beats, bpb in bursts:
-            last = _last_byte(addr, beats, bpb)
+        for burst in bursts:
+            beats = burst[1]
+            first, last = _touched(burst)
             assert beats <= beats_max, (
-                f"{x.name}: {kind} burst 0x{addr:x} has {beats} beats, limit {beats_max} "
+                f"{x.name}: {kind} burst 0x{burst[0]:x} has {beats} beats, limit {beats_max} "
                 f"(reduce {reduce}, MAX_LLEN {llen}); {x.cells()}"
             )
-            assert addr // block == last // block, (
-                f"{x.name}: {kind} burst 0x{addr:x}..0x{last:x} crosses a {block}-byte boundary "
+            assert first // block == last // block, (
+                f"{x.name}: {kind} burst 0x{first:x}..0x{last:x} crosses a {block}-byte boundary "
                 f"(reduce {reduce}, MAX_LLEN {llen}); {x.cells()}"
             )
             longest = max(longest, beats)
@@ -509,8 +666,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         s = self._s
         for x in self.xfers:
             self._seed_rows(x, x.idx)
-            ar0, aw0 = len(s.ar), len(s.aw)
             await self._program(x, x.config, x.length)
+            ar0, aw0 = len(s.ar), len(s.aw)
             await self._launch(x)
             await self._await_done(x)
             await ClockCycles(cocotb.top.clk_smc_i, 1)
@@ -518,9 +675,9 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             assert busy.is_resolvable and int(busy) == 0, (
                 f"{x.name}: tb_dma_busy {busy} after DONE_0 reached {x.id}"
             )
-            self._collect(x, ar0, aw0)
             self._check_id(x, x.name)
             self._compare(x, x.idx, x.reps, x.name)
+            self._collect(x, ar0, aw0, x.reps)
             cocotb.log.info(
                 "%s retired: id %d DONE_0 %d->%d in %d polls, STATUS_0 0x%x (printed), AR %d AW %d",
                 x.cells(),
@@ -535,8 +692,9 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         self._mark("S2")
 
     async def _s3(self) -> list[tuple[str, str]]:
+        await ClockCycles(cocotb.top.clk_smc_i, DRAIN_CYCLES)
         for x in self.xfers:
-            self._compare(x, x.idx, x.reps, f"{x.name} after all twelve")
+            self._compare(x, x.idx, x.reps, f"{x.name} after the last copy")
         bounds = []
         for x in self.xfers:
             ar = self._bound(x, "AR", x.ar, x.src_reduce, x.src_llen)
@@ -546,19 +704,22 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             "AR": [f"{x.name}({len(x.ar)} AR)" for x in self.xfers if x.binding("src") and x.ar],
             "AW": [f"{x.name}({len(x.aw)} AW)" for x in self.xfers if x.binding("dst") and x.aw],
         }
-        await ClockCycles(cocotb.top.clk_smc_i, 2)
+        self._check_owned()
         self._mark("S3")
         drawn = " ".join(x.cells() for x in self.xfers)
         ids = ", ".join(f"{x.name} {x.done_before}->{x.id} ({x.polls} polls)" for x in self.xfers)
-        sentinel = sum(x.span(x.dst_stride) + 2 * GUARD - x.reps * x.length for x in self.xfers)
-        return [
+        sentinel = sum(GUARD + x.guarded_span(x.dst_stride) - x.reps * x.length for x in self.xfers)
+        self.late_lines.append(
             (
                 "CHK-DXM-BYTE-EXACT",
-                f"all {N_TRANSFERS} destination spans equal the golden image byte for byte "
-                f"right after each retirement and again after the last, {sentinel} sentinel "
-                f"bytes between and around the rows unchanged, every source row unchanged; "
-                f"drawn={drawn}",
-            ),
+                f"all {N_TRANSFERS} destination spans equal the golden image byte for byte right "
+                f"after each retirement, again {DRAIN_CYCLES} clk_smc_i cycles after the last copy "
+                f"and again {DRAIN_CYCLES} clk_smc_i cycles after the last command, {sentinel} "
+                f"sentinel bytes between and around the rows and at the place of one more row "
+                f"unchanged, every source row unchanged; drawn={drawn}",
+            )
+        )
+        return [
             (
                 "CHK-DXM-DONE-ID",
                 f"each of the {N_TRANSFERS} single NEXT_ID_0 reads returned DONE_0 + 1 (zero "
@@ -567,7 +728,10 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             ),
             (
                 "CHK-DXM-BURST-BOUND",
-                f"every AR and AW burst of each transfer stays inside its bound (reduce set: "
+                f"every AR and AW burst recorded from the launch of a transfer to its checks "
+                f"is INCR and touches only words of the source or destination rows of that "
+                f"transfer, no burst was recorded "
+                f"outside those windows, and each stays inside its bound (reduce set: "
                 f"at most 2^MAX_LLEN beats inside a 2^(MAX_LLEN+3)-byte block; reduce clear: at "
                 f"most {MAX_BEATS} beats inside a 2 KiB block): {'; '.join(bounds)}; binding "
                 f"reduce-set transfers, a row crossing a 2^(MAX_LLEN+3)-byte block boundary "
@@ -581,7 +745,9 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         slot = N_TRANSFERS + (1 if label == "ND_CLEAR" else 2)
         x = src.clone(label, REGION + slot * CASE_SPAN)
         x.check_filters()
-        tag = 0x40 + src.idx
+        # Past the tags of the drawn copies and apart from the other leg, so no two slots hold the
+        # same pattern.
+        tag = N_TRANSFERS * (1 if label == "ND_CLEAR" else 2) + src.idx
         self._seed_rows(x, tag)
         await self._program(x, config, length)
         reps_rb = -1
@@ -594,12 +760,20 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
                 f"before the LENGTH 0 launch, not the drawn {x.reps} (ND leg reps "
                 f"{self.xfers[self.nd_src].reps}); {src.cells()}"
             )
+        ar0, aw0 = len(self._s.ar), len(self._s.aw)
         resp = await self._launch(x)
         if label == "ZERO_LENGTH":
             want = _retired(x.done_before, x.reps)
             await self._await_settle(x, want)
             self._check_id(x, label, done_compared=False)
             self._compare(x, tag, 0, label)
+            self._collect(x, ar0, aw0, x.reps)
+            cocotb.log.info(
+                "OBS-DXM-ZERO-LENGTH-BURST: bursts from the LENGTH 0 launch to its checks, inside "
+                "the drawn rows, not graded: AR %s; AW %s",
+                _show(x.ar),
+                _show(x.aw),
+            )
             cocotb.log.info(
                 "ZERO_LENGTH DONE_0: returned id %d, DONE_0 before the launch %d, after %d "
                 "(delta %d), want %d, reads %s, drawn reps %d",
@@ -618,10 +792,14 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
                 f"{x.done_after - x.done_before}); {src.cells()}"
             )
             self.zero_leg = x
+            self.legs.append((x, tag, 0, label))
             return (
                 f"launch read returned the non-zero id {x.id} = DONE_0 before the launch "
-                f"{x.done_before} plus one, all {x.span(x.dst_stride) + 2 * GUARD} destination "
-                f"bytes kept the sentinel and the source rows are unchanged after {x.polls} "
+                f"{x.done_before} plus one, all {GUARD + x.guarded_span(x.dst_stride)} destination "
+                f"bytes kept the sentinel and the source rows are unchanged, right after the "
+                f"command and again {DRAIN_CYCLES} clk_smc_i cycles later, and none of the "
+                f"{len(x.ar)} AR and {len(x.aw)} AW bursts recorded touches a word outside the "
+                f"drawn rows, after {x.polls} "
                 f"DONE_0 reads that ended with two reads of {want} with tb_dma_busy low after "
                 f"each; NUM_REPETITIONS_LO read back {reps_rb} before the launch; "
                 f"launch read response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} "
@@ -630,13 +808,18 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         await self._await_done(x)
         self._check_id(x, label)
         self._compare(x, tag, 1, label)
+        self._collect(x, ar0, aw0, 1)
+        self.legs.append((x, tag, 1, label))
         return (
             f"launch read returned id {x.id} (DONE_0 before {x.done_before}), DONE_0 reached it "
             f"in {x.polls} polls (one retirement), the first {x.length}-byte destination row "
             f"equals the first source row and the other {x.reps - 1} rows and every gap of the "
-            f"{x.span(x.dst_stride) + 2 * GUARD}-byte destination span kept the sentinel, the "
-            f"source rows are unchanged; NUM_REPETITIONS {x.reps}; printed: launch read "
-            f"response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} LENGTH {length}; "
+            f"{GUARD + x.guarded_span(x.dst_stride)}-byte destination span kept the sentinel, the "
+            f"source rows are unchanged, right after the command and again after the last command "
+            f"plus {DRAIN_CYCLES} clk_smc_i cycles, and the {len(x.ar)} AR and {len(x.aw)} AW "
+            f"bursts lie in the first source and destination row; NUM_REPETITIONS {x.reps}; "
+            f"printed: launch read response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} "
+            f"LENGTH {length}; "
             f"drawn={src.cells()}"
         )
 
@@ -646,7 +829,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             "ND_CLEAR", src, src.config & ~DMA_CONFIG_ENABLED_ND, src.length
         )
         self._mark("S4")
-        return [("CHK-DXM-ND-CLEAR", f"ENABLED_ND 0 copies one row: {text}")]
+        self.late_lines.append(("CHK-DXM-ND-CLEAR", f"ENABLED_ND 0 copies one row: {text}"))
+        return []
 
     async def _s5(self) -> list[tuple[str, str]]:
         src = self.xfers[self.zero_src]
@@ -654,8 +838,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         x = self.zero_leg
         assert x is not None, "zero-length leg did not run"
         self._mark("S5")
+        self.late_lines.append(("CHK-DXM-ZERO-LENGTH", f"LENGTH 0 with ENABLED_ND set: {text}"))
         return [
-            ("CHK-DXM-ZERO-LENGTH", f"LENGTH 0 with ENABLED_ND set: {text}"),
             (
                 "CHK-DXM-ZERO-LENGTH-DONE",
                 f"DONE_0 {x.done_after} after the LENGTH 0 launch with NUM_REPETITIONS {x.reps} "
@@ -675,8 +859,25 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         finally:
             cocotb.top.tb_fcov_gate.value = 0
         assert self.launches == N_LAUNCHES, f"{self.launches} launches, want {N_LAUNCHES}"
-        await ClockCycles(cocotb.top.clk_smc_i, 2)
+        await ClockCycles(cocotb.top.clk_smc_i, DRAIN_CYCLES)
+        # A write whose address was taken inside the window of a launch can land after the earlier
+        # compares, so every destination is read again.
+        for x in self.xfers:
+            self._compare(x, x.idx, x.reps, f"{x.name} after the last command")
+        for x, tag, rows, label in self.legs:
+            self._compare(x, tag, rows, f"{label} after the last command")
+        n_ar, n_aw = self._check_owned()
+        assert len(self.owned) == N_LAUNCHES, f"{len(self.owned)} launches collected"
         self._mark("S6")
+        for chk, text in self.late_lines:
+            self._chk("S6", chk, text)
+        self._chk(
+            "S6",
+            "CHK-DXM-BURST-OWNER",
+            f"each of the {n_ar} AR and {n_aw} AW bursts recorded at SYS_OUT from before the first "
+            f"launch to {DRAIN_CYCLES} clk_smc_i cycles after the last command belongs to one of "
+            f"the {N_LAUNCHES} launches and passed the row check of that launch",
+        )
         period = self.cfg.smc_clk_period_ns
         self.timeout_paths = [
             f"fuse sense <= {FUSE_SENSE_BOUND} clk_smc_i rises",
@@ -700,17 +901,34 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         assert self.chk_steps == list(CHECKS), f"checker lines {self.chk_steps}"
         rows = [x.name for x in self.xfers if x.reps >= 2]
         assert rows, f"no copy of two or more rows: {[x.cells() for x in self.xfers]}"
+        # Only a copy that passed the compare after its retirement, the one after the last copy and
+        # the one after the last command counts for its cell.
+        graded = [x for x in self.xfers if x.compares == 3]
+        compared = {x.programmed_cell() for x in graded}
+        missing = sorted(set(CELLS) - compared)
+        assert not missing, f"geometry cells without a compared copy: {missing}"
+        shapes = {(x.src_reduce, x.dst_reduce, x.decouple_aw) for x in graded}
+        assert shapes == set(SHAPES), f"burst-shaping cells compared: {sorted(shapes)}"
+        legs = [(label, x.compares) for x, _, _, label in self.legs]
+        assert legs == [("ND_CLEAR", 2), ("ZERO_LENGTH", 2)], f"compares of the legs: {legs}"
         ar, aw = self.binding["AR"], self.binding["AW"]
         assert ar and aw, f"binding reduce-set bursts: AR {ar}, AW {aw}"
         cocotb.log.info(
             "CHK-NONVAC: ordered fence S1 < ... < S6, checker lines in step order each after "
             "its own step, %d launches, %d of %d drawn copies of two or more rows (%s), each "
-            "row at its stride; binding reduce-set transfers with bursts observed: AR %d (%s), "
-            "AW %d (%s); checker lines %s; stamps %s",
+            "row at its stride; %d of %d geometry cells (row width x row count x source offset x "
+            "destination offset) and %d of %d burst-shaping cells copied and compared three times, "
+            "the ENABLED_ND-0 and the zero-length destination compared twice; "
+            "binding reduce-set transfers with bursts observed: AR %d (%s), AW %d (%s); checker "
+            "lines %s; stamps %s",
             self.launches,
             len(rows),
             N_TRANSFERS,
             ",".join(rows),
+            len(compared),
+            len(CELLS),
+            len(shapes),
+            len(SHAPES),
             len(ar),
             ",".join(ar),
             len(aw),

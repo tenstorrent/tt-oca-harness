@@ -8,15 +8,15 @@ setup phase computes the next lifecycle state. Distinct from the OTP-program
 path the lifecycle stitch walk drives -- that one burns a fuse bit and re-senses,
 and never evaluates this next-state logic.
 
-Two value checks per write, both exact-value (so a broken next state fails here
+Two values per write, both graded exactly (so a broken next state fails here
 rather than merely "no X"):
 
   * the LC_STATE shadow word reads back the differentially encoded ``{~raw, raw}``
-    for the expected next state in bytes [7:0] (the caller grades it from
-    ``observed_word``; bytes [31:8] are compared only when ``expected_upper`` is
-    given), and
-  * the lifecycle controller's FEAT_CTRL decodes that same next state, which is
-    what proves the write reached the LCC rather than only the shadow storage.
+    for the expected next state in bits [7:0]; it is published as ``observed_word``
+    and the caller grades it, and
+  * the lifecycle controller's FEAT_CTRL decodes that same next state. When the
+    write changes the profile, this proves that it reached the LCC and not only the
+    shadow storage; a write that keeps the profile leaves the same FEAT_CTRL value.
 
 The expected next state comes from ``lc_state_next`` in the LCC golden, which is
 derived from the lifecycle chapter and not from the RTL.
@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import cocotb
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
-from env.sep_efuse_image import lc_encode
 from env.sep_lcc_golden import LCC_FEAT_CTRL, feat_ctrl_expected, lc_state_name
 from pyuvm import uvm_sequence
 from sep_reg_meta import RegBlock, sep_reg, sym
@@ -43,20 +42,19 @@ LCC_FEAT_CTRL_HI = LCC_FEAT_CTRL + _FEAT_CTRL_WIDTH // 16
 
 
 class SepLcShadowWriteSeq(uvm_sequence):
-    """Write ``wdata`` to the LC_STATE shadow word; require ``expected_raw``.
+    """Write ``wdata`` to the LC_STATE shadow word; publish the readback.
 
     ``wstrb`` selects the bytes of the word the write carries; it is one
     contiguous run. A partial run is one 4-byte-size beat at the first strobed
     byte. ``graded`` False leaves the FEAT_CTRL reads ungraded too.
-    No text states the response of an LC_STATE write, so the scoreboard does not
-    grade it and the caller logs ``write_resp``.
+    The scoreboard does not grade the write response: the caller knows whether the
+    lifecycle rules refuse the write, and grades or logs ``write_resp``.
     """
 
     def __init__(
         self,
         wdata: int,
         expected_raw: int,
-        expected_upper: int | None,
         *,
         sip_dis: int,
         sys_dis: int,
@@ -71,9 +69,6 @@ class SepLcShadowWriteSeq(uvm_sequence):
         super().__init__(name)
         self.wdata = wdata & 0xFFFF_FFFF
         self.expected_raw = expected_raw & 0xF
-        self.expected_upper = (
-            None if expected_upper is None else expected_upper & LC_STATE_UPPER_MASK
-        )
         self.sip_dis = sip_dis
         self.sys_dis = sys_dis
         self.demote_1 = demote_1
@@ -114,11 +109,6 @@ class SepLcShadowWriteSeq(uvm_sequence):
         return item
 
     async def body(self) -> None:
-        expected_word = (
-            None
-            if self.expected_upper is None
-            else self.expected_upper | lc_encode(self.expected_raw)
-        )
         feat = feat_ctrl_expected(
             self.expected_raw,
             self.sip_dis,
@@ -143,9 +133,7 @@ class SepLcShadowWriteSeq(uvm_sequence):
                 size=None if n == 4 else 2,
             )
             self.write_resp = wr.resp_code
-        rd = await self._access(
-            SepAxiOp.READ, LC_STATE_SHADOW, expected=expected_word, label="rd_lc_state_shadow"
-        )
+        rd = await self._access(SepAxiOp.READ, LC_STATE_SHADOW, label="rd_lc_state_shadow")
         word = int(rd.rdata)
         self.observed_word = word
         # Publish the nibble the DUT returned, not the one this sequence expected:

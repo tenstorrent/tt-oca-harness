@@ -22,7 +22,11 @@ from smc_base_test import smc_base_test
 # + 1 AVS_INTERRUPT_CLEAR write
 # + 3 OKAY status reads (AVS_NORMAL_STATUS, AVS_SLAVE_STATUS, AVS_FIFOS_STATUS)
 # + 1 AVS_READBACK empty-FIFO read (error response + rdata == 0)
-SIDEBAND_MIN_CSR_ACCESSES = 11
+# + 5 AVS_INTERRUPT_MASK accesses (reset read, probe write and read, restore
+#   write and read)
+# + 13 for the loaded-FIFO leg (two commands, four debug reads, two pops, three
+#   counts, the interrupt clear and its read) and at least 2 status polls
+SIDEBAND_MIN_CSR_ACCESSES = 31
 
 
 @pyuvm.test()
@@ -30,6 +34,7 @@ class smc_sideband_protocol_smoke_test(smc_base_test):
     """Run the AVSBus sideband CSR representative precheck."""
 
     required_evidence = (
+        "CHK-AVS-DEBUG-READBACK-EMPTY",
         "CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE",
         "CHK-AVS-FIFOS-STATUS",
         "CHK-AVS-INTERRUPT-MASK",
@@ -39,7 +44,7 @@ class smc_sideband_protocol_smoke_test(smc_base_test):
         "CHK-AVS-READBACK-POINTER-ADVANCE",
         "CHK-AVS-SLAVE-STATUS",
     )
-    min_evidence = 8
+    min_evidence = 9
 
     # This scenario records its own protocol VIP item from the measured counts
     # below, so the base-test activity stamp is off.
@@ -59,20 +64,19 @@ class smc_sideband_protocol_smoke_test(smc_base_test):
             min_csr_accesses=SIDEBAND_MIN_CSR_ACCESSES,
             details=(
                 f"{seq.accesses} SEP_IN AXI accesses to the AVSBus sideband CSR "
-                "window. AVS_DEBUG_READBACK non-destructiveness proven against "
-                "its contrast: AVS_INTERRUPT == 0 across the debug re-read pair, "
-                "then the pointer-advancing AVS_READBACK read raised exactly "
-                "READBACK_UNDERFLOW_INT (avsbus_controller.rdl:299-303) and the "
-                "documented write-1-clear returned it to 0. AVS_NORMAL_STATUS / "
+                "window. AVS_DEBUG_READBACK read the documented empty word with the "
+                "readback FIFO empty and, with two replies in it, showed the first "
+                "one twice while the count stayed at two and AVS_READBACK returned "
+                "it afterwards. The AVS_READBACK read of the empty FIFO raised exactly "
+                "READBACK_UNDERFLOW_INT and the documented write-1-clear returned it "
+                "to 0. AVS_NORMAL_STATUS / "
                 "AVS_SLAVE_STATUS / AVS_FIFOS_STATUS value-compared against "
                 "exact idle words built from the generated avsbus_controller.h "
                 "field masks -- AVS_SLAVE_STATUS and AVS_FIFOS_STATUS from RDL "
                 "field resets, AVS_NORMAL_STATUS from the RDL field "
-                "descriptions of the idle state (rdl:188,214: CMD_FIFO_EMPTY and "
+                "descriptions of the idle state (CMD_FIFO_EMPTY and "
                 "AVS_BUS_IS_IDLE are hw=w status bits whose RDL resets are 0). "
                 "AVS_READBACK asserted to return an error response with "
-                "rdata == 0 (rdata == 0 per memmap.adoc:97; the error response "
-                "is this integration's empty-readback termination, not a "
-                "document-cited property)"
+                "rdata == 0 (architecture.adoc, Response Inspection)"
             ),
         )

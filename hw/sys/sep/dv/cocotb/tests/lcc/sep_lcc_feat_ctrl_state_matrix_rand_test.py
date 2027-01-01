@@ -10,10 +10,11 @@ the disable-vector pair (or the exception of the leg) and the leg dimensions.
 
 With ``+sep_pin_cell=<cell>`` the plan seed is the fixed seed of the cell in
 ``_PIN`` in place of the run seed: ``rma_chiplet_c`` draws leg C at RMA_CHIPLET,
-``test_dev_b`` leg B at TEST_DEV and ``prod_b`` leg B at PROD. The entry that sets
-it stages the same image with ``+sep_efuse_preload``. The run seed stays the
-``seed=`` of every check line and draws the ``rsvd`` marker bits; INFO-SEED prints
-the plan seed as ``seed=`` and ``run_seed=``, ``plan_seed=`` and ``pin=``.
+``test_dev_b`` leg B at TEST_DEV, ``prod_b`` leg B at PROD and ``leg_e`` leg E. The
+entry that sets it stages the same image with ``+sep_efuse_preload``. The run seed
+stays the ``seed=`` of every check line and draws the ``rsvd`` marker bits and the
+leg A fill and past-end values; INFO-SEED prints the plan seed as ``seed=`` and ``run_seed=``,
+``plan_seed=`` and ``pin=``.
 ``+sep_pin_plan_seed=<n>`` replaces the plan seed of the cell. CTRL-PIN-LEG: the
 plan draws the pinned cell; a plan that draws another cell logs
 ``CTRL-MISSING PIN-LEG`` and ends the leaf before its first DUT access.
@@ -40,13 +41,26 @@ OR-merged with the writes of the leaf).
                     low. The RMA_CHIPLET SEC_DIS cell is logged ``ctl=1``. Each
                     leg C demotion cell also requires both DEMOTE registers equal
                     to the RW1S golden; its write response is logged
-                    (``OBS-LCC-WR-RESP``), not graded. Leg A also
+                    (``INFO-LCC-WR-RESP``), not graded. Leg A also
                     grades the cell after the SEC_DIS demotion step
                     (``after=sdis_demote_mismatch``): the DEMOTE_1 row of the state.
   CHK-LC-STATE-PORT every CHK-FEAT-CELL cell: the ``lc_state_o`` port (tap
                     ``lc_state_probe_o``) equals the ``LC_STATE`` shadow byte and
                     ``{~r, r}`` (``doc/integrator/src/smu-sep.adoc``, ``lc_state_o``;
                     ``otp_fuse_controller.adoc``, LC_STATE encoding).
+  CHK-FEAT-PORT     every CHK-FEAT-CELL cell, and leg A with SEC_DIS 1: the 64-bit
+                    ``feat_ctrl_o`` port equals the profile row
+                    (``port_table.adoc:111``: "1 = enabled", "as ``FEAT_CTRL``";
+                    ``lifecycle_controller.adoc:197``, ``:360-398``, and ``:336-337``
+                    for SEC_DIS 1). An X or Z bit fails.
+                    The SEC_DIS cell of leg A is all ones in every leaf, so a bit that
+                    is stuck at 0 fails there.
+  CHK-FEAT-PORT-SENSE every cold reset of the leaf: ``feat_ctrl_o`` reads 0 on every
+                    clk_i edge with ``rst_ni`` high, ``sep_fuse_sense_done_o`` 0 and SEC_DIS 0
+                    (``phase=presense``; the INVALID profile and the reset value,
+                    ``lifecycle_controller.adoc:147-148``, ``:885-887``), then the
+                    undemoted profile row after sensing (``phase=sensed``).
+                    ``contrast`` is 0 when that row is 0.
   CHK-SDIS-DEMOTE-SET leg A, every leaf: after a TOKEN_ZERO match raises
                     ``security_disable_o``, a write of ``demote`` (with a marker bit) to
                     ``DEMOTE_1`` reads back ``demote`` 1 and ``lock`` 0, and
@@ -87,7 +101,8 @@ OR-merged with the writes of the leaf).
                     leg B: after each write of both bits made while ``lock`` is 0,
                     the register reads ``demote`` 1 and ``lock`` 1: while ``lock`` is
                     zero firmware can set ``demote``, and the lock can commit a
-                    demoted state (``lifecycle_controller.adoc:437-441``). A write of
+                    demoted state (``lifecycle_controller.adoc:437-441``). ``pre_lock``
+                    is the ``lock`` bit of the readback before the write. A write of
                     both bits with ``lock`` already 1 logs no line of this check.
   CHK-DEMOTE-ENC    leg B: each output pair is complementary, the pair of a demoted
                     register differs from the undemoted reference pair and an
@@ -124,46 +139,56 @@ OR-merged with the writes of the leaf).
   CHK-DIS-EARLIER   leg D: after a write of ~S to ``SYS_DIS`` and a write to
                     ``SIP_DIS`` that is 0 at S plus one marker bit outside S,
                     ``SIP_DIS`` reads S plus the marker (the marker shows the write
-                    landed) and ``FEAT_CTRL`` AND S is 0 (both write
-                    responses are logged, not graded); ``DEMOTE_1``
+                    landed) and ``FEAT_CTRL`` AND S is 0; both writes
+                    answer OKAY (``otp_fuse_controller.adoc:117-120``: a write that a
+                    lock blocks completes with SLVERR, and no lock bit is set;
+                    ``:573-576``: a set-only field is write-1-to-set); ``DEMOTE_1``
                     and ``DEMOTE_2`` read the RW1S golden after the PROD demotion writes
-                    (``dem_regs=``).
+                    (``dem_regs=``). Control ``CTRL-DIS-START``: ``FEAT_CTRL``
+                    (register and probe) equals the start row before the writes.
   CHK-DIS-STEP      leg D: after each walk write the owner shadow equals the OR-merge
                     golden and ``FEAT_CTRL`` the row; after the cold reset both shadows
                     read the staged 0 and ``FEAT_CTRL`` the undemoted row.
   CHK-DTP-FEAT      leg E: ``FEAT_CTRL`` bit k is the inverse of ``SIP_DIS`` bit k for
                     SEP_DBG 0, CHIPLET_DBG 1, SEP_FUSE_DBG 2, SMC_FUSE_DBG 3, SIP_DBG 24.
-  CHK-DTP-PORT      leg E: ``sep_fuse_dft_disable_o`` takes the value of the all-open
-                    control cell exactly on the cells where SIP_DBG, CHIPLET_DBG,
-                    SEP_DBG and SEP_FUSE_DBG are open, and the value of the all-closed
-                    control cell elsewhere; ``smc_fuse_dft_disable_o`` the same with
-                    SIP_DBG, CHIPLET_DBG and SMC_FUSE_DBG. No level is named. Control:
-                    the two control cells differ on each port.
+  CHK-DTP-PORT      leg E: ``sep_fuse_dft_disable_o`` reads 0 (path open) exactly on the
+                    cells where SIP_DBG, CHIPLET_DBG, SEP_DBG and SEP_FUSE_DBG are
+                    open, and 1 (path disabled) elsewhere; ``smc_fuse_dft_disable_o``
+                    the same with SIP_DBG, CHIPLET_DBG and SMC_FUSE_DBG
+                    (``doc/integrator/src/smu-sep.adoc:322-325``, "1 (disabled)").
+                    Controls: the all-open and the all-closed cell differ on each port;
+                    each named bit is closed alone in one cell
+                    (``CTRL-DTP-PORT-ALONE``), so each term is graded without another.
   CHK-LCC-PAST-END  leg A, before the fill: 32-bit and 1-byte reads and writes past
                     ``DEMOTE_2`` with nonzero write data answer SLVERR (32-bit read data 0)
                     with the AxID of the access and change no register.
+  CTRL-LCC-PAST-END-PINS leg A: the AW, W and AR handshakes of the four past-end accesses
+                    and the two fill writes on the s_axi pins carry the AxID, address,
+                    AxSIZE, AxPROT and write strobe that the leg drew for them, in
+                    issue order, with no fill request (AxID 1 to 3) missing or added.
   CHK-DEMOTE-RSVD-FILL leg A: a 64-bit write of the whole ``rsvd`` field to each DEMOTE
                     register reads back the RW1S golden with every ``rsvd`` bit set and
                     ``FEAT_CTRL`` keeps its row; after the leg A cold reset both read 0.
   CTRL-BIND         (control, every leaf, before leg A) the SHA-256 of 32 zero
                     bytes equals the bench SEC_DIS digest.
 
-Logged, not graded: ``OBS-LCC-WR-RESP`` gives the response of every DEMOTE write with
+Logged, not graded: ``INFO-LCC-WR-RESP`` gives the response of every DEMOTE write with
 ``applied=0`` for a write the RW1S golden leaves without effect (no document states the
 response of a write the block does not apply).
 
 ``secure_tm_req_i`` is s in leg A and 0 in every follow-on leg. The leg E walk sets
 the five named bits in the drawn order; the plan draws a permutation of the bits
-0, 1, 2, 3 and 24 (SIP_DBG).
+0, 1, 2, 3 and 24 (SIP_DBG). Then each bit but the first is set alone after a cold reset.
 """
 
 from __future__ import annotations
 
 import copy
+from itertools import zip_longest
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog
 from env.sep_decode_resp import expected_unbacked, sep_map_row
@@ -207,6 +232,7 @@ from env.sep_efuse_test_lib import (
     shadow_word,
     wait_bit,
 )
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -249,6 +275,7 @@ _PIN = {
         lambda p: p.leg["leg"] == LEG_B and lc_state_class(p.lc_raw) == ST_TEST_DEV,
     ),
     "prod_b": (35, lambda p: p.leg["leg"] == LEG_B and lc_state_class(p.lc_raw) == ST_PROD),
+    "leg_e": (3, lambda p: p.leg["leg"] == LEG_E),
 }
 
 
@@ -278,6 +305,13 @@ ALL_ONES = M64
 # Disable Vector Format and Debug and Test Port Path Gating).
 SEP_DBG, CHIPLET_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG, SIP_DBG = DFT_GATE_BITS
 LEG_E_ORDER = (SEP_DBG, CHIPLET_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG, SIP_DBG)
+LEG_E_ALONE = {
+    1 << SEP_DBG: "SEP_DBG",
+    1 << CHIPLET_DBG: "CHIPLET_DBG",
+    1 << SEP_FUSE_DBG: "SEP_FUSE_DBG",
+    1 << SMC_FUSE_DBG: "SMC_FUSE_DBG",
+    1 << SIP_DBG: "SIP_DBG",
+}
 SEP_CASE_BITS = (SIP_DBG, CHIPLET_DBG, SEP_DBG, SEP_FUSE_DBG)
 SMC_CASE_BITS = (SIP_DBG, CHIPLET_DBG, SMC_FUSE_DBG)
 # Bounds (clocks or reads). A timeout fails the check the wait feeds.
@@ -285,6 +319,69 @@ SDIS_BOUND = 200
 MATCH_READS = 400
 PROGRAM_READS = 400
 SENSE_BOUND = 20_000
+
+
+async def _sample_presense_port(edges: list[tuple[str, ...]]) -> None:
+    """Append (``rst_ni``, sense done, SEC_DIS, ``feat_ctrl_o``) on each clk_i edge of a cold
+    reset, from the first with ``rst_ni`` not 0 after a low to the last before sense done.
+
+    Start it before the reset. It returns on the edge that shows
+    ``sep_fuse_sense_done_o`` 1, which it leaves out. The samples are bit strings, so X
+    and Z stay visible.
+    """
+    dut = cocotb.top
+    seen_low = False
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        rst, done = str(dut.rst_ni.value), str(dut.sep_fuse_sense_done_o.value)
+        if rst == "0":
+            seen_low = True
+        elif seen_low:
+            if done == "1":
+                return
+            sdis = str(dut.lcc_security_disable_probe_o.value)
+            edges.append((rst, done, sdis, str(dut.feat_ctrl_o.value)))
+
+
+def _port_text(bits: str) -> str:
+    """A 64-bit port sample in hex, or in binary when a bit is X or Z."""
+    return f"0x{int(bits, 2):016x}" if set(bits) <= {"0", "1"} else f"0b{bits}"
+
+
+async def _sample_lsu_requests(seen: dict[str, list]) -> None:
+    """Append each AW and AR handshake on the ``s_axi_*`` ports to ``seen`` as (AxID,
+    address, AxSIZE, AxPROT) and each W handshake as (strobe,), until killed. A field
+    with an X or Z bit is None."""
+    dut = cocotb.top
+    chans = {
+        "aw": (
+            dut.s_axi_awvalid,
+            dut.s_axi_awready,
+            (dut.s_axi_awid, dut.s_axi_awaddr, dut.s_axi_awsize, dut.s_axi_awprot),
+        ),
+        "w": (dut.s_axi_wvalid, dut.s_axi_wready, (dut.s_axi_wstrb,)),
+        "ar": (
+            dut.s_axi_arvalid,
+            dut.s_axi_arready,
+            (dut.s_axi_arid, dut.s_axi_araddr, dut.s_axi_arsize, dut.s_axi_arprot),
+        ),
+    }
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        for ch, (valid, ready, fields) in chans.items():
+            if str(valid.value) == "1" and str(ready.value) == "1":
+                seen[ch].append(
+                    tuple(int(f.value) if f.value.is_resolvable else None for f in fields)
+                )
+
+
+def _req_text(req: tuple[int | None, ...] | None) -> str:
+    """A request as AxID/address/AxSIZE/AxPROT[/strobe], X for an unknown field."""
+    if req is None:
+        return "none"
+    return "/".join("X" if v is None else f"0x{v:x}" for v in req)
 
 
 def gate_mask(raw: int, sip: int, sys_: int) -> int:
@@ -321,6 +418,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     required_evidence = (
         "CHK-FEAT-CELL",
         "CHK-LC-STATE-PORT",
+        "CHK-FEAT-PORT",
+        "CHK-FEAT-PORT-SENSE",
         "CHK-SDIS-DEMOTE-SET",
         "CHK-DEMOTE-MARK",
         "CHK-DEMOTE-PAIR-LEVEL",
@@ -415,15 +514,74 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
 
     async def _cold_reset(self, *, strap: int | None = None) -> None:
-        """Cold reset with clocks running; the strap changes only while rst_ni is low."""
+        """Cold reset with clocks running; the strap changes only while rst_ni is low.
+
+        Grades CHK-FEAT-PORT-SENSE over the reset.
+        """
+        edges: list[tuple[str, ...]] = []
+        sampler = cocotb.start_soon(_sample_presense_port(edges))
         await rst_pulse(self, strap=strap)
         await self.wait_fuse_sense(max_cycles=SENSE_BOUND)
+        await sampler
         self.cfg.reset_done.set()
         self.sip_m, self.sys_m = self.p.sip_dis, self.p.sys_dis
         self.dem = {1: [0, 0], 2: [0, 0]}
         self.both_unlocked: int | None = None
         self.rsvd = {1: 0, 2: 0}
         self.sdis = 0
+        self._feat_port_sense(edges)
+
+    def _feat_port_sense(self, edges: list[tuple[str, ...]]) -> None:
+        """CHK-FEAT-PORT-SENSE: ``feat_ctrl_o`` is 0 until sensing completes, then the row.
+
+        A SEC_DIS match kept through the reset gives all ones (security_disable.adoc:63-64),
+        so SEC_DIS must read 0 on every graded edge.
+        """
+        bad = [(k, e) for k, e in enumerate(edges) if e != ("1", "0", "0", "0" * 64)]
+
+        def text(item) -> str:
+            k, (rst, done, sdis, port) = item
+            return f"edge:{k},rst_ni:{rst},sense_done:{done},sec_dis:{sdis},port:{_port_text(port)}"
+
+        self.chk.ok(
+            "FEAT-PORT-SENSE",
+            bool(edges) and not bad,
+            phase="presense",
+            edges=len(edges),
+            bad_edges=len(bad),
+            first_bad=text(bad[0]) if bad else "none",
+            last_bad=text(bad[-1]) if bad else "none",
+            exp="0x0000000000000000",
+        )
+        row = self._golden()
+        port = str(cocotb.top.feat_ctrl_o.value)
+        self.chk.ok(
+            "FEAT-PORT-SENSE",
+            port == f"{row.value:064b}",
+            phase="sensed",
+            state=self.state,
+            port=_port_text(port),
+            exp=f"0x{row.value:016x}",
+            contrast=int(row.value != 0),
+            row=row.row,
+        )
+
+    def _feat_port(self, leg: str, after: str) -> None:
+        """CHK-FEAT-PORT: ``feat_ctrl_o`` equals the profile row of the cell, all 64 bits."""
+        row = self._golden()
+        port = str(cocotb.top.feat_ctrl_o.value)
+        self.chk.ok(
+            "FEAT-PORT",
+            port == f"{row.value:064b}",
+            leg=leg,
+            raw=f"0x{self.raw:x}",
+            state=self.state,
+            secdis=self.sdis,
+            port=_port_text(port),
+            exp=f"0x{row.value:016x}",
+            row=row.row,
+            after=after,
+        )
 
     async def _feat_cell(
         self,
@@ -459,6 +617,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             secdis=self.sdis,
             after=extra.get("after", "na"),
         )
+        self._feat_port(leg, extra.get("after", "na"))
         pairs_ok = self.ref_pairs is not None and all(
             pairs[r] in (0b01, 0b10)
             and (pairs[r] != self.ref_pairs[r]) == bool(exp[r] & DEMOTE_BIT)
@@ -538,7 +697,67 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             "prot": 0b100 | self.fill_rng.randrange(0, 4),
         }
 
+    async def _fill_access(self, op: str, addr: int, data: int, length: int, attr: dict):
+        """One access of the fill leg; its request joins the CTRL-LCC-PAST-END-PINS list.
+
+        The strobe sets the byte lanes of the access on the 64-bit bus.
+        """
+        size = length.bit_length() - 1
+        req = (attr["axi_id"], addr, size, attr["prot"])
+        if op == "w":
+            self.fill_req["wr"].append((*req, ((1 << length) - 1) << (addr % 8)))
+        else:
+            self.fill_req["rd"].append(req)
+        return await self.fd.access(
+            SepAxiOp.READ if op == "r" else SepAxiOp.WRITE,
+            addr,
+            data,
+            length=length,
+            size=size,
+            ungraded_read=True,
+            unverified_write=True,
+            **attr,
+        )
+
     async def _leg_a_fill(self) -> None:
+        """The fill leg with its s_axi pins sampled.
+
+        CTRL-LCC-PAST-END-PINS: the pins carry each request as drawn. The readbacks
+        between the accesses use AxID 0, which ``FILL_IDS`` does not hold, so the AxID
+        selects the requests of the leg. One access is in flight at a time, so the k-th
+        W beat belongs to the k-th AW.
+        """
+        self.fill_req: dict[str, list] = {"wr": [], "rd": []}
+        pins: dict[str, list] = {"aw": [], "w": [], "ar": []}
+        sampler = cocotb.start_soon(_sample_lsu_requests(pins))
+        try:
+            await self._fill_steps()
+        finally:
+            sampler.kill()
+        writes = [(*aw, *w) for aw, w in zip(pins["aw"], pins["w"])]
+        seen = {
+            "wr": [req for req in writes if req[0] != 0],
+            "rd": [req for req in pins["ar"] if req[0] != 0],
+        }
+        diffs = [
+            f"{ch}[{k}]:seen={_req_text(got)},want={_req_text(want)}"
+            for ch in seen
+            for k, (got, want) in enumerate(zip_longest(seen[ch], self.fill_req[ch]))
+            if got != want
+        ]
+        self.chk.ctrl(
+            "LCC-PAST-END-PINS",
+            not diffs and len(pins["aw"]) == len(pins["w"]),
+            wr=len(seen["wr"]),
+            rd=len(seen["rd"]),
+            aw_beats=len(pins["aw"]),
+            w_beats=len(pins["w"]),
+            wr_seen=[_req_text(req) for req in seen["wr"]],
+            rd_seen=[_req_text(req) for req in seen["rd"]],
+            diffs=",".join(diffs[:4]) or "none",
+        )
+
+    async def _fill_steps(self) -> None:
         """Accesses past the block end, then every ``rsvd`` bit of both DEMOTE registers set.
 
         CHK-LCC-PAST-END: a 32-bit read and write at a drawn word past the last
@@ -555,7 +774,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         register reads back the RW1S golden with every ``rsvd`` bit set, the response
         carries the AxID of the write, and ``FEAT_CTRL`` (register and probe) keeps its
         row (``sep_lifecycle_ctrl.rdl`` DEMOTE_1/2: ``rsvd`` is write-one-to-set and
-        "Not used"). The write response is logged (``OBS-LCC-WR-RESP``).
+        "Not used"). The write response is logged (``INFO-LCC-WR-RESP``).
         """
         lo, hi = LCC_PAST_END - LCC_ROW.base, LCC_ROW.end + 1 - LCC_ROW.base
         off = 4 * self.fill_rng.randrange(-(-lo // 4), hi // 4) | PAST_END_BITS
@@ -569,16 +788,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             exp = expected_unbacked(word, op)
             attr = self._fill_attr()
             wdata = self.fill_rng.randrange(1, 1 << (8 * length))
-            seq = await self.fd.access(
-                SepAxiOp.READ if op == "r" else SepAxiOp.WRITE,
-                addr,
-                wdata,
-                length=length,
-                size=0 if length == 1 else 2,
-                ungraded_read=True,
-                unverified_write=True,
-                **attr,
-            )
+            seq = await self._fill_access(op, addr, wdata, length, attr)
             data_ok = op == "w" or length == 1 or (seq.rdata & M32) == exp.rdata
             d1, d2 = await self.fd.rd64(DEMOTE_ADDR[1]), await self.fd.rd64(DEMOTE_ADDR[2])
             feat, probe = await self._feat()
@@ -607,10 +817,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             )
         for reg in (1, 2):
             attr = self._fill_attr()
-            seq = await self.fd.access(
-                SepAxiOp.WRITE, DEMOTE_ADDR[reg], RSVD_MASK, length=8, unverified_write=True, **attr
-            )
-            self.chk.obs(
+            seq = await self._fill_access("w", DEMOTE_ADDR[reg], RSVD_MASK, 8, attr)
+            self.chk.info(
                 "LCC-WR-RESP",
                 reg=f"DEMOTE_{reg}",
                 op="rsvd_fill",
@@ -701,6 +909,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             row=row.row,
             **contrast,
         )
+        self._feat_port("a", "sdis_demote")
         code, reads = await sec_dis_go(self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS)
         fell = await wait_bit(self, "lcc_security_disable_probe_o", 0, SDIS_BOUND)
         self.sdis = 0
@@ -733,17 +942,19 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         progs = self.shim.programs_since(self.otp_mark)
         got = {1: r1, 2: r2}
         if op == "both" and self.both_unlocked is not None:
+            pre_lock = int(bool(self.regs_rd[reg] & LOCK_BIT))
             self.chk.ok(
                 "DEMOTE-LOCK-ONE-WRITE",
-                got[reg] & (DEMOTE_BIT | LOCK_BIT) == DEMOTE_BIT | LOCK_BIT,
+                pre_lock == 0 and got[reg] & (DEMOTE_BIT | LOCK_BIT) == DEMOTE_BIT | LOCK_BIT,
                 reg=reg,
-                pre_lock=0,
+                pre_lock=pre_lock,
                 demote_rd=int(bool(got[reg] & DEMOTE_BIT)),
                 lock_rd=int(bool(got[reg] & LOCK_BIT)),
                 feat=f"0x{feat:016x}",
                 probe=f"0x{probe:016x}",
             )
             self.both_unlocked = None
+        self.regs_rd = got
         row = self._golden()
         exp = {1: self._dem_value(1), 2: self._dem_value(2)}
         self.chk.ok(
@@ -796,7 +1007,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         is write-one-to-set with no lock, so the readback of bit k proves that the
         write reached the register (``CHK-DEMOTE-MARK``). ``mark`` adds the marker to a
         write that changes the register too. Returns that readback, or None for a write
-        with no marker. The response is logged, not graded (``OBS-LCC-WR-RESP``).
+        with no marker. The response is logged, not graded (``INFO-LCC-WR-RESP``).
         """
         before = self._dem_value(reg)
         self._apply_op(reg, op)
@@ -811,7 +1022,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             value = value | (1 << k)
             self.rsvd[reg] |= 1 << k
         resp = await self.fd.wr_graded_by_readback(DEMOTE_ADDR[reg], value, length=8)
-        self.chk.obs(
+        self.chk.info(
             "LCC-WR-RESP",
             reg=f"DEMOTE_{reg}",
             op=OP_NAME.get(op, op),
@@ -846,9 +1057,19 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         close_graded_window(self.logger)
         got = {}
         for reg in (1, 2):
-            await self.fd.wr_graded_by_readback(DEMOTE_ADDR[reg], CLEAR_ARM_BIT, length=8)
+            resp = await self.fd.wr_graded_by_readback(DEMOTE_ADDR[reg], CLEAR_ARM_BIT, length=8)
+            self.chk.info(
+                "LCC-WR-RESP",
+                reg=f"DEMOTE_{reg}",
+                op="clear_arm",
+                applied=int(self.rsvd[reg] & CLEAR_ARM_BIT == 0),
+                secdis=self.sdis,
+                wdata=f"0x{CLEAR_ARM_BIT:016x}",
+                resp=resp,
+            )
             self.rsvd[reg] |= CLEAR_ARM_BIT
             got[reg] = await self.fd.rd64(DEMOTE_ADDR[reg])
+        self.regs_rd = got
         open_graded_window(TEST, self.logger)
         exp = {r: self._dem_value(r) for r in (1, 2)}
         self.chk.ctrl(
@@ -862,10 +1083,13 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
 
     async def _reset_check(self, stage: str) -> None:
-        """Cold reset, then CHK-DEMOTE-RESET. ``stage`` ``clear`` follows vector 0."""
+        """Cold reset, then CHK-DEMOTE-RESET. ``stage`` ``clear`` follows vector 0.
+
+        ``regs_before`` is the OR of both registers in the last readback before the reset.
+        """
         vec = self._vec()
         vec_ok = vec == 0 if stage == "clear" else vec != 0
-        model_before = self._dem_value(1) | self._dem_value(2)
+        regs_before = self.regs_rd[1] | self.regs_rd[2]
         await self._cold_reset()
         r1 = await self.fd.rd64(DEMOTE_ADDR[1])
         r2 = await self.fd.rd64(DEMOTE_ADDR[2])
@@ -879,9 +1103,11 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             self.bank.diff_since(self.snap),
             self.shim.programs_since(self.otp_mark),
         )
+        self.regs_rd = {1: r1, 2: r2}
         self.chk.ok(
             "DEMOTE-RESET",
             vec_ok
+            and regs_before != 0
             and r1 == 0
             and r2 == 0
             and feat == self.ref_feat
@@ -889,7 +1115,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             and pairs == (self.ref_pairs[1], self.ref_pairs[2]),
             stage=stage,
             vec_before=f"0x{vec:x}",
-            regs_before=f"0x{model_before:x}",
+            regs_before=f"0x{regs_before:x}",
             regs=f"0x{r1 | r2:x}",
             feat=f"0x{feat:016x}",
             feat_ref=f"0x{self.ref_feat:016x}",
@@ -1087,7 +1313,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
 
         DEMOTE_1/2 read back the RW1S golden, so a lost write fails also in a state
         whose profile row does not depend on demotion. The write response is logged
-        (``OBS-LCC-WR-RESP``), not graded.
+        (``INFO-LCC-WR-RESP``), not graded.
         """
         await self._write_demote(reg_n, "demote")
         got = {r: await self.fd.rd64(DEMOTE_ADDR[r]) for r in (1, 2)}
@@ -1157,6 +1383,17 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             row=row.row,
         )
 
+    def _dis_start(self, reg: int, probe: int) -> None:
+        """CTRL-DIS-START: ``FEAT_CTRL`` equals the start row before the disable writes."""
+        row = self._golden()
+        self.chk.ctrl(
+            "DIS-START",
+            reg == row.value and probe == row.value,
+            state=self.state,
+            feat=f"0x{reg:016x}",
+            feat_exp=f"0x{row.value:016x}",
+        )
+
     async def _leg_d_earlier(self) -> None:
         s = self.p.sip_dis
         if self.state == ST_PROD:
@@ -1164,8 +1401,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             await self._write_demote(2, "demote")
         dem = {r: await self.fd.rd64(DEMOTE_ADDR[r]) for r in (1, 2)}
         dem_exp = {r: self._dem_value(r) for r in (1, 2)}
-        reg0, _ = await self._feat()
-        self.logger.info("INFO-LEG-D earlier owner start FEAT_CTRL=0x%016x", reg0)
+        reg, probe = await self._feat()
+        self._dis_start(reg, probe)
         not_s = ~s & M64
         resp_sys = await self.fd.wr_graded_by_readback(DIS_ADDR["SYS_DIS"], not_s, length=8)
         self.sys_m |= not_s
@@ -1184,6 +1421,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             and sip == s | mark
             and sys_ == self.sys_m
             and dem == dem_exp
+            and resp_sys == resp_sip == RESP_OKAY
             and reg & s == 0
             and reg == row.value
             and probe == row.value,
@@ -1215,14 +1453,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             await self._write_demote(1, "demote")
             await self._write_demote(2, "demote")
         reg, probe = await self._feat()
-        row = self._golden()
-        self.chk.ctrl(
-            "DIS-START",
-            reg == row.value and probe == row.value,
-            state=self.state,
-            feat=f"0x{reg:016x}",
-            feat_exp=f"0x{row.value:016x}",
-        )
+        self._dis_start(reg, probe)
         for k, st in enumerate(self.p.leg["walk"]):
             b, owner, width = st["bit"], st["owner"], st["width"]
             await self._write_dis(owner, 1 << b, width)
@@ -1278,26 +1509,30 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             "smc": bit(self, "smc_fuse_dft_disable_o"),
         }
 
+    async def _leg_e_close(self, st: dict) -> dict:
+        """Set one SIP_DIS bit and sample the cell."""
+        await self._write_dis("SIP_DIS", 1 << st["bit"], st["width"])
+        self.sip_m |= 1 << st["bit"]
+        return await self._leg_e_cell()
+
     async def _leg_e(self) -> None:
+        steps = self.p.leg["leg_e"]
         cells = [await self._leg_e_cell()]
-        for st in self.p.leg["leg_e"]:
-            b = st["bit"]
-            await self._write_dis("SIP_DIS", 1 << b, st["width"])
-            self.sip_m |= 1 << b
-            cells.append(await self._leg_e_cell())
+        for st in steps:
+            cells.append(await self._leg_e_close(st))
         ctl_open, ctl_closed = cells[0], cells[-1]
+        # SIP_DIS is set-only, so the walk closes only its first bit alone. A cold
+        # reset reopens the bits, and each other bit is then closed alone.
+        for st in steps[1:]:
+            await self._cold_reset()
+            cells.append(await self._leg_e_close(st))
+        alone = [b for b in LEG_E_ORDER if any(c["sip"] == 1 << b for c in cells)]
+        self.chk.ctrl("DTP-PORT-ALONE", len(alone) == len(LEG_E_ORDER), bits_closed_alone=alone)
         ctl_ok = self.chk.ctrl(
             "DTP-PORT-CLASSES",
             ctl_open["sep"] != ctl_closed["sep"] and ctl_open["smc"] != ctl_closed["smc"],
             ctl_open=f"{ctl_open['sep']},{ctl_open['smc']}",
             ctl_closed=f"{ctl_closed['sep']},{ctl_closed['smc']}",
-        )
-        self.chk.obs(
-            "DTP-PORT-LEVEL",
-            sep_open=ctl_open["sep"],
-            sep_closed=ctl_closed["sep"],
-            smc_open=ctl_open["smc"],
-            smc_closed=ctl_closed["smc"],
         )
         for c in cells:
             bits = "".join(str((c["sip"] >> b) & 1) for b in LEG_E_ORDER)
@@ -1312,17 +1547,20 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
                 sip=f"0x{c['sip']:016x}",
                 sip_exp=f"0x{c['sip_exp']:016x}",
             )
-            sep_open = all(not (c["sip"] >> b) & 1 for b in SEP_CASE_BITS)
-            smc_open = all(not (c["sip"] >> b) & 1 for b in SMC_CASE_BITS)
-            sep_want = ctl_open["sep"] if sep_open else ctl_closed["sep"]
-            smc_want = ctl_open["smc"] if smc_open else ctl_closed["smc"]
+            sep_open = all(not (c["sip_exp"] >> b) & 1 for b in SEP_CASE_BITS)
+            smc_open = all(not (c["sip_exp"] >> b) & 1 for b in SMC_CASE_BITS)
+            sep_want = 0 if sep_open else 1
+            smc_want = 0 if smc_open else 1
             self.chk.ok(
                 "DTP-PORT",
                 ctl_ok and c["sep"] == sep_want and c["smc"] == smc_want,
                 bits=f"0b{bits}",
+                alone=LEG_E_ALONE.get(c["sip"], "none"),
                 sep_port=c["sep"],
+                sep_exp=sep_want,
                 sep_class="open_case" if sep_open else "other",
                 smc_port=c["smc"],
+                smc_exp=smc_want,
                 smc_class="open_case" if smc_open else "other",
             )
 
@@ -1387,7 +1625,11 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         await ctrl_bind(self.chk)
         self.write_efuse_image(p.image)
         open_graded_window(TEST, self.logger)
+        edges: list[tuple[str, ...]] = []
+        sampler = cocotb.start_soon(_sample_presense_port(edges))
         await self.bring_up_no_cpu(max_cycles=SENSE_BOUND)
+        await sampler
+        self._feat_port_sense(edges)
         await self._leg_a()
         if leg == LEG_B:
             await self._leg_b()

@@ -1,22 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Measure the FLR cool-reset counters in clk_ref_i cycles.
+"""Measure and grade the FLR cool-reset counters in clk_ref_i cycles.
 
 Source hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl: ISOLATE_REQ_FLR_COUNTER_VALUE is the
-"number of cycles post isolate_sequence_trigger_i assertion is waited until cool_reset_n is asserted" and
-ISOLATE_REQ_FLR_RESET_COUNTER_VALUE the "number of cycles cool_reset_n is asserted for"; neither
-names a clock or an origin for the count.
+"timeout N, in reference clock cycles. cool_reset_n asserts N+1 cycles after the synchronized
+isolate_sequence_trigger_i rising edge", "A trigger edge that arrives before the cool reset hold
+ends is ignored"; ISOLATE_REQ_FLR_RESET_COUNTER_VALUE is the "hold M: the number of reference clock
+cycles cool_reset_n stays asserted". The earlier exit on the acknowledges needs a subsystem enabled
+in ISOLATE_REQ_SMCEN_REG, which this leaf leaves at its reset value 0.
 
 For each (N, M) pair the sequence programs both counters, raises ``isolate_sequence_trigger_i`` and
 samples on every ``clk_ref_i`` edge: the first edge on which the synchronised request's rising
 edge is visible inside the wrap (``tb_flr_posedge_ref``), the first edge on which
 ``rst_cool_no`` (``tb_rst_cool_from_flr``) reads 0 and the first edge on which it reads 1 again.
-A final leg raises a second ``isolate_sequence_trigger_i`` edge while the pre-delay counter is in
-COUNT_DOWN and reports the counter state the edge met. Every measurement is an OBS-FLR line; the
-CHK line grades liveness only: each leg produced exactly one bounded cool pulse, the warm smc
-clock reset fell after the request edge and was released again.
-#3423 asks `reset_unit.rdl` to state the clock, the pre-delay offset and the no-queue rule; the
-leaf is held out of `all` until that ruling lands.
+A final leg raises a second ``isolate_sequence_trigger_i`` edge a few cycles into a long pre-delay,
+before the cool reset asserts; it must be seen inside the pre-delay, and the cool reset must still
+assert N+1 cycles after the first edge, once. Every measurement is an OBS-FLR line. Each leg must
+measure N+1 and M, produce exactly one bounded cool pulse, and see the warm smc clock reset fall
+after the request edge and be released again.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_isolate_pin_utils import await_skip_mem_repair, drive_isolate_pin
 
 SMC_REG = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_SMC_REG_BASE_ADDR")
+SMCEN_REG = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_SMCEN_REG_BASE_ADDR")
 FLR_DELAY = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_BASE_ADDR")
 FLR_HOLD = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR")
 SMC_BIT = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_SMC_REG__ISOLATE_REQ_SMC_REG_bm")
@@ -42,9 +44,6 @@ _SYNC_ALLOWANCE = 64
 _RECOVERY_SMC = 50_000
 _WARM_LOW_BOUND_SMC = 20_000
 
-FLR_IDLE, FLR_COUNT_DOWN, FLR_EQUAL_ZERO = 0, 1, 2
-_FLR_NAME = {0: "IDLE", 1: "COUNT_DOWN", 2: "EQUAL_ZERO"}
-
 
 def _int(sig) -> int:
     assert sig.value.is_resolvable, f"X/Z on {sig._name}: {sig.value}"
@@ -53,6 +52,9 @@ def _int(sig) -> int:
 
 class _RefMon:
     """clk_ref_i sampler of the FLR request edge, counter state and rst_cool_no.
+
+    ``posedges`` holds (clk_ref_i edge, raw ``tb_flr_counter_state``) per request edge. The
+    state encoding is in no document, so the raw value is for the log only.
 
     A second sampler on clk_smc_i records every fall of the warm smc clock reset, so a leg that
     is armed before its request edge sees the warm reset the cool pulse causes however long the
@@ -193,6 +195,19 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
             "pulses": len(mon.falls),
         }
 
+    @staticmethod
+    def _grade(row: dict, label: str) -> None:
+        """Compare one leg with the two counter rules of reset_unit.rdl."""
+        n, m = row["N"], row["M"]
+        assert row["pre"] == n + 1, (
+            f"{label}: cool reset asserted {row['pre']} clk_ref_i cycles after the first "
+            f"synchronized trigger edge, expected N+1 = {n + 1} (reset_unit.rdl)"
+        )
+        assert row["hold"] == m, (
+            f"{label}: cool reset held for {row['hold']} clk_ref_i cycles, expected M = {m} "
+            f"(reset_unit.rdl)"
+        )
+
     async def _combo(self, n: int, m: int) -> dict:
         dut = cocotb.top
         label = f"N{n}_M{m}"
@@ -219,6 +234,7 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
             row["pulses"],
             row["recover"],
         )
+        self._grade(row, label)
         return row
 
     async def _second_edge(self) -> dict:
@@ -228,14 +244,12 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
         await self._program(label, n, m)
         self._mon.arm()
         dut.tb_isolate_sequence_trigger.value = 1
-        last = None
         for _ in range(_SYNC_ALLOWANCE):
             await RisingEdge(dut.clk_ref_i)
-            last = _int(dut.tb_flr_counter_state)
-            if last == FLR_COUNT_DOWN:
+            if self._mon.posedges:
                 break
         else:
-            raise AssertionError(f"{label}: flr_counter_state never COUNT_DOWN (last {last})")
+            raise AssertionError(f"{label}: no tb_flr_posedge_ref within {_SYNC_ALLOWANCE} edges")
         dut.tb_isolate_sequence_trigger.value = 0
         await self._ref(_SECOND_EDGE_LOW_REF)
         dut.tb_isolate_sequence_trigger.value = 1
@@ -245,14 +259,13 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
         # Long enough for a queued request to run its own N + M after the first cool.
         await self._ref(2 * (n + m) + _SYNC_ALLOWANCE)
         row = self._measure(n, m, label)
-        later = [(e, s) for e, s in self._mon.posedges if e > second_edge_at]
-        in_count_down = [e for e, s in later if s == FLR_COUNT_DOWN]
+        later = [e for e, _ in self._mon.posedges if e > second_edge_at]
         if not later:
             row["second"] = "not-seen"
-        elif not in_count_down:
-            row["second"] = "seen-in-" + _FLR_NAME.get(later[0][1], str(later[0][1]))
+        elif later[0] >= row["fall_edge"]:
+            row["second"] = "seen-after-the-cool-fall"
         else:
-            row["second"] = "ignored"
+            row["second"] = "seen-in-the-pre-delay"
         row["recover"] = await self._recover(label)
         cocotb.log.info(
             "OBS-FLR N=%d M=%d pre_cycles_ref=%d hold_cycles_ref=%d second_edge_during_seq=%s "
@@ -267,10 +280,14 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
             row["fall_edge"],
             row["rise_edge"],
             row["pulses"],
-            ",".join(f"{e}:{_FLR_NAME.get(s, s)}" for e, s in row["posedges"]),
+            ",".join(f"{e}(state {s})" for e, s in row["posedges"]),
             second_edge_at,
             row["recover"],
         )
+        assert row["second"] == "seen-in-the-pre-delay", (
+            f"{label}: second trigger edge {row['second']}; the leg needs it inside the pre-delay"
+        )
+        self._grade(row, label)
         return row
 
     async def body(self) -> None:
@@ -290,6 +307,7 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
         drive_isolate_pin(dut, 0)
         await await_skip_mem_repair(dut, 0, "isolate pin low, no FLR")
         await self.csr_read("SMC_REG_IDLE", SMC_REG, expected=0)
+        await self.csr_read("SMCEN_IDLE", SMCEN_REG, expected=0)
         assert (_int(dut.tb_rst_cool_from_flr) & 1) == 1, "rst_cool_from_flr already asserted"
         self._mon.start()
         try:
@@ -304,13 +322,28 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
         await self.csr_write("FLR_DELAY_CLR", FLR_DELAY, 0)
         await self.csr_read("FLR_DELAY_CLR_RB", FLR_DELAY, expected=0)
         drive_isolate_pin(dut, None)
+        second = self.rows[-1]
+        assert len(self.rows) == len(_COMBOS) + 1
         cocotb.log.info(
-            "CHK-FLR-COUNTER-TIMING-OBS: %d legs each raised isolate_sequence_trigger_i, saw one bounded "
-            "cool pulse on rst_cool_no and recovered the warm domain; pre/hold values are "
-            "reported in the OBS-FLR lines and not graded: %s",
+            "CHK-FLR-PRE-DELAY-CYCLES: in %d legs the cool reset asserted N+1 clk_ref_i cycles "
+            "after the synchronized trigger edge: %s",
             len(self.rows),
-            "; ".join(
-                f"N={r['N']} M={r['M']} pre={r['pre']} hold={r['hold']} second={r['second']}"
-                for r in self.rows
-            ),
+            "; ".join(f"N={r['N']} pre={r['pre']}" for r in self.rows),
+        )
+        cocotb.log.info(
+            "CHK-FLR-HOLD-CYCLES: in %d legs the cool reset stayed asserted for M clk_ref_i "
+            "cycles, in one pulse, and the warm domain recovered: %s",
+            len(self.rows),
+            "; ".join(f"M={r['M']} hold={r['hold']}" for r in self.rows),
+        )
+        cocotb.log.info(
+            "CHK-FLR-SECOND-EDGE-IGNORED: a second trigger edge seen inside the pre-delay of "
+            "N=%d moved neither count and gave no second pulse: pre=%d hold=%d pulses=%d, request "
+            "edges at %s, cool fall at %d",
+            second["N"],
+            second["pre"],
+            second["hold"],
+            second["pulses"],
+            ",".join(str(e) for e, _ in second["posedges"]),
+            second["fall_edge"],
         )

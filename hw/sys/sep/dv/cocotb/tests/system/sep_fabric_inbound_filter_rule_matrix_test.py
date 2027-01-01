@@ -14,9 +14,12 @@ outside the global window unchanged.
 Walks entries 0 and 7 x two address windows x {rw, read-only, write-only} at
 src_id=0 (match-all), plus entry 0 / window 0 x {rw, r, w} at src_id=5 with a
 matching AXI user and one src-mismatch cell. SepInboundFilterMatrixCfg is the
-single source of truth. CHK-CELL reads each programmed entry back through the
-CPU-LSU (FILTER_CONFIG under FILTER_RW_MASK, START_ADDR and END_ADDR under the
-RDL storage mask at the granule write-back of ``hw/ip/axi_filter/doc/index.adoc``) and, on entry 7,
+single source of truth. Every cell also reads a blocked address on the 4 KB page
+of its own window (CLOCK_GATE_CTRL for window 0, the staged warm scratch 0 for
+window 1), which answers DECERR (CHK-BLOCK-DEFAULT). CHK-CELL reads each
+programmed entry back through the CPU-LSU (FILTER_CONFIG under FILTER_RW_MASK,
+START_ADDR and END_ADDR under the RDL storage mask at the granule write-back of
+``hw/ip/axi_filter/doc/index.adoc``) and, on entry 7,
 requires entry 0 still disabled, so the OKAY/DECERR split is tied to the
 programmed entry and src_id. Stays at sep_debug=0 the whole time and proves
 the per-entry allow-by-rule vs block-by-default policy, not the global
@@ -48,8 +51,9 @@ beat (AxLEN=0), so ``pass_burst = cfg_burst_en | (tx_len == 0)`` is
 otherwise always true. Each deny cell is anti-vacuous: a single-beat
 access of the same scratch window is OKAY, then a 2-beat INCR is DECERR
 (and a denied write does not land). Each allow cell programs a window
-that already spans two 4 KB pages so axi_filter_wrap.sv's same-page
-widen does not fire; the checker asserts the programmed range.
+that already spans two 4 KB pages, so the same-page widen of the readback
+does not fire (``hw/ip/axi_filter/doc/index.adoc``, "Address Range Granule");
+the checker asserts the programmed range.
 CHK-BURST-TO-SINGLE watches the system-CSR AXI-Lite AR/AW after
 ``u_system_csr_a2l_1``: a denied AxLEN=1 produces zero Lite handshakes
 (filter before the converter); an allowed AxLEN=1 produces two Lite
@@ -59,7 +63,7 @@ beats only; later beats of a burst may be answered with errors
 (``hw/sys/sep/doc/memory_map.adoc``, "Single-Beat Register Access"). So an
 allowed burst is graded as not DECERR (the filter passed it), with the first
 beat's data (read) or landed value (write) and the Lite split; its response
-code is logged as OBS-BURST-REG-RESP and not graded.
+code is logged as INFO-BURST-REG-RESP and not graded.
 CTRL-BURST-LITE-LIVE: the single-beat access of each deny cell
 reaches the Lite port as one single at its address, so the watch is live
 when the denied burst shows none. WRAP/FIXED/AxLEN>1 are
@@ -75,7 +79,7 @@ to 0 fails.
 CHK-SI-PRESENSE-READ runs last: after an ``rst_ni`` pulse, one external
 read of SRAM word 0 with ARID 63 is sent while fuse sensing runs. While
 ``sep_reset_n`` is low the port accepts AR beats and discards them without a
-response (``hw/sys/sep/doc/fabric.adoc:359-362``;
+response (``hw/sys/sep/doc/fabric.adoc:363-366``;
 ``doc/integrator/src/smu-sep.adoc:72-76``). The check needs the AR handshake
 on the m_axi pins with ``dbg_sep_reset_n_o`` 0, and no R beat with RID 63 from
 then until 256 clocks after ``sep_reset_n`` releases, nor during the control
@@ -83,12 +87,12 @@ read that follows. CTRL-SI-POSTRELEASE-READ sends the same read with ARID 62
 after that window: it must get its R beat, RID 62 and RLAST 1, within 256
 clocks of its AR handshake, and DECERR, since after the release the filter
 answers every request with DECERR until firmware enables an entry and the
-``rst_ni`` pulse left none enabled (``fabric.adoc:362-364``). So the window of
+``rst_ni`` pulse left none enabled (``fabric.adoc:366-368``). So the window of
 the check is at least the time the released port takes to answer that read.
 CHK-PAGE-WIDEN / CHK-PAGE-BOUND / CHK-CONFIG-LOCK cover the same-page
 allow_burst=1 window on entry 15. An 8-byte window inside the
-dual-scratch page (0x1080_2000) is rewritten by axi_filter_wrap.sv to the
-whole page, and traffic_filter.sv then compares only addr[ADDR_WIDTH-1:12].
+dual-scratch page (0x1080_2000) is widened to the whole page, in the match and
+in the readback (``hw/ip/axi_filter/doc/index.adoc``, "Address Range Granule").
 CHK-PAGE-WIDEN proves the 4 KB page grant on the bus
 (hw/ip/axi_filter/doc/index.adoc: START down, END up):
 an external access to an address inside the granted page but outside the
@@ -113,7 +117,7 @@ writes must answer SLVERR. Each refused write is graded against a read of
 the same register just before it: the low word reads back unchanged, and
 locked stays 1. A 2-beat INCR
 inside the widened page still passes the filter (not DECERR, first-beat data
-equal to the staged value, OBS-BURST-REG-RESP logs the response) as two Lite
+equal to the staged value, INFO-BURST-REG-RESP logs the response) as two Lite
 singles. A single beat
 would not do: START/END already hold the page, so a single beat inside it passes
 with allow_burst 0 or 1. The response codes are logged at once and graded after
@@ -126,9 +130,9 @@ base answers the response the memory-map RDL states for the row: ``ocah_gap_resp
 is ``OCAH_SEP_DECERR`` (DECERR, 0xBADCAB1E) in
 ``hw/sys/sep/regs/include/sep_memory_map.rdl``, read through
 ``env.sep_decode_resp.expected_unbacked`` (the response is the inbound-port
-answer, ``hw/sys/sep/doc/memory_map.adoc:69-72``).
+answer, ``hw/sys/sep/doc/memory_map.adoc:71-74``).
 CTRL-FILT-RSVD-ALLOW reads a staged SRAM word through the same entry first and
-needs that word back, so the DECERR is not a filter denial.
+needs OKAY with that word back, so the DECERR is not a filter denial.
 
 Functional coverage: the window of this leaf holds only the graded bursts
 and the refused FILTER_CONFIG writes with their read-backs. A
@@ -417,7 +421,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         specified for these bursts.
         """
         self.logger.info(
-            "OBS-BURST-REG-RESP: leg=%s addr=0x%08x resp=%s", leg, addr, resp_name(resp)
+            "INFO-BURST-REG-RESP: leg=%s addr=0x%08x resp=%s", leg, addr, resp_name(resp)
         )
 
     async def _check_burst_dimension(self, mcfg: SepInboundFilterMatrixCfg) -> None:
@@ -829,7 +833,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         )
         # Each refused write is graded against a read of the same register just
         # before it: "reads still return the locked configuration"
-        # (hw/ip/axi_filter/doc/index.adoc:151-156). The read stays outside the
+        # (hw/ip/axi_filter/doc/index.adoc:158-162). The read stays outside the
         # coverage window; the window holds the write and its read-back.
         lock_bit = 1 << FILTER_LOCKED_HI_BIT
         lo_addr = cell.cfg_addr
@@ -926,17 +930,20 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         """Send one SI read of SRAM word 0 before fuse sensing ends; watch its handshakes.
 
         The watch records, per ARID, the clock and ``dbg_sep_reset_n_o`` of the
-        first AR handshake, and every R beat as (clock, RID, RRESP, RLAST).
+        first AR handshake, every R beat as (clock, RID, RRESP, RLAST), and the
+        clock of the first sample with ``dbg_sep_reset_n_o`` at 1.
         """
         dut = cocotb.top
         addr = sym("SEP_SRAM_MEM_BASE_ADDR")
-        rec: dict = {"stop": False, "clk": 0, "ar": {}, "r": []}
+        rec: dict = {"stop": False, "clk": 0, "ar": {}, "r": [], "release": None}
 
         async def _watch() -> None:
             while not rec["stop"]:
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
                 rec["clk"] += 1
+                if rec["release"] is None and self.rd(dut.dbg_sep_reset_n_o, allow_unknown=True):
+                    rec["release"] = rec["clk"]
                 if self.rd(dut.m_axi_arvalid) == 1 and self.rd(dut.m_axi_arready) == 1:
                     arid = int(dut.m_axi_arid.value)
                     if arid in (_PRESENSE_ARID, _POSTRELEASE_ARID) and arid not in rec["ar"]:
@@ -982,13 +989,13 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         dut.rst_ni.value = 1
         await ClockCycles(dut.clk_i, 2)
         pre_sense = self._presense_si_read_start()
-        await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES)
+        await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         await self._presense_si_read_log(*pre_sense)
 
     async def _presense_si_read_log(self, addr: int, rec: dict, watch, read) -> None:
         """CHK-SI-PRESENSE-READ and its control CTRL-SI-POSTRELEASE-READ.
 
-        ``hw/sys/sep/doc/fabric.adoc:359-364``: while ``sep_reset_n`` is low the
+        ``hw/sys/sep/doc/fabric.adoc:363-368``: while ``sep_reset_n`` is low the
         port accepts AR beats and discards them without a response; after the
         release the filter answers DECERR until firmware enables an entry.
 
@@ -1000,7 +1007,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         """
         dut = cocotb.top
         for _ in range(_MAX_SENSE_CYCLES):
-            if self.rd(dut.dbg_sep_reset_n_o, allow_unknown=True):
+            if rec["release"] is not None:
                 break
             await RisingEdge(dut.clk_i)
         else:
@@ -1008,7 +1015,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                 f"CTRL-MISSING PRESENSE-RELEASE: sep_reset_n stayed low {_MAX_SENSE_CYCLES} "
                 "clocks after fuse sense ended"
             )
-        release_clk = rec["clk"]
+        release_clk = rec["release"]
         await ClockCycles(dut.clk_i, _PRESENSE_WAIT)
         window_end_clk = rec["clk"]
         vip = self.env.ext_axi_agent.driver.axi
@@ -1061,11 +1068,11 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         states for the row (``ocah_gap_resp`` = ``OCAH_SEP_DECERR`` in
         ``hw/sys/sep/regs/include/sep_memory_map.rdl``), from
         ``expected_unbacked``; it is the answer at the inbound AXI port
-        (``hw/sys/sep/doc/memory_map.adoc:69-72``).
+        (``hw/sys/sep/doc/memory_map.adoc:71-74``).
         A filter denial gives the same code and data, so CTRL-FILT-RSVD-ALLOW
         first reads the last SRAM word through the same entry, whose window
-        runs from that word to the Reserved base: the staged value shows the entry
-        admits the read (the response code is logged in the same line).
+        runs from that word to the Reserved base: OKAY with the staged value shows
+        the entry admits the read.
         CTRL-FILT-RSVD-PASSED then requires the Reserved read itself to show one
         AR at the local crossbar's ext initiator, which is past the filter.
         """
@@ -1080,9 +1087,9 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         resp, data = await self._ext_read(ctrl)
         self._grade(
             "CTRL-FILT-RSVD-ALLOW",
-            data == staged,
+            resp == RESP_OKAY and data == staged,
             f"entry=0 window=0x{ctrl:08x}..0x{addr:08x} addr=0x{ctrl:08x} resp={resp} "
-            f"rdata=0x{data:08x} expect=0x{staged:08x}",
+            f"rdata=0x{data:08x} expect={RESP_OKAY}/0x{staged:08x}",
         )
         task, ars = self.watch_xbar_ext_in(write=False)
         try:
@@ -1151,8 +1158,8 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         proves the source-ID mismatch only once the FILTER_CONFIG read-back
         equals the programmed word and a read with ``user`` equal to the
         programmed ``src_id`` returns the staged value through the same entry.
-        CHK-SRC-ID and this control read the source ID as AxUSER[3:0] (stand-in
-        record ``sep-standin-src-id-carrier`` in ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``).
+        CHK-SRC-ID and this control read the source ID as AxUSER[3:0]
+        (``doc/integrator/src/smu-composition.adoc:215-217``, ``:243-247``).
         """
         expected = cell.config_word(read_allowed=read_ok, write_allowed=write_ok)
         cfg_rb = await self.filt.read_cpu(cell.cfg_addr)
@@ -1206,7 +1213,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         await self._bring_up_prod_filter_active()
         self.filt = SepInboundFilter(self)
 
-        for addr, val in mcfg.windows:
+        for addr, val in mcfg.staged:
             await self.filt.stage_target(addr, val)
             staged = await self.filt.read_cpu(addr)
             assert staged == val, f"staged target 0x{addr:08x}=0x{staged:08x} != 0x{val:08x}"
@@ -1333,20 +1340,21 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                     )
                     src_match_logged = True
 
+            blocked_addr, blocked_val = mcfg.blocked[widx]
             data = await self._assert_ext_deny_read(
-                mcfg.blocked_addr,
+                blocked_addr,
                 chk="CHK-BLOCK-DEFAULT",
                 user=axi_user,
+                staged=blocked_val,
                 tag=(
-                    f"cell entry={entry} w{widx} {mode} {src_class}: "
-                    f"blocked 0x{mcfg.blocked_addr:08x}"
+                    f"cell entry={entry} w{widx} {mode} {src_class}: blocked 0x{blocked_addr:08x}"
                 ),
             )
             if first:
                 self.logger.info(
                     "CHK-BLOCK-DEFAULT PASS: ext read 0x%08x -> DECERR, "
                     "rdata=0x%08x (block-by-default)",
-                    mcfg.blocked_addr,
+                    blocked_addr,
                     data,
                 )
             if expect_hit and mode == "r":
@@ -1382,12 +1390,13 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                     src_class,
                 )
             self.logger.info(
-                "CHK-CELL PASS: entry=%d window=%d mode=%s src=%s addr=0x%08x %s",
+                "CHK-CELL PASS: entry=%d window=%d mode=%s src=%s addr=0x%08x blocked=0x%08x %s",
                 entry,
                 widx,
                 mode,
                 src_class,
                 addr,
+                blocked_addr,
                 rb_detail,
             )
             first = False

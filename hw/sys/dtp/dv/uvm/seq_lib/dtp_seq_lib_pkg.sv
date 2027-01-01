@@ -116,6 +116,7 @@ package dtp_seq_lib_pkg;
   `include "dtp_ijtag_scan_test_seq.svh"
   `include "dtp_stap_scan_test_seq.svh"
   `include "dtp_scan_dbg_disable_matrix_test_seq.svh"
+  `include "dtp_jtag_test_rst_bypass_test_seq.svh"
 
   // Cross-trigger scenarios (XTRIG CSR / CTP protocols / CTM routing).
   `include "dtp_xtrig_base_test_seq.svh"

@@ -133,10 +133,12 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
   // through to TDO. The captured bits are checked against the model
   // (CHK-SCAN-CHAIN): a SIB captures its effective state, an open
   // instrument its stored register. new_pattern < 0 keeps the stored SIB
-  // bits; width 0 scans exactly the chain.
+  // bits; width 0 scans exactly the chain. With load_instruction at 0 the
+  // scan runs under the instruction the TAP already holds.
   task ijtag_scan(input sep_lifecycle_ctrl_pkg::dbg_disable_t d, input int new_pattern,
                   input bit [63:0] new_inst[int], input int unsigned width, input bit [63:0] marker,
-                  input string context_s, output bit [63:0] observed);
+                  input string context_s, output bit [63:0] observed,
+                  input bit load_instruction = 1'b1);
     int unsigned chain_len = ijtag_model.chain_len(d);
     int unsigned scan_width = (width == 0) ? chain_len : width;
     int unsigned expected_len;
@@ -146,7 +148,7 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
     ijtag_model.expected_capture(d, expected, expected_len);
     `uvm_info(get_type_name(), $sformatf("%s SELECT_IJTAG scan value=0x%0h width=%0d chain_len=%0d",
                                          context_s, value, scan_width, chain_len), UVM_MEDIUM)
-    load_ir(6'(SELECT_IJTAG_INSTR));
+    if (load_instruction) load_ir(6'(SELECT_IJTAG_INSTR));
     shift_dr(value, scan_width, observed);
     ijtag_model.apply_scan(d, new_pattern, new_inst);
     family_check("CHK-SCAN-CHAIN", "ijtag_chain_readback", observed & ocah_rng::bit_mask(chain_len),
@@ -374,6 +376,16 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
                 stap_ds_cfg[s].ir_width
                 ), UVM_LOW)
     end
+  endfunction
+
+  // A downstream TAP state expectation, moved one TMS step on under the
+  // family negative knob.
+  function ocah_jtag_tap_state_e ds_expected_state(ocah_jtag_tap_state_e state);
+    ocah_jtag_tap_state_e moved;
+    if (!m_family_negative) return state;
+    moved = ocah_jtag_next_state(state, 1'b0);
+    if (moved == state) moved = ocah_jtag_next_state(state, 1'b1);
+    return moved;
   endfunction
 
   function bit ds_attached(int unsigned stap);
@@ -687,6 +699,22 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
     set_trst(1'b1, 2);
     step(1'b0);
     check_tap_state("CHK-TAP-STATE", tb_vif.tap_state, RUN_TEST_IDLE, "after TRST");
+    stap_model.trst();
+    ijtag_model.reset();
+  endtask
+
+  // Pulse power-on reset with TRST_N high, then step into Run-Test/Idle. The
+  // PTAP combines power-on reset with TRST, so the scan network resets as
+  // under TRST. The debug-disable synchronizers on TCK reset to disabled and
+  // follow dbg_disable_i again after 2 TCK cycles.
+  task apply_por();
+    bit [15:0] state_under_por;
+    bit trst_n_under_por;
+    pulse_por(5, state_under_por, trst_n_under_por);
+    check_tap_state("CHK-TAP-POR-TLR", state_under_por, TEST_LOGIC_RESET, "during POR");
+    family_check("CHK-TAP-POR-TLR", "TRST_N deasserted during POR", 64'(trst_n_under_por), 64'd1,
+                 "apply_por");
+    tms_expect(1'b0, RUN_TEST_IDLE);
     stap_model.trst();
     ijtag_model.reset();
   endtask

@@ -22,7 +22,7 @@ __all__ = ["DtpRemoteBitbangError", "DtpRemoteBitbangServer", "DtpRemoteBitbangS
 
 
 class DtpRemoteBitbangError(RuntimeError):
-    """OpenOCD sent a command the bench cannot drive, or the session broke off."""
+    """OpenOCD sent a command the bench cannot drive, TDO has no value, or the session broke off."""
 
 
 @dataclass
@@ -53,6 +53,14 @@ class DtpRemoteBitbangServer:
         self._tck = 0
         self._tms = 1
         self._tdi = 0
+
+    def adapter_config(self) -> str:
+        """The OpenOCD configuration that connects its adapter to this server."""
+        return (
+            "adapter driver remote_bitbang\n"
+            "remote_bitbang host 127.0.0.1\n"
+            f"remote_bitbang port {self.port}\n"
+        )
 
     def close(self) -> None:
         self._listener.close()
@@ -112,7 +120,9 @@ class DtpRemoteBitbangServer:
             await self._write(bits >> 2 & 1, bits >> 1 & 1, bits & 1, stats)
         elif command == "R":
             tdo = self.bus.tdo.value
-            replies.append(ord("1") if tdo.is_resolvable and int(tdo) else ord("0"))
+            if not tdo.is_resolvable:
+                raise DtpRemoteBitbangError(f"OpenOCD read TDO while it is {tdo}")
+            replies.append(ord("1") if int(tdo) else ord("0"))
             stats.tdo_reads += 1
         elif "r" <= command <= "u":
             bits = ord(command) - ord("r")

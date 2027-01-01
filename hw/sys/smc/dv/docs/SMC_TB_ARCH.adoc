@@ -108,7 +108,9 @@ The AXI adapter binds flattened SMC ports directly; additional adapters under
 
 I3C carries no protocol-level VIP: `smc_i3c_to_fabric_test` gates on CSR
 decode (HCI_VERSION) plus the `check_i3c0_external_pull_low` pad check and
-records `proxy=True`.
+records `proxy=True`. The pin-level targets of `smc_i3c_target_model.py` answer
+address assignment in `smc_i3c_entdaa_multi_target_test`,
+`smc_i3c_six_controller_test` and `smc_i3c_dxt_table_test`.
 
 `seq_lib/smc_jtag_vip_utils.check_cpu_jtag_pin_vip()` drives a full TRST pulse
 plus TMS-1 navigation to TEST_LOGIC_RESET, captures IDCODE via `cocotbext.jtag`,
@@ -155,7 +157,7 @@ Non-proxy evidence, by area — what lets a group record
 |Area |Tests |Non-proxy evidence
 |Output fabric |`smc_output_fabric_wr_rd_responder_test`, `smc_input_output_fabric_wr_rd_test`, `smc_output_filter_remap_security_test` |`tb_top` exposes flattened `s_axi_*` / `jtag_axi_*` inputs; SEP_IN programs the fabric and JTAG AXI traffic drives a DV-only output-fabric responder. Checks write/read completion, readback data, blocked-write `DECERR`, and `tb_output_axi_*` counters
 |I2C |`smc_i2c_master_target_test`, `smc_i2c_p1_rdwr_protocol_test`, `smc_i2c_error_fifo_depth_test` |I2C0 resolved SCL/SDA exposed; release/pull-low behavior checked through the DUT override path
-|I3C |`smc_i3c_to_fabric_test` |I3C0 resolved SCL/SDA exposed; external pull-low/release verified via `check_i3c0_external_pull_low`; the CSR window gate is HCI_VERSION decode. The test records `proxy=True` — no protocol-level VIP traffic runs
+|I3C |`smc_i3c_to_fabric_test` |I3C0 resolved SCL/SDA exposed; external pull-low/release verified via `check_i3c0_external_pull_low`; the CSR window gate is HCI_VERSION decode. The test records `proxy=True` — no protocol-level VIP traffic runs. `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test` and `smc_i3c_dxt_table_test` run address assignment against pin-level targets
 |CPU JTAG |`smc_ijtag_basic_test`, `smc_jtag_dmi_smoke_test`, `smc_jtag_dm_cmderr_command_test`, `smc_efuse_jtag_lc_negative_test`, `smc_jtag_reset_proxy_test` |TCK/TMS/TDI/reset/TDO exposed with fixed ID fields; resolvable TDO required
 |Mailbox |`smc_mailbox_irq_test`, `smc_mailbox_data_error_test`, `smc_mailbox_event_irq_test` |DV-only `tb_sep_mailbox_interrupts` source + `tb_mailbox_irq_any` checker prove SEP mailbox interrupt bits reach the SMC peripheral vector
 |GPIO / external IRQ |`smc_gpio_irq_active_test`, `smc_ext_interrupts_pin_test` |DV-only `tb_gpio_ext_drive_en/value`; GPIO0 as active-low input IRQ, checker verifies deassert/assert/deassert. Strap capture has no testcase: `tb_captured_straps` has no `smc_wrapper` pin to drive (`docs/SMC_VPLAN.adoc`, Known Limitations).
@@ -261,6 +263,7 @@ takes over (see <<sv-uvm-realization>>).
 |CPU JTAG TAP |Exposes `tb_cpu_jtag_{tck,tms,tdi,tdo,reset}` for `SmcJtagTap`
 |I2C0 |Split-port `tb_i2c0_scl/sda` + `tb_i2c0_*_ext_low`
 |I3C0 |Pad-level `check_i3c0_external_pull_low`; DAT/DCT/RLT sit inside `smc_ip_integration`; no protocol VIP
+|I3C1 to I3C5 |SDA pulled low at the pad through `tb_gpio_ext_drive_en/value`; `tb_i3c_{scl,sda}_dut_low_all` expose each instance's pull at the wrapper outputs, in front of the pad ring; no protocol VIP
 |DTP CSR |Idle `smc_wrapper` boundary; resp tied off; no TB terminator
 |GPIO |DV-only `tb_gpio_ext_drive_en/value`
 |Mailbox |DV-only `tb_sep_mailbox_interrupts` + `tb_mailbox_irq_any`
@@ -329,8 +332,9 @@ single-item value scoreboard. Per type:
 the type's idle invariants; emit `FUNC_COV_VALUE` log lines, a stimulus
 record and not a coverage metric (`SMC_FCOV.adoc`). (GPIO
 aggregates are checked for resolvability only — their level is a bus-aggregate
-artifact, not GPIO-diagnostic; isolated per-pad drive is proven by
-`smc_gpio_output_driveback_test`.)
+artifact, not GPIO-diagnostic; every bit of the pad output and input enables must
+also be known, and a stated expectation on a pad-output vector is compared exactly;
+isolated per-pad drive is proven by `smc_gpio_output_driveback_test`.)
 * *`SmcSysAxiItem`* (`_check_sys_axi`):
 ** `expect_error` items: must return a real error (SLVERR/DECERR) — *fails on
 OKAY and on timeout*. This structural guard means a wrongly-OKAY blocked
@@ -1044,3 +1048,21 @@ How to build and run is the Quick start of link:../README.md[`README.md`] in
 this DV tree, which also owns the prerequisites and the environment variables
 the runner reads. `--framework uvm` selects the SystemVerilog UVM shape in
 <<sv-uvm-realization>>.
+
+
+=== UART log stream observation
+
+The required-only `uart_log_stream` feature compares one declared source
+payload with the bytes returned by SEP_IN RBR reads. The declaration is an
+immutable stimulus contract published before launch. The observer tracks
+LCR.DLAB to distinguish RBR reads from divisor accesses and retains failed
+read responses. The active read helper checks data X/Z; the passive stream
+alone does not establish four-state data validity.
+
+A separate sampling loop on the public SYS_OUT AXI interface records
+accepted AR and R handshakes in that interface's clock domain. Requests
+outside the declared source window are reported as background traffic.
+The phase check uses accepted source reads with responses held by the TB,
+not a UART FSM state or clock-stop implementation signal. The
+SYS_OUT hold affects both R and B and requires an otherwise idle port.
+The test injects model and observer handles through `plumb_scenario_seq`.

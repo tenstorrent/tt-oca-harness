@@ -23,7 +23,7 @@ scenarios, knobs, evidence, and coverage modules.
 | Bender | the filelist stage | Must be on `PATH` |
 | VCS | `--framework uvm` | A licensed simulator, and the default tool of the DTP `uvm` view |
 | SymbiYosys (`sby`) | `--mode formal` | Yosys with the yosys-slang frontend and an SMT solver on the same `PATH` |
-| OpenOCD 0.12 | `dtp_jtag2axi_openocd_test` | On `PATH`, or named by `DTP_OPENOCD`. Neither the toolchain container nor CI carries it, so no testlist group lists the test |
+| OpenOCD 0.12.0 | `dtp_jtag2axi_openocd_test` | On `PATH`, or named by `DTP_OPENOCD`. The test fails on any other version, because its checks read the log messages of this release. Neither the toolchain container nor CI carries it, so no testlist group lists the test |
 
 Once `uv` and the submodule are in place,
 `python3 tools/dv/run_dv.py --doctor --dut dtp` checks the Python environment
@@ -72,7 +72,7 @@ the same guide describes the workflows that run them.
 | `cov/` | Functional coverage modules (`sv/`) and the coverage configuration (`config/`): the Verilator and VCS coverage policies, the VCS compile-time coverage scope, and the URG exclusion lists |
 | `formal/` | Property modules and binds (`props/`), SymbiYosys tasks (`fpv/sby/`) |
 | `testlists/` | TOML testlists for simulation and formal |
-| `openocd/` | The OpenOCD configuration and Tcl scripts `dtp_jtag2axi_openocd_test` runs |
+| `openocd/` | The OpenOCD configuration and Tcl scripts of `dtp_jtag2axi_openocd_test`. The SMU runner `hw/sys/smu/dv/tools/smu_jtag2axi_openocd.py` runs the same files on an SMU build |
 | `docs/` | The documents above |
 | `dtp_sim_cfg.toml`, `dtp_formal_cfg.toml` | Simulation and formal configuration |
 

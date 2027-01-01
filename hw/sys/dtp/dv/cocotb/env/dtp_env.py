@@ -30,11 +30,14 @@ from .dtp_jtag_agent import DtpJtagAgent
 from .dtp_jtag_scan_builder import DtpJtagScanBuilder
 from .dtp_scoreboard import DtpScoreboard
 from .dtp_stap_ds_agent import DtpStapDsAgent
+from .dtp_tap_reset_monitor import DtpTapResetMonitor
+from .dtp_tap_reset_ref_model import DtpTapResetRefModel
 from .dtp_types import (
     DTP_FEATURE_BYPASS,
     DTP_FEATURE_EXT_JTAG_PORTS,
     DTP_FEATURE_IDCODE,
     DTP_FEATURE_JTAG2AXI_STATUS,
+    DTP_FEATURE_TAP_RESET,
     DTP_FEATURE_XTRIG_CSR,
     DTP_FEATURE_XTRIG_DECODE,
     JTAG2AXI_TARGETS,
@@ -59,6 +62,7 @@ class DtpEnv(OcahEnv):
         self.scan_builder = DtpJtagScanBuilder("scan_builder", self)
         self.ext_jtag_ports_monitor = DtpExtJtagPortsMonitor("ext_jtag_ports_monitor", self)
         self.dmi_tdr_monitor = DtpDmiTdrMonitor("dmi_tdr_monitor", self)
+        self.tap_reset_monitor = DtpTapResetMonitor("tap_reset_monitor", self)
         self.ir_decode_ref_model = DtpIrDecodeRefModel("ir_decode_ref_model", self)
         self.idcode_ref_model = DtpIdcodeRefModel("idcode_ref_model", self)
         self.bypass_ref_model = DtpBypassRefModel("bypass_ref_model", self)
@@ -69,6 +73,7 @@ class DtpEnv(OcahEnv):
             "jtag2axi_status_ref_model", self
         )
         self.ext_jtag_ports_ref_model = DtpExtJtagPortsRefModel("ext_jtag_ports_ref_model", self)
+        self.tap_reset_ref_model = DtpTapResetRefModel("tap_reset_ref_model", self)
         self.scoreboard = DtpScoreboard("scoreboard", self)
         # Shared-VIP AXI scoreboard (opt-in; inert unless the test enables it).
         self.axi_scoreboard = DtpAxiScoreboard("axi_scoreboard", self)
@@ -126,3 +131,7 @@ class DtpEnv(OcahEnv):
             sb.expected_export(DTP_FEATURE_EXT_JTAG_PORTS)
         )
         ports.connect(sb.observed_export(DTP_FEATURE_EXT_JTAG_PORTS))
+        resets = self.tap_reset_monitor.item_ap
+        resets.connect(self.tap_reset_ref_model.analysis_export)
+        self.tap_reset_ref_model.expected_ap.connect(sb.expected_export(DTP_FEATURE_TAP_RESET))
+        resets.connect(sb.observed_export(DTP_FEATURE_TAP_RESET))

@@ -48,6 +48,14 @@ timeout_sec = 600
 tags = ["ci", "hang"]
 run_modes = ["functional"]
 
+[[tests]]
+name = "ahd_read_completion_test"
+module = { cocotb = "ahd_read_completion_test" }
+seed = 1
+timeout_sec = 600
+tags = ["ci", "hang"]
+run_modes = ["functional"]
+
 [[groups]]
 name = "smoke"
 tests = ["ahd_sanity_test"]
@@ -60,4 +68,5 @@ tests = [
   "ahd_threshold_latch_test",
   "ahd_threshold_zero_rearm_test",
   "ahd_bus_progress_test",
+  "ahd_read_completion_test",
 ]

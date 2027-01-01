@@ -132,8 +132,8 @@ whatever its shape, answers one SLVERR (entropy_pool.adoc:38-39). CHK-POOL-ID-EC
 every access of the leg gets a response with RID (BID) equal to its AxID (IHI 0022E
 A5.2, AXI transaction identifiers). The response and data of the unaligned and burst
 reads are not stated (memory_map.adoc:97-101) and are logged only
-(OBS-POOL-ATTR-READ). Which of OKAY and EXOKAY the pool gives an exclusive read is not
-stated, and is logged only (OBS-POOL-EXCL-RESP). CHK-POOL-LEVEL-STEP grades the level
+(INFO-POOL-ATTR-READ). Which of OKAY and EXOKAY the pool gives an exclusive read is not
+stated, and is logged only (INFO-POOL-EXCL-RESP). CHK-POOL-LEVEL-STEP grades the level
 across the leg.
 
 s_axi ID leg, after the write-data walk with EDN off and the level fixed, on the
@@ -160,7 +160,7 @@ answers BRESP=SLVERR and leaves fifo_level unchanged (entropy_pool.adoc:38-39).
 CTRL-POOL-WR-RESET: the tap entropy_pool_axi_hs_o shows one AW and one B at the
 pool port for that write. Then rst_ni is pulsed, which resets the local crossbar
 and the pool (reset_controller.adoc:70-74). No text states fifo_level after the
-reset, so OBS-POOL-RESET-EMPTY logs the STATUS response and level and the DATA
+reset, so INFO-POOL-RESET-EMPTY logs the STATUS response and level and the DATA
 response after it.
 
 RANDCFG: extra accepted pops, the attribute-leg draws and the backpressure ID
@@ -1375,8 +1375,8 @@ class sep_entropy_pool_aperture_test(sep_base_test):
             len(reads) + len(writes),
             sorted(seen["id"]),
         )
-        self.logger.info("OBS-POOL-ATTR-READ %s", " ".join(obs))
-        self.logger.info("OBS-POOL-EXCL-RESP %s", excl_log)
+        self.logger.info("INFO-POOL-ATTR-READ %s", " ".join(obs))
+        self.logger.info("INFO-POOL-EXCL-RESP %s chk=CHK-POOL-EXCL-SAME", excl_log)
         self._step.note_queued(True, 0)
         st = await pool.status()
         self._level_pair(graded0, "write", level, pool_level(st), "attribute")
@@ -1695,7 +1695,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         return level
 
     async def _reset_after_write(self, pool: _LevelStepPool, level: int) -> None:
-        """OBS-POOL-RESET-EMPTY: the pool after a cold reset, logged and not graded.
+        """INFO-POOL-RESET-EMPTY: the pool after a cold reset, logged and not graded.
 
         ``rst_ni`` resets the local crossbar and the entropy pool
         (hw/sys/sep/doc/reset_controller.adoc:70-74). No text states the
@@ -1707,7 +1707,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         pop = await pool.access(POOL_POP, allow_timeout=True)
         got = pool_level(st.rdata) if st.resp_code == RESP_OKAY else None
         self.logger.info(
-            "OBS-POOL-RESET-EMPTY level_before=%d status_resp=%d status_timed_out=%s "
+            "INFO-POOL-RESET-EMPTY level_before=%d status_resp=%d status_timed_out=%s "
             "fifo_level=%s data_resp=%d data_timed_out=%s reason=post_reset_level_not_stated",
             level,
             st.resp_code,

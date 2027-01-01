@@ -573,6 +573,16 @@ class SmcScoreboard(uvm_subscriber):
         # `assert item.resolvable` has no FAIL-ON path there. It is a
         # precondition, not this check's contract.
         assert item.resolvable, f"GPIO not resolvable: {item}"
+        # Every sample, not only a compared one: a sequence takes its reference
+        # from an earlier sample, where an unknown enable bit reads 0. The OR
+        # aggregates above hide an unknown bit behind any driven 1.
+        assert item.core2pad_en_vec_unknown == 0, (
+            f"{GPIO_FIELD_SIGNALS['core2pad_en_vec']} reads X or Z on bits "
+            f"0x{item.core2pad_en_vec_unknown:x} ({item})"
+        )
+        assert item.pad2core_en_vec_unknown == 0, (
+            f"tb_pad2core_en_o reads X or Z on bits 0x{item.pad2core_en_vec_unknown:x} ({item})"
+        )
         checked = ["resolvable"]
         observed_only = []
         for field in GPIO_SAMPLE_FIELDS + GPIO_VECTOR_FIELDS:
@@ -588,6 +598,11 @@ class SmcScoreboard(uvm_subscriber):
             if exp is None:
                 observed_only.append(f"{field}(no stated expectation)")
                 continue
+            unknown = getattr(item, field + "_unknown")
+            assert unknown == 0, (
+                f"{label} reads X or Z on bits 0x{unknown:x}, so it cannot be compared with "
+                f"{SmcGpioItem.fmt_vec(exp)} ({item})"
+            )
             got = getattr(item, field)
             # Never weakened by the credit: the compare always runs. The credit
             # only decides whether the kept log may present it as checked.

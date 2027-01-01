@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+name: ocah-verification
+title: Design Verification Guide
+version: latest
+start_page: index.adoc
+nav:
+- modules/ROOT/nav.adoc
+asciidoc:
+  attributes:
+    source-highlighter: highlight.js
+    sectanchors: ''
+    sectlinks: ''
+    sectnums: ''
+    safe-mode: unsafe
+    basedir: doc/verification
+    verbose: ''

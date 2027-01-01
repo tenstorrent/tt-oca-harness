@@ -179,7 +179,7 @@ module sep_uvm_top
     sep_efuse_pkg::efuse_axil_resp_t  j_axil_resp_w;
     sep_pkg::jtag_sep_reset_ctrl_t   jtag_sep_reset_ctrl_drive;
     // IC_RESET TDR storage for the SEP slice. Width is the integrator SEP-slice
-    // table: 8 ports when SEP=1 (doc/integrator/src/smu.adoc). The TAP
+    // table: 8 ports when SEP=1 (doc/integrator/src/smu-composition.adoc). The TAP
     // instruction that selects the TDR is outside this DUT. tdr_en selects
     // the register; otherwise the per-port pins drive the same struct.
     localparam int unsigned SepIcResetPorts = 8;
@@ -705,7 +705,7 @@ module sep_uvm_top
         // Wrapper status/debug outputs. Unconnected ports have no consumer
         // in this TB; the rest are real DUT outputs brought to tb ports.
         .lc_state_o                   (lc_state_probe_o),
-        .feat_ctrl_o                  (),
+        .feat_ctrl_o                  (feat_ctrl_o),
         .dbg_disable_o                (dbg_disable_w),
         .sep_fuse_dft_disable_o       (sep_fuse_dft_disable_o),
         .smc_fuse_dft_disable_o       (smc_fuse_dft_disable_o),
@@ -1897,6 +1897,10 @@ module sep_uvm_top
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd,
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.prstb_synced_write
     };
+    // Reset of the load-settled pulse synchronizer of the reference counter, on
+    // clk_i. Read-only XMR.
+    assign refcnt_settle_rst_n_probe_o =
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.u_sync_load_settled.u_dest.src_reset_n_reg_dst_clk;
     // Output of the eFuse interface reset synchronizer, the source of
     // sep_intermediate_reset_n. Read-only XMR.
     assign efuse_rst_sync_probe_o =
@@ -3241,17 +3245,16 @@ module sep_uvm_top
     assign efuse_program_busy_o = `EFUSE_PG.program_busy_o;
     assign efuse_program_read_back_data_o = `EFUSE_PG.program_read_back_data_o;
     // ------------------------------------------------------------------
-    // Only legal encodings of these two FSMs are 2'b01 and 2'b10, and the
-    // sense and frontdoor paths can never present another, so the fail-closed
-    // recovery the RTL specifies for 2'b00 and 2'b11 has no frontdoor
-    // stimulus. Scope: the two state registers named below, for one cycle at
+    // The sense and frontdoor paths present only the idle and waiting encodings
+    // of these two FSMs, so the recovery from the two other codes has no
+    // frontdoor stimulus. Scope: the two state registers named below, for one cycle at
     // a time. Seeing the injected encoding on *_state_o confirms the force
     // landed; it is not fail-closed evidence. The owner grades the error
-    // output and status field after each release; the recovered encoding,
-    // the in-flight command withdraw and the done/busy/data values are
-    // logged, not graded. The legal encodings 2'b01 idle and 2'b10 wait are
-    // the design's state encoding in efuse_read_interface.sv and
-    // efuse_program_interface.sv; the inject uses their complement. Owner:
+    // output, the status and done fields, the read-back data register and the
+    // bank request after each release; the recovered encoding, the in-flight
+    // command withdraw and the busy output on the release edge are logged,
+    // not graded. The test injects the two codes that *_state_o does not show
+    // during its frontdoor controls; no encoding is fixed here. Owner:
     // sep_efuse_illegal_state_fail_closed_test.
     //
     // The registers are enum-typed and the injected encodings are not members
@@ -3895,6 +3898,37 @@ module sep_uvm_top
         `ESRC_NOISE_STUCK(9);  `ESRC_NOISE_STUCK(10); `ESRC_NOISE_STUCK(11);
     end
 `undef ESRC_NOISE_STUCK
+
+    // ------------------------------------------------------------------
+    // ESRC ring-output inject and ring control tap.
+    // ------------------------------------------------------------------
+    // While esrc_ring_noise_en_i is 1, the noise output port of the ring
+    // oscillator array is forced to esrc_ring_noise_val_i, bit i for ring i. The
+    // value passes the port connections from the array to the sampling flops,
+    // which the stuck-at inject above does not cover. The port is a variable, so
+    // the force covers all rings at once. The force is re-issued every clock and
+    // released once, when the enable drops. Default 0: no force and no release.
+`define ESRC_ROSC `SEP_CORE.u_sep_crypto.u_sep_trng.u_entropy_rosc_array
+    logic esrc_ring_noise_on = 1'b0;
+    always @(negedge clk_i) begin
+        if (esrc_ring_noise_en_i === 1'b1) begin
+            force `ESRC_ROSC.noise_o = esrc_ring_noise_val_i;
+            esrc_ring_noise_on = 1'b1;
+        end else if (esrc_ring_noise_on) begin
+            release `ESRC_ROSC.noise_o;
+            esrc_ring_noise_on = 1'b0;
+        end
+    end
+    // Enables and detunes at the input ports of the ring oscillator array,
+    // read-only.
+    assign esrc_ring_ctrl_probe_o = {
+        `ESRC_ROSC.shared_detune_i,
+        `ESRC_ROSC.shared_enable_i,
+        `ESRC_ROSC.noise_detune_i,
+        `ESRC_ROSC.noise_enable_i
+    };
+`undef ESRC_ROSC
+
     // Readback of the stuck-at inject and of the real noise path: the
     // synchronized noise bit of each lane, read-only.
 `define ESRC_NOISE_BIT_TAP(i) \
@@ -5174,6 +5208,22 @@ module sep_uvm_top
     assign km_engine_key_valid_o[2] = `KM_CRY.u_aes_wrapper_s3c_scan.aes_keymgr_key.valid;
     assign km_engine_key_valid_o[3] =
         `KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.otbn_keymgr_key.valid;
+    // KM-SHARE: |word of each stored key-share word (layout in
+    // sep_tb_signal_list.svh). The bus reads a share word as 0 whatever it holds.
+    for (genvar s = 0; s < 2; s++) begin : g_km_share
+        for (genvar i = 0; i < 8; i++) begin : g_word
+            assign km_share_nonzero_o[8*s + i] =
+                |`KM_CRY.u_hmac_wrapper_s3c_scan.hmac_keymgr_key.key[s][32*i +: 32];
+            assign km_share_nonzero_o[16 + 8*s + i] =
+                |`KM_CRY.u_kmac_wrapper_s3c_scan.kmac_keymgr_key.key[s][32*i +: 32];
+            assign km_share_nonzero_o[32 + 8*s + i] =
+                |`KM_CRY.u_aes_wrapper_s3c_scan.aes_keymgr_key.key[s][32*i +: 32];
+        end
+        for (genvar i = 0; i < 12; i++) begin : g_otbn_word
+            assign km_share_nonzero_o[48 + 12*s + i] =
+                |`KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.otbn_keymgr_key.key[s][32*i +: 32];
+        end
+    end
 `ifdef SEP_ABR_EN
 `define KM_ABR_KEY `KM_CRY.u_sep_crypto_abr_wrapper_s3c_scan.abr_key_hwif_out
     assign km_engine_key_valid_o[4] = `KM_ABR_KEY.MLDSA_SEED.KEY_CTRL.key_valid.value;
@@ -5186,9 +5236,20 @@ module sep_uvm_top
     for (genvar i = 0; i < 8; i++) begin : g_km_abr_sk_key
         assign km_abr_sk_key_o[32*i +: 32] = `KM_ABR_KEY.MLKEM_SHARED_KEY.KEY[i].data.value;
     end
+    for (genvar i = 0; i < 8; i++) begin : g_km_abr_share
+        assign km_share_nonzero_o[72 + i] = |`KM_ABR_KEY.MLDSA_SEED.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[80 + i] = |`KM_ABR_KEY.MLDSA_SEED.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[88 + i] = |`KM_ABR_KEY.MLKEM_SEED_D.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[96 + i] = |`KM_ABR_KEY.MLKEM_SEED_D.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[104 + i] = |`KM_ABR_KEY.MLKEM_SEED_Z.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[112 + i] = |`KM_ABR_KEY.MLKEM_SEED_Z.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[120 + i] = |`KM_ABR_KEY.MLKEM_MSG.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[128 + i] = |`KM_ABR_KEY.MLKEM_MSG.KEY_SHARE1[i].data.value;
+    end
 `undef KM_ABR_KEY
 `else
     assign km_engine_key_valid_o[7:4] = '0;
+    assign km_share_nonzero_o[135:72] = '0;
     assign km_abr_sk_valid_o = 1'b0;
     assign km_abr_sk_irq_status_o = 1'b0;
     assign km_abr_sk_irq_enable_o = 1'b0;
@@ -6901,6 +6962,8 @@ module sep_uvm_top
     assign esrc_cntr_inject_bit_i   = '0;
     assign esrc_noise_stuck_en_i    = '0;
     assign esrc_noise_stuck_val_i   = '0;
+    assign esrc_ring_noise_en_i     = 1'b0;
+    assign esrc_ring_noise_val_i    = '0;
     assign esrc_main_sm_err_inject_i = 1'b0;
     assign km_otp_flip_en_i         = 1'b0;
     assign km_otp_flip_mask_i       = '0;
@@ -8516,6 +8579,11 @@ module sep_uvm_top
 `undef FC_AES
 `undef FC_KMAC
 `undef FC_OTBN
+
+    // DMI core enable as the CPU receives it, after the SEP gates the pin with
+    // dbg_disable_o.stap_sep. The debug-module reset hold stops every DMI request
+    // while that level is 1, so no frontdoor access shows the gate.
+    assign dmi_core_en_probe_o = `SEP_CORE.u_sep_cpu.dmi_core_enable_i;
 
 `undef SEP_ESRC
 `undef SEP_DRBG

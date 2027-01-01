@@ -4,8 +4,9 @@
 // SMU SV-UVM environment: composes, drives nothing, checks no protocol. It
 // reads smu_env_cfg, the SMU-local smu_tb_if, and the embedded DTP's
 // dtp_tb_if from uvm_config_db, sets the harness clock periods on the SMU
-// TB interface, fills the shared-VIP configs and publishes them to the
-// agents' subtrees, and builds:
+// TB interface and the system clock and TCK periods on dtp_tb_if, which the
+// DTP's JTAG2AXI models read, fills the shared-VIP configs and publishes them
+// to the agents' subtrees, and builds:
 //
 //   * the active ocah_jtag_master_env on the primary TAP (the VIP's
 //     commercial-overridable unit) and the smu_virtual_sequencer that
@@ -98,6 +99,8 @@ class smu_env extends ocah_env;
     tb_vif.smu_clk_period_ns     = cfg.clk_period_ns;
     tb_vif.periph_clk_period_ns  = cfg.periph_clk_period_ns;
     tb_vif.sep_wdt_clk_period_ns = cfg.sep_wdt_clk_period_ns;
+    dtp_tb_vif.clk_period_ns     = cfg.clk_period_ns;
+    dtp_tb_vif.tck_period_ns     = 2 * cfg.tck_half_period_ns;
     `uvm_info(get_type_name(), {"env cfg: ", cfg.convert2string()}, UVM_MEDIUM)
 
     build_dtp_cfg();

@@ -50,7 +50,7 @@ tracker
 counts are the `OCAH_FCOV_COVER` invocations in each file, and the Coverage
 Summary of `hw/sys/smu/dv/docs/SMU_FCOV.adoc` is their record.
 `tb/tb_wrapper_top.sv` instantiates all thirteen, and 192 points enter the
-database on its single target, `compile_smu_chiplet`, which has SEP present:
+database on the target of the coverage set, `compile_smu_chiplet`, which has SEP present:
 two points sit behind `SMU_FCOV_PHASE2`, which no configuration defines,
 and the four inside `g_nosep` generate blocks exist only on a SEP=0
 elaboration, which this package does not build
@@ -98,7 +98,7 @@ followed by `tools/dv/fcov_owners.py` over its run directory, which writes
 `hw/sys/smu/dv/docs/SMU_FCOV_OWNERS.adoc`. No `regress.yml` tier collects
 coverage: both `smu` rows carry `coverage: false`
 |Commercial |line / condition / branch / toggle / assertion / group databases
-under the licensed flow. `smu_wrapper_cov_scope.hier` follows the rule the SEP and SMC scopes state: SMC,
+under the licensed flow. `smu_wrapper_cov_scope.hier` follows the rule the SMC scope applies: SMC,
 DTP and SEP leave as instance trees because each is graded on its own bench,
 as do the integration shells and the bench's AXI egress glue; bench units,
 library cells and the vendored interconnect cells leave by design unit; the

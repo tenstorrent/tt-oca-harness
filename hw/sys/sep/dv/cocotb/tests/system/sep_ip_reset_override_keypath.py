@@ -17,7 +17,7 @@ Specification (graded):
 * ``hw/sys/sep/doc/reset_controller.adoc`` (Resetting the Key Manager): the Key
   Manager reset drives its warm reset, which restarts its CPU.
 
-Not stated by any specification, so logged as OBS only: the response an access
+Not stated by any specification, so logged as INFO only: the response an access
 receives when the Key Manager side of its key path is reset while the access is
 open, whether a later access may receive it, and whether the KM CPU may wait
 forever. ``key_manager/doc/architecture.adoc`` (Reset) gives the warm reset no
@@ -28,18 +28,24 @@ Aim. Every timed reset edge is placed from the KM-KEYREG tap (the CPU-interface
 handshakes, request buffers, dispatch and response terms of the five key CSR
 blocks) and the measured latency from the start of the IC_RESET scan, or of the
 TRST pulse, to the reset edge. A first attempt measures the latency; a miss
-corrects it. In shard 2 a miss then steps the edge by one clock, at most four
-attempts per row class. In shard 3 each attempt also reads from the tap record
-the loop phase at which the KM warm reset really fell, removes the error between
-that phase and the placed one, and aims at the next phase of the loop period not
-yet observed, so the attempts cover every phase of the period (at most period +
-2 attempts) whatever the simulator-dependent skew of the loop. Each condition
-row logs ``CTRL-KOV-<row>-<DEST>`` with the clock it was seen on, or
-``CTRL-MISSING KOV-<row>-<DEST>``. In shard 2 a missing row is logged as
-stimulus reach. In shard 3 every destination and order runs a sequence of three
-graded Key Manager overrides, so a missing row (no stranded access after the
-attempts, a step with an unplanned outcome, or no wait on the fourth access)
-fails the leaf (``docs/SEP_VPLAN.adoc``, "A missing control fails the leaf").
+corrects it. An aim at an open read or write (both shards) also reads from the
+tap record the loop phase at which the KM warm reset really fell, removes the
+error between that phase and the placed one, and aims at the next phase of the
+loop period not yet observed, so the attempts cover every phase of the period
+(at most period + 2 attempts) whatever the simulator-dependent skew of the loop.
+The aim at an AW with no W and the engine override aim (shard 2) step the edge
+by one clock after a miss, at most four attempts. Each condition row logs
+``CTRL-KOV-<row>-<DEST>`` with the clock it was seen on, or
+``CTRL-MISSING KOV-<row>-<DEST>``.
+
+A missing required row fails the leaf (``docs/SEP_VPLAN.adoc``, "A missing
+control fails the leaf"). In shard 2 the required rows are ``STRAND-R`` and
+``STRAND-B`` of each destination: a Key Manager override reset the KM with a
+read, and with a write, of that key CSR open. The rows of the access after a
+stranded state, ``AW-WAIT`` and ``W-ALONE`` are logged as stimulus reach. In
+shard 3 every row is required: every destination and order runs a sequence of
+three graded Key Manager overrides, and no stranded access after the attempts, a
+step with an unplanned outcome, or no wait on the fourth access fails the leaf.
 After a leg that leaves a key path with a stranded request or response, an
 ``rst_ni`` pulse returns every block on the path to reset (the isolate stages
 run on ``rst_ni``).
@@ -204,12 +210,6 @@ class KeyTap:
                 self.s.append(self._read())
             except AssertionError:
                 self.s.append(None)
-
-    def first(self, start: int, pred, what: str, bound: int = EDGE_BOUND) -> int:
-        for x in self.s[start : start + bound]:
-            if x is not None and pred(x):
-                return x.cycle
-        raise AssertionError(f"{what}: not seen in {bound} clocks from {start}")
 
 
 @dataclass
@@ -634,7 +634,7 @@ class SepKeyPathLegs:
 
     # ---- shard 2 ------------------------------------------------------------
     async def _follow(self, d: KmDest, got: str) -> None:
-        """One single access after a stranded state; logs the CTRL rows and the OBS line."""
+        """One single access after a stranded state; logs the CTRL rows and the INFO line."""
         mark = self.tap.cycle
         if got == "strand_r":
             await self.post(f"{d.name}_load_after_strand", d.load_addr | SINGLE_LOAD)
@@ -647,7 +647,7 @@ class SepKeyPathLegs:
             self.ctrl(row, d, self.hits(d, mark, row), f"after {got}; key CSR {self.state(d)}")
         data = self.t.rd(self.dut.km_sram_probe_o, 0xFFFF_FFFF << 32, allow_unknown=True) >> 32
         self.log.info(
-            "OBS-KOV-%s-%s: the access the ROM issued after the KM override %s; word0=%s "
+            "INFO-KOV-%s-%s: the access the ROM issued after the KM override %s; word0=%s "
             "word1=0x%08x key CSR after it: %s; %s",
             {"strand_r": "STALE-R", "strand_b": "STALE-B", "aw_alone": "AW-PAIR"}[got],
             d.name.upper(),
@@ -658,6 +658,25 @@ class SepKeyPathLegs:
             SPEC_SILENT,
         )
         await self.cold_restart(f"{d.name} after {got}")
+
+    async def _required_strand(self, d: KmDest, want: str, accept: tuple[str, ...]) -> str:
+        """Reset the KM with a ``want`` access of ``d`` open, then run the access after it.
+
+        No state of ``accept`` over every loop phase fails the leaf. Returns the state reached.
+        """
+        row = {"strand_r": "STRAND-R", "strand_b": "STRAND-B"}[want]
+        got = await self.aimed_strand(d, want, accept, sweep=True)
+        if got in (want, None):
+            self.ctrl(
+                row,
+                d,
+                [self.now(d).cycle] if got else [],
+                f"{'open access kept' if got else f'no {want} state'} after {self.aim_tries} "
+                f"attempts over the loop phases; key CSR {self.state(d)}",
+                required=True,
+            )
+        await self._follow(d, got)
+        return got
 
     async def _w_alone(self, d: KmDest) -> None:
         """Engine override release aimed between a store's AW and W handshakes."""
@@ -699,7 +718,7 @@ class SepKeyPathLegs:
                 await self.cycles(HANG_BOUND // 4)
                 ev = self._events(d, p.rise)
                 self.log.info(
-                    "OBS-KOV-W-ALONE-HANG-%s: in the %d clocks after the engine reset released, "
+                    "INFO-KOV-W-ALONE-HANG-%s: in the %d clocks after the engine reset released, "
                     "the store whose AW the reset dropped: %s; new AW handshakes=%d; "
                     "key CSR %s; %s",
                     d.name.upper(),
@@ -728,24 +747,16 @@ class SepKeyPathLegs:
         )
         await self.eng_pulse(first, self.tap.cycle + 1, None, f"{first.name} calibration")
         for d in dests:
-            got = await self.aimed_strand(d, "strand_r", ("strand_r",))
-            if got:
-                await self._follow(d, got)
+            await self._required_strand(d, "strand_r", ("strand_r",))
+            got = await self._required_strand(d, "strand_b", ("strand_b", "aw_alone"))
+            if got == "aw_alone":
+                await self._required_strand(d, "strand_b", ("strand_b",))
             else:
-                self.ctrl(
-                    "ACC-ACK-R", d, [], f"no stranded read response after {ATTEMPTS} attempts"
-                )
-            todo = {"strand_b", "aw_alone"}
-            for want in ("strand_b", "aw_alone"):
-                if want not in todo:
-                    continue
-                got = await self.aimed_strand(d, want, tuple(todo))
+                got = await self.aimed_strand(d, "aw_alone", ("aw_alone",))
                 if got:
-                    todo.discard(got)
                     await self._follow(d, got)
-            for want in sorted(todo):
-                row = "ACC-ACK-W" if want == "strand_b" else "AW-WAIT"
-                self.ctrl(row, d, [], f"no {want} state after {ATTEMPTS} attempts")
+                else:
+                    self.ctrl("AW-WAIT", d, [], f"no aw_alone state after {ATTEMPTS} attempts")
             await self._w_alone(d)
 
     # ---- shard 3 ------------------------------------------------------------
@@ -756,7 +767,7 @@ class SepKeyPathLegs:
         word = await self.leg_done(f"{d.name} {tag}", HANG_BOUND, must=False)
         done = word is not None
         self.log.info(
-            "OBS-KOV-SEQ-%s %s: ROM leg %s (%s); key CSR %s; %s",
+            "INFO-KOV-SEQ-%s %s: ROM leg %s (%s); key CSR %s; %s",
             d.name.upper(),
             tag,
             "completed" if done else f"hung for {HANG_BOUND} clocks",

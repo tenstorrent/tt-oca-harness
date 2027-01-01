@@ -1,19 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""cocotbext-axi master backend with AXI4 FIXED-burst byte lanes.
+"""cocotbext-axi master backend with AXI4 FIXED and WRAP burst byte lanes.
 
 A FIXED burst repeats one address on every beat, so every beat drives the
-byte lanes of that address (IHI 0022 A3.4.1, A3.4.3). ``cocotbext-axi``
-0.1.28 advances the lane offset on every beat of every burst type, so a
-FIXED burst narrower than the bus drives beats 1..N on the wrong lanes and
-unpacks read beats from them. It also splits every burst type where its
+byte lanes of that address (IHI 0022 A3.4.1, A3.4.3). A WRAP burst returns
+to the low address of its aligned container when it reaches the high one,
+so every beat drives the byte lanes of its wrapped address (IHI 0022
+A3.4.1, A3.4.2). ``cocotbext-axi`` 0.1.28 advances the lane offset linearly
+on every beat of every burst type, so a FIXED burst narrower than the bus
+drives beats 1..N on the wrong lanes and unpacks read beats from them, and
+so does a WRAP burst whose container is narrower than the bus after it
+wraps. It also splits every burst type where its
 linear span crosses 4 KiB. A burst must not cross a 4 KiB boundary (IHI 0022
 A3.4.1), and only an INCR burst can: a WRAP burst stays inside its aligned
 container and a FIXED burst repeats one address. A split of a WRAP or FIXED
 burst sends the wrong burst shape and can give a WRAP burst an illegal
 length. ``OcahAxiMasterWrite`` and ``OcahAxiMasterRead``
 carry the 0.1.28 write and read-unpack loops with the lane offset held for
-FIXED bursts and the 4 KiB split applied to INCR bursts only;
+FIXED bursts, taken from the wrapped beat address for WRAP bursts, and the
+4 KiB split applied to INCR bursts only;
 ``OcahAxiMaster`` composes them the way
 ``cocotbext.axi.AxiMaster`` does. Re-check both loops against the backend
 whenever the pinned ``cocotbext-axi`` version changes.
@@ -36,6 +41,14 @@ from cocotbext.axi.axi_master import (
 from cocotbext.axi.constants import AxiBurstType, AxiProt, AxiResp
 
 
+def _wrap_lane_offset(address: int, num_bytes: int, cycles: int, beat: int, byte_lanes: int) -> int:
+    """Lane offset of beat ``beat`` of a WRAP burst of ``cycles`` beats."""
+    aligned_addr = (address // num_bytes) * num_bytes
+    container = num_bytes * cycles
+    lower = (aligned_addr // container) * container
+    return (lower + (aligned_addr - lower + beat * num_bytes) % container) % byte_lanes
+
+
 class OcahAxiReadRespCmd(NamedTuple):
     """``AxiReadRespCmd`` plus the burst type the unpack needs."""
 
@@ -50,7 +63,7 @@ class OcahAxiReadRespCmd(NamedTuple):
 
 
 class OcahAxiMasterWrite(AxiMasterWrite):
-    """Write side: FIXED bursts keep their byte lanes on every beat."""
+    """Write side: FIXED and WRAP beats drive the byte lanes of their address."""
 
     async def _process_write(self):
         while True:
@@ -59,6 +72,7 @@ class OcahAxiMasterWrite(AxiMasterWrite):
 
             num_bytes = 2**cmd.size
             fixed = cmd.burst == AxiBurstType.FIXED
+            wrap = cmd.burst == AxiBurstType.WRAP
 
             aligned_addr = (cmd.address // num_bytes) * num_bytes
             word_addr = (cmd.address // self.byte_lanes) * self.byte_lanes
@@ -101,9 +115,9 @@ class OcahAxiMasterWrite(AxiMasterWrite):
                 if k == 0:
                     start = start_offset
                 if k == cycles - 1:
-                    # A FIXED burst's last beat ends where its payload ends,
-                    # not at the INCR end offset.
-                    stop = start + (len(cmd.data) - offset) if fixed else end_offset
+                    # A FIXED or WRAP burst's last beat ends where its payload
+                    # ends, not at the INCR end offset.
+                    stop = start + (len(cmd.data) - offset) if fixed or wrap else end_offset
 
                 strb = (
                     (self.strb_mask << start)
@@ -187,7 +201,11 @@ class OcahAxiMasterWrite(AxiMasterWrite):
                     cur_addr = aligned_addr + num_bytes
                 else:
                     cur_addr += num_bytes
-                if not fixed:
+                if wrap:
+                    cycle_offset = _wrap_lane_offset(
+                        cmd.address, num_bytes, cycles, k + 1, self.byte_lanes
+                    )
+                elif not fixed:
                     cycle_offset = (cycle_offset + num_bytes) % self.byte_lanes
 
             resp_cmd = AxiWriteRespCmd(
@@ -199,7 +217,7 @@ class OcahAxiMasterWrite(AxiMasterWrite):
 
 
 class OcahAxiMasterRead(AxiMasterRead):
-    """Read side: FIXED bursts unpack every beat from the same byte lanes."""
+    """Read side: FIXED and WRAP beats unpack from the byte lanes of their address."""
 
     async def _process_read(self):
         while True:
@@ -296,6 +314,7 @@ class OcahAxiMasterRead(AxiMasterRead):
 
         num_bytes = 2**cmd.size
         fixed = cmd.burst == AxiBurstType.FIXED
+        wrap = cmd.burst == AxiBurstType.WRAP
 
         aligned_addr = (cmd.address // num_bytes) * num_bytes
         word_addr = (cmd.address // self.byte_lanes) * self.byte_lanes
@@ -303,6 +322,7 @@ class OcahAxiMasterRead(AxiMasterRead):
         start_offset = cmd.address % self.byte_lanes
 
         cycle_offset = aligned_addr - word_addr
+        beat = 0
         data = bytearray()
 
         resp = AxiResp.OKAY
@@ -340,7 +360,12 @@ class OcahAxiMasterRead(AxiMasterRead):
                 for j in range(start, stop):
                     data.append((cycle_data >> j * 8) & 0xFF)
 
-                if not fixed:
+                beat += 1
+                if wrap:
+                    cycle_offset = _wrap_lane_offset(
+                        cmd.address, num_bytes, cmd.cycles, beat, self.byte_lanes
+                    )
+                elif not fixed:
                     cycle_offset = (cycle_offset + num_bytes) % self.byte_lanes
 
                 first = False

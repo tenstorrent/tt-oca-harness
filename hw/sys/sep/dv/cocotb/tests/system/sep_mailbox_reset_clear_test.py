@@ -16,7 +16,7 @@ and enables, drops every mailbox line, and restores the ISS source ID of an
 inbound filter entry to its reset value 0. The mailbox works after the reset.
 ``rst_ni`` asserts ``sep_reset_n``, which resets the system peripherals
 (``hw/sys/sep/doc/clk_rst.adoc:57-58``, ``hw/sys/sep/doc/reset_controller.adoc:45-50``);
-the system CSRs hold the inbound filter entries (``hw/sys/sep/doc/fabric.adoc:154``)
+the system CSRs hold the inbound filter entries (``hw/sys/sep/doc/fabric.adoc:154-155``)
 and sit inside the system peripherals
 (``hw/sys/sep/doc/assets/sep-system-peripherals.svg``, ``fabric.adoc:284-286``). So
 ``locked`` and ``entry_enabled`` return to their ``FILTER_CONFIG`` reset values 0.

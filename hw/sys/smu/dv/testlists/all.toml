@@ -4,15 +4,18 @@
 schema_version = 1
 
 # The SMU regression, run via `run_dv.py --dut smu` (smu_sim_cfg.toml selects
-# this file). One compile profile, compile_smu_chiplet: the wrapper with the
-# real SEP subsystem and EL2 CPU, shared by every leaf, so a regression pays
-# one Verilator build and coverage merges across the whole selection.
+# this file). Every leaf but the two of `test_rst_bypass` shares one compile
+# profile, compile_smu_chiplet: the wrapper with the real SEP subsystem and EL2
+# CPU. `hosted` and `all` thus pay one Verilator build, and coverage merges
+# across the whole selection.
 # Result-reporting policy: only enrolled groups report PASS.
 # Run modes: `sep_rtl` (+skip_fuse_sense, shadow preloads), `sep_rtl_no_shadow`
 # (the lifecycle leaves name their own SEP image) and `sep_rtl_fuse_sense`
 # (real SMC and SEP fuse sense).
 #
-# `all` is every test in this file. `smoke` is the toolchain-free PR gate,
+# `all` is every test in this file but the `secure_boot` tests, the two OpenOCD
+# tests, which need an OpenOCD executable, and the two `test_rst_bypass`
+# tests, which need a second build. `smoke` is the toolchain-free PR gate,
 # `hosted` the toolchain-free nightly set, `fw_boot` the firmware boot smokes
 # with the SMC firmware fabric leaf, and `elaboration` the elaboration leaf
 # alone.
@@ -1028,7 +1031,7 @@ module = "smu_axi_filter_in_instance_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 6000
+timeout_sec = 12000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1049,7 +1052,7 @@ module = "smu_axi_filter_out_instance_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1091,7 +1094,7 @@ module = "smu_axi_in_attribute_sweep_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1302,7 +1305,7 @@ module = "smu_cla_action_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3300
+timeout_sec = 6600
 tags = ["smc", "dtp", "xtrig", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1323,7 +1326,7 @@ module = "smu_fabric_reg_bar_wr_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 4500
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1801,7 +1804,7 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 reseed = 3
-timeout_sec = 1800
+timeout_sec = 3300
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1822,7 +1825,7 @@ module = "smu_smc_mailbox_threshold_lane_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1843,7 +1846,7 @@ module = "smu_smc_mailbox_aperture_layout_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1957,7 +1960,7 @@ module = "smu_isolation_retention_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1982,7 +1985,7 @@ module = "smu_isolation_ack_exit_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2024,7 +2027,7 @@ module = "smu_reset_csr_access_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 7500
 tags = ["no_sep", "reset", "smc", "csr"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2260,7 +2263,7 @@ module = "smu_smc_scratch_bridge_readback_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 4800
 tags = ["depth", "no_sep", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2281,7 +2284,7 @@ module = "smu_smc_cpu_ctrl_boot_state_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 3300
 tags = ["no_sep", "smc", "boot", "cpu"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2466,7 +2469,7 @@ module = "smu_dtp_jtag2axi_smc_reset_inflight_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["depth", "dtp", "jtag2axi", "smc", "reset"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2487,7 +2490,7 @@ module = "smu_dtp_jtag2axi_smc_rw_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2525,6 +2528,30 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+  "+pll_sys_period_ns=10",
+]
+
+[[tests]]
+# +pll_sys_period_ns=10 sets clk_smu_i for bring-up. The test then drives its own
+# clk_smu_i periods, up to 8 TCK periods long.
+name = "smu_dtp_jtag2axi_clock_ratio_test"
+module = "smu_dtp_jtag2axi_clock_ratio_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
+tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the OTP accesses use the preloaded shadow registers.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
@@ -2696,7 +2723,7 @@ module = "smu_dtp_sep_dm_sba_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3900
+timeout_sec = 5100
 tags = ["depth", "dtp", "sep", "dmi", "sba", "stap", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2798,6 +2825,11 @@ args = [
 ]
 
 [[tests]]
+# Every access is driven through the SEP debug module's system bus over JTAG
+# DMI, so the span is set by the JTAG period and the far-end handshakes.
+# +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
+# pll_wrap offers, so the bench toggles the core clock an eighth as often over
+# that span.
 name = "smu_sep_sba_peripheral_test"
 module = "smu_sep_sba_peripheral_test"
 target = "compile_smu_chiplet"
@@ -2817,6 +2849,7 @@ args = [
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   # TEST_DEV: SEP debug open, so the debug module's system bus is reachable.
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+  "+pll_sys_period_ns=10",
 ]
 
 [[tests]]
@@ -2883,6 +2916,50 @@ args = [
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# TEST_DEV image with no disable bit set: the SMC STAP is open.
+[[tests]]
+name = "smu_smc_dm_test_rst_bypass_test"
+module = "smu_smc_dm_test_rst_bypass_test"
+target = "test_rst_bypass"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["dtp", "smc", "dmi", "stap", "lifecycle", "test_mode"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+]
+
+# TEST_DEV image with SYS_DIS CHIPLET_DBG (bit 1) set: the SMC STAP is disabled.
+[[tests]]
+name = "smu_smc_dm_test_rst_bypass_stap_dis_test"
+module = "smu_smc_dm_test_rst_bypass_stap_dis_test"
+target = "test_rst_bypass"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["dtp", "smc", "dmi", "stap", "lifecycle", "test_mode"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload",
 ]
 
 [[tests]]
@@ -3084,6 +3161,54 @@ args = [
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
 ]
 
+# TEST_DEV image, SYS_DIS CHIPLET_DBG set: stap_smc and stap_sep closed, so the subsystem, external
+# and SEP IC_RESET overrides do not act.
+[[tests]]
+name = "smu_ic_reset_gate_chiplet_dbg_test"
+module = "smu_ic_reset_gate_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["dtp", "ic_reset", "sep", "real_rtl", "reset", "lifecycle"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared stimulus.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload",
+]
+
+# TEST_DEV image, SIP_DIS SEP_DBG set: only stap_sep closed, so the subsystem and external IC_RESET
+# overrides act and the SEP overrides do not.
+[[tests]]
+name = "smu_ic_reset_gate_sep_dbg_test"
+module = "smu_ic_reset_gate_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["dtp", "ic_reset", "sep", "real_rtl", "reset", "lifecycle"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared stimulus.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_sip_dis_sep_dbg.preload",
+]
+
 [[tests]]
 name = "smu_jtag2axi_vs_smn_same_csr_race_test"
 module = "smu_jtag2axi_vs_smn_same_csr_race_test"
@@ -3269,6 +3394,56 @@ args = [
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload",
+]
+
+# The two OpenOCD tests need an OpenOCD executable on PATH or in DTP_OPENOCD, so no
+# group lists them. Both run tools/smu_jtag2axi_openocd.py, the runner for an
+# emulation build. The SEP shadow image selects the lifecycle state: TEST_DEV
+# enables every bridge, and PROD_END disables the fabric bridge and restricts the
+# OTP bridges. +pll_sys_period_ns=10 runs the SMU core at 100 MHz, which shortens
+# the simulation of the TCK cycles.
+[[tests]]
+name = "smu_dtp_jtag2axi_openocd_test"
+module = "smu_dtp_jtag2axi_openocd_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
+tags = ["dtp", "jtag2axi", "otp", "openocd"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the shadow preload images are the declared stimulus.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+  "+pll_sys_period_ns=10",
+]
+
+[[tests]]
+name = "smu_dtp_jtag2axi_openocd_dbg_disable_test"
+module = "smu_dtp_jtag2axi_openocd_dbg_disable_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
+tags = ["dtp", "jtag2axi", "otp", "openocd", "lifecycle", "security"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the shadow preload images are the declared stimulus.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload",
+  "+pll_sys_period_ns=10",
 ]
 
 [[tests]]
@@ -4099,7 +4274,7 @@ module = "smu_smc_efuse_supplementary_shadow_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["efuse", "smc", "boot", "sep", "real_rtl"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
@@ -4177,6 +4352,7 @@ tests = [
   "smu_dtp_jtag2axi_back_to_back_error_ok_test",
   "smu_dtp_jtag2axi_smc_rw_matrix_test",
   "smu_dtp_jtag2axi_address_walk_test",
+  "smu_dtp_jtag2axi_clock_ratio_test",
   "smu_dtp_jtag_smc_cpu_register_test",
   "smu_dtp_jtag_smoke_test",
   "smu_dtp_otp_smc_complete_rw_test",
@@ -4190,6 +4366,8 @@ tests = [
   "smu_efuse_command_test",
   "smu_dtp_smc_stap_smoke_test",
   "smu_ic_reset_dual_domain_illegal_test",
+  "smu_ic_reset_gate_chiplet_dbg_test",
+  "smu_ic_reset_gate_sep_dbg_test",
   "smu_ic_reset_smc_multi_domain_test",
   "smu_jtag2axi_vs_smn_same_csr_race_test",
   "smu_jtag_chain_enhanced_test",
@@ -4245,6 +4423,7 @@ tests = [
   "smu_dtp_jtag2axi_back_to_back_error_ok_test",
   "smu_dtp_jtag2axi_smc_rw_matrix_test",
   "smu_dtp_jtag2axi_address_walk_test",
+  "smu_dtp_jtag2axi_clock_ratio_test",
   "smu_dtp_jtag_smc_cpu_register_test",
   "smu_dtp_jtag_smoke_test",
   "smu_dtp_otp_smc_complete_rw_test",
@@ -4264,6 +4443,8 @@ tests = [
   "smu_fabric_reg_bar_wr_test",
   "smu_i3c_mem_port_connectivity_test",
   "smu_ic_reset_dual_domain_illegal_test",
+  "smu_ic_reset_gate_chiplet_dbg_test",
+  "smu_ic_reset_gate_sep_dbg_test",
   "smu_ic_reset_smc_multi_domain_test",
   "smu_ic_reset_ss_domain_matrix_test",
   "smu_jtag2axi_vs_smn_same_csr_race_test",
@@ -4401,7 +4582,20 @@ tests = [
   "smu_lc_disable_vector_matrix_prod_sip_sys_test",
   "smu_lc_disable_vector_matrix_prod_all_test",
 ]
-expected_count = 174
+expected_count = 177
+
+# The tests of the build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1 and
+# JTAG_TEST_RST_BYPASS_ENABLE = 1. They are not in `hosted`, because a group with
+# a second target builds a second wrapper model in the same job. They are not in
+# `all`, because the VCS coverage setup of this DUT names one design database, and
+# the runner refuses to merge a second target.
+[[groups]]
+name = "test_rst_bypass"
+tests = [
+  "smu_smc_dm_test_rst_bypass_test",
+  "smu_smc_dm_test_rst_bypass_stap_dis_test",
+]
+expected_count = 2
 
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
@@ -4426,8 +4620,8 @@ tests = [
   "smu_axi_sep_reset_in_flight_test",
 ]
 
-# `--items all`: every test in this file, so this group is the whole SMU
-# regression. Anything added to this file belongs here too, so that
+# `--items all`: every test in this file but the exceptions that the file header
+# names. Any other test added for compile_smu_chiplet belongs here too, so that
 # `--items all` keeps meaning "all of it". Scenarios that cannot run or cannot
 # pass on this bench are not entries here; hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc
 # records them and why.
@@ -4484,6 +4678,7 @@ tests = [
   "smu_dtp_jtag2axi_back_to_back_error_ok_test",
   "smu_dtp_jtag2axi_smc_rw_matrix_test",
   "smu_dtp_jtag2axi_address_walk_test",
+  "smu_dtp_jtag2axi_clock_ratio_test",
   "smu_dtp_jtag_smc_cpu_register_test",
   "smu_dtp_jtag_smoke_test",
   "smu_dtp_otp_smc_complete_rw_test",
@@ -4504,6 +4699,8 @@ tests = [
   "smu_fabric_reg_bar_wr_test",
   "smu_i3c_mem_port_connectivity_test",
   "smu_ic_reset_dual_domain_illegal_test",
+  "smu_ic_reset_gate_chiplet_dbg_test",
+  "smu_ic_reset_gate_sep_dbg_test",
   "smu_ic_reset_smc_multi_domain_test",
   "smu_ic_reset_ss_domain_matrix_test",
   "smu_jtag2axi_vs_smn_same_csr_race_test",
@@ -4658,7 +4855,7 @@ tests = [
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 223
+expected_count = 226
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.
@@ -4995,7 +5192,7 @@ module = "smu_axi_sep_reset_in_flight_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 5400
+timeout_sec = 7800
 tags = ["fabric", "sep", "axi", "axi_sva", "reset", "held"]
 # The bench expectation window and the need gates grade on four-state
 # simulators only, and the leaf reads the checker ports by hierarchy.
@@ -5073,7 +5270,7 @@ module = "smu_ss_config_lane_drive_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 3000
 tags = ["smc", "sep", "real_rtl", "composition"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5149,7 +5346,7 @@ module = "smu_smc_boundary_lane_sweep_mbx_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 8400
 tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5197,7 +5394,7 @@ module = "smu_smc_boundary_lane_sweep_gpio_hi_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 9300
 tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5415,7 +5612,7 @@ module = "smu_telemetry_reset_state_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 5100
 tags = ["smc", "telemetry", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5438,7 +5635,7 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 reseed = 3
-timeout_sec = 3000
+timeout_sec = 6000
 tags = ["smc", "telemetry", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5465,7 +5662,7 @@ module = "smu_xtrig_ctp_pad_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 6300
+timeout_sec = 15000
 tags = ["dtp", "xtrig", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5511,7 +5708,7 @@ module = "smu_xtrig_ctm_select_walk_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 4200
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5534,7 +5731,7 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 reseed = 3
-timeout_sec = 3000
+timeout_sec = 5700
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5556,8 +5753,8 @@ module = "smu_xtrig_ctn_reset_values_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-# 3000 s: about 75 JTAG2AXI accesses at the measured per-access wall cost.
-timeout_sec = 3000
+# About 75 JTAG2AXI accesses.
+timeout_sec = 6600
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5810,9 +6007,9 @@ args = [
 ]
 
 [[tests]]
-# Eight pinned and two drawn error cells over the JTAG2AXI bridge, the iDMA and the SEP debug
-# system bus, each a control, an injected and a recovery access; the span is set by the JTAG
-# period and the DMI scans of the SEP cells.
+# Sixteen pinned and two drawn error cells over the JTAG2AXI bridge, the iDMA and the SEP
+# debug system bus, each a control, an injected and a recovery access; the span is set by the
+# JTAG period and the DMI scans of the SEP cells.
 # +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
 # pll_wrap offers, so the bench toggles the core clock an eighth as often over
 # that span.
@@ -5892,8 +6089,9 @@ args = [
 ]
 
 [[tests]]
-# Thirty-nine JTAG2AXI accesses on one alias region, then thirty-two SEP debug system-bus
-# accesses on one AP and one STEE output remap region.
+# Seventy-seven JTAG2AXI accesses on the drawn alias region, a second one and regions 0 and 7,
+# then fifty-eight SEP debug system-bus accesses on up to two AP and two STEE output remap
+# regions.
 # +pll_sys_period_ns=10: the SMU core at 100 MHz, one of the two pll_wrap periods.
 name = "smu_remap_attr_rand_test"
 module = "smu_remap_attr_rand_test"

@@ -270,8 +270,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMCMAP-RESTORE",
             "CHK-SMCMAP-RESTORE",
-            "GLOBAL_BASE and REGION_SIZE written back to LOCAL_BASE and the RDL reset "
-            "reach the ports and read back",
+            "GLOBAL_BASE written back to LOCAL_BASE reaches its port and reads back, and "
+            "REGION_SIZE holds its RDL reset on its port and in its readback",
+        ),
+        (
+            "CHK-SMCMAP-RESTORE-ACCESS",
+            "CHK-SMCMAP-RESTORE-ACCESS",
+            "at the restored base an ext_in read of VERSION_LO returns its RDL reset value and a "
+            "write of SCRATCH_COLD reads back, all OKAY",
         ),
     ],
     "smu_axi_out_addr_len_size_test": [
@@ -500,6 +506,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-TEST-DEV",
+            "CHK-LC-SMC-FUSE-DFT-TEST-DEV",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-LANE-SMC-JTAG2AXI-TEST-DEV",
             "CHK-LC-LANE-SMC-JTAG2AXI-TEST-DEV",
             "lcc_dbg_disable_smc_jtag2axi_o equals 1'b0, corroborated by the AR/AW/B launches",
@@ -546,6 +558,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FEATCTRL-PROD",
             "CHK-LC-FEATCTRL-PROD",
             "lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value",
+        ),
+        (
+            "CHK-LC-SMC-FUSE-DFT-PROD",
+            "CHK-LC-SMC-FUSE-DFT-PROD",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 1 after sense, "
+            "with the DFT-inserted SMC fuse path closed (Case 2 & SMC_FUSE_DBG)",
         ),
         (
             "CHK-LC-LANE-SMC-JTAG2AXI-PROD",
@@ -626,6 +644,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-PROD-END",
+            "CHK-LC-SMC-FUSE-DFT-PROD-END",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 1 after sense, "
+            "with the DFT-inserted SMC fuse path closed (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
@@ -698,6 +722,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-RMA-SIP",
+            "CHK-LC-SMC-FUSE-DFT-RMA-SIP",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "an SMC fabric JTAG2AXI read and write advance the DTP-to-SMC debug AXI AR, AW and "
@@ -741,6 +771,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FEATCTRL-RMA-CHIPLET",
             "CHK-LC-FEATCTRL-RMA-CHIPLET",
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
+        ),
+        (
+            "CHK-LC-SMC-FUSE-DFT-RMA-CHIPLET",
+            "CHK-LC-SMC-FUSE-DFT-RMA-CHIPLET",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
         ),
         (
             "CHK-LC-FABRIC-LAUNCH-RMA-CHIPLET",
@@ -1847,6 +1883,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ("CHK-STALL-TRST", "STALL_TRST_CLEAR", "TRST clears stall"),
         ("CHK-STALL-REASSERT", "STALL_REASSERT_STICKY", "re-assert sticky"),
         (
+            "CHK-STALL-TAP-RESET",
+            "STALL_TLR_KEPT",
+            "with the pad and DEBUG_CONTROL both requesting a stall, Test-Logic-Reset with TRST "
+            "deasserted clears both bits and the gate reads 0 on every clk_smu edge since the "
+            "cold reset, at least 64 of them after the clear",
+        ),
+        ("CHK-STALL-TAP-RESET", "STALL_TRST_KEPT", "the same for TRST with TMS low"),
+        (
             "CHK-FIRST-FETCH-AFTER-RELEASE",
             "CHK-FIRST-FETCH-AFTER-RELEASE",
             "per release leg the first ROM macro request with en=1 and wmode=0 arrives within the "
@@ -1858,8 +1902,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-NONVAC",
             "CHK-NONVAC",
             "the legs ran in the order bring-up, cold+stall hold, TRST-clear release, sticky "
-            "re-assert, pad-only hold, both-sources hold, override-low release, with a "
-            "first-fetch line per leg",
+            "re-assert, pad-only hold, both-sources hold, override-low release, then per TAP-reset "
+            "leg (Test-Logic-Reset, TRST) the hold, the kept stall and the pad release, with a "
+            "first-fetch line per release",
         ),
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
@@ -2619,6 +2664,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "seed-drawn order, returns a non-zero sberror (code logged), after a read of the "
             "eFuse SHIM control word with sberror 0",
         ),
+        (
+            "CHK-SEP-SBA-SMC-MOVED",
+            "CHK-SEP-SBA-SMC-MOVED",
+            "with GLOBAL_BASE at the aligned 0xAA.. and 0x55.. patterns the port and the readback "
+            "hold the base, VERSION_LO and an SPM doubleword read through the alias region at the "
+            "moved window, an offset between the unit apertures returns a non-zero sberror, the "
+            "restored base serves VERSION_LO, and smu_axi_out sees no AW or AR handshake",
+        ),
     ],
     "smu_sep_external_irq_pins_test": [
         (
@@ -2739,6 +2792,37 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "and SW_RESET_N reads 0x7F, 0x7E and 0x7F after the 1, 0 and 1 writes",
         ),
         (
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "with SW_RESET_N bit 0 held from power-up, sep_km_rom_mem_req_o carries no request "
+            "from the S1 setup to the start of the scan that launches the bit 0 release, and "
+            "carries one after it",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-FETCH",
+            "CHK-SEPRST-KM-ROM-FETCH",
+            "after SW_RESET_N bit 0 releases the Key Manager, sep_km_rom_mem_req_o carries a "
+            "request within the bench bound of 20000 clk_smu_i cycles from the start of the scan "
+            "that launches the release, and each of the first 39 requests was compared and "
+            "returned, on the next ROM clock edge, the 36-bit +km_rom_hex word at the address it "
+            "requested",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-REHOLD",
+            "CHK-SEPRST-KM-ROM-REHOLD",
+            "with SW_RESET_N bit 0 written and read back as 0 again, sep_km_rom_mem_req_o "
+            "carries no request until the scan that launches the second release starts, after "
+            "requests just before that write",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "after the second release of SW_RESET_N bit 0, the first request on "
+            "sep_km_rom_mem_req_o comes within the same bench bound and has the address of the "
+            "first request after the first release, which the last request before the second hold "
+            "did not have",
+        ),
+        (
             "CHK-SEPRST-NEVER-ISO",
             "CHK-SEPRST-NEVER-ISO",
             "with SW_RESET_N = 0x00, read back as 0x00, the KM mailbox status read (offset 0xC) "
@@ -2779,8 +2863,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "its ext_in AR handshake before rst_wdt_n asserts (the DUT's accept) and its R "
             "handshake after the reset edge because the bench holds RREADY until then; "
             "a fresh SEP SRAM write and read after the release are OKAY with their data; the "
-            "DMA / PERIPH bus-error status readback and the system-bus egress write and read "
-            "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared",
+            "DMA and AES bus-error bits latched before the bite read 1 after it, each graded only "
+            "when its status read completes without sbbusyerror, which must be without a bus "
+            "error; whether the status reads and the system-bus egress write and read after the "
+            "bite complete is logged as OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
+            "only when GUARD-SEPRST-BITE-DMA-FAULT and GUARD-SEPRST-BITE-AES-FAULT saw the DMA "
+            "read and the CPU byte store latch their bus-error status bits before the bite",
         ),
         (
             "CHK-NONVAC",
@@ -3253,6 +3341,42 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "high across a write to INTR_STATE and fall when EVENT_ENABLE.IDLE is cleared",
         ),
         (
+            "CHK-SEP-BUS-ERR-RAILS",
+            "CHK-SEP-BUS-ERR-RAILS",
+            "for each of the eight peripheral register bridges and the secure DMA a whole-word "
+            "write latches nothing, a refused write (one byte that misses an owned byte; for CSRNG "
+            "and EDN a word past the registers) returns a non-zero sberror and sets that block's "
+            "status bit and sep_ras_o bit alone, a one-byte write to CSRNG or EDN is refused and "
+            "latches nothing, and the write of the clear bit returns both to 0",
+        ),
+        (
+            "CHK-SEP-ALERT-RAILS",
+            "CHK-SEP-ALERT-RAILS",
+            "one fatal ALERT_TEST write to CSRNG, EDN and the secure DMA gives one clk_smu_i cycle "
+            "of csrng_fatal with crypto_alert, edn_fatal with crypto_alert, and dma_alert, and "
+            "none on the other indications",
+        ),
+        (
+            "CHK-SEP-EXTERNAL-REACH",
+            "CHK-SEP-EXTERNAL-REACH",
+            "each system-bus access to the external aperture and each secure DMA copy from or to "
+            "it gives one address handshake with its address on the SEP extension port, AW for a "
+            "write and AR for a read, and the copy inside SRAM gives none",
+        ),
+        (
+            "CHK-SEP-DMA-EXTERNAL",
+            "CHK-SEP-DMA-EXTERNAL",
+            "a secure DMA copy inside SEP SRAM moves the word, and a copy from and a copy to the "
+            "external aperture each end with the bus error code alone and latch host_path_err and "
+            "dma_host_intg_err alone until the clear",
+        ),
+        (
+            "CHK-SEP-OTP-SHIM-PATTERN",
+            "CHK-SEP-OTP-SHIM-PATTERN",
+            "the EFUSE_BANK_INIT_TIME word the system bus wrote, its complement, the word and the "
+            "RDL reset value read back over the JTAG SEP OTP bridge with SUCCESS",
+        ),
+        (
             "CHK-SEP-SECURITY-DISABLE",
             "CHK-SEP-SECURITY-DISABLE",
             "a token matching the digest reports the match code and raises the disable level, "
@@ -3519,8 +3643,65 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
     "smu_ic_reset_dual_domain_illegal_test": [
         ("CHK-IC-DUAL", "IC_RESET_DUAL_PACK", "dual packed ovrd; no bleed"),
     ],
+    "smu_ic_reset_gate_test": [
+        (
+            "CHK-ICGATE-POSTURE",
+            "CHK-ICGATE-POSTURE",
+            "with the SMC primary reset released, lcc_feat_ctrl_o, stap_smc and stap_sep equal the "
+            "values of the image, at the start, after the gated patterns and after each cool or "
+            "cold override",
+        ),
+        (
+            "CHK-ICGATE-SS",
+            "CHK-ICGATE-SS",
+            "the .ovrd half of the SMC slice carries the requested subsystem overrides only while "
+            "stap_smc is open, .val carries the written control bits at both levels, and the 64 "
+            "subsystem reset outputs follow an acting override and else keep the reset value of "
+            "their register",
+        ),
+        (
+            "CHK-ICGATE-EXT",
+            "CHK-ICGATE-EXT",
+            "jtag_ic_reset_ext_o.ovrd carries the requested override only while stap_smc is open, "
+            "and .val carries the written control bit at both levels",
+        ),
+        (
+            "CHK-ICGATE-SEP",
+            "CHK-ICGATE-SEP",
+            "with stap_sep closed the .ovrd half of the SEP slice is 0 for each request, .val "
+            "carries the written control bits and sep_reset_n_o stays 1",
+        ),
+        (
+            "CHK-ICGATE-READBACK",
+            "CHK-ICGATE-READBACK",
+            "the IC_RESET readback equals the written word for each gated and each ungated pattern",
+        ),
+        (
+            "CHK-ICGATE-UNGATED",
+            "CHK-ICGATE-UNGATED",
+            "the cool override alone and the cold override alone each set their .ovrd bit at the "
+            "SMC and assert the SMC primary reset",
+        ),
+    ],
     "smu_ic_reset_smc_multi_domain_test": [
         ("CHK-IC-DOMAIN", "IC_RESET_DOMAIN_EXCL", "one domain ovrd exclusive"),
+        (
+            "CHK-IC-GATED",
+            "IC_RESET_GATED_UNDER_COOL",
+            "the primary reset of the cool override closes stap_smc, which takes the held fuse or "
+            "warm override off the SMC port",
+        ),
+        (
+            "CHK-IC-WRITE-BACK",
+            "IC_RESET_PAIR_WRITE_BACK",
+            "the IC_RESET readback shows the fuse or warm pair cleared while cool is held",
+        ),
+        (
+            "CHK-IC-FINAL-IDLE",
+            "IC_RESET_FINAL_IDLE",
+            "with the primary reset released and each debug level open, the four SMC overrides are "
+            "0 and IC_RESET reads its default",
+        ),
     ],
     "smu_ic_reset_ss_domain_matrix_test": [
         (
@@ -3676,8 +3857,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-RSTH-TDO-RST",
             "RSTH_TDO_RST",
-            "the (jtag_tdo, jtag_tdo_oen) pair after TRST_n equals the pair after power-on reset "
-            "and after both",
+            "the (jtag_tdo, jtag_tdo_oen) pair is one pair while TRST_n, power-on reset or both "
+            "hold and after the release, with jtag_tdo at 0 and at 1 before; each reset takes "
+            "jtag_tdo_oen off its level in Shift-DR",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK-TIMEOUT-PATHS", "bounded JTAG waits with last TAP state"),
     ],
@@ -3715,7 +3897,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-J2A-WALK-FABRIC",
             "CHK-J2A-WALK-FABRIC",
             "SMC fabric bridge bytes written at offsets 1-3 read back and land in the word; an "
-            "off-map read and its write-back complete",
+            "off-map read and its write-back complete, and each arrives one time on the "
+            "DTP-to-SMC debug port with its address",
         ),
         (
             "CHK-J2A-WALK-EXTERNAL",
@@ -3745,6 +3928,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-J2A-WALK-COLD-RESET",
             "CHK-J2A-WALK-COLD-RESET",
             "a cold reset takes the primary SMC reset low and releases it",
+        ),
+    ],
+    "smu_dtp_jtag2axi_clock_ratio_test": [
+        (
+            "CHK-J2A-RATIO-CLOCK",
+            "CHK-J2A-RATIO-CLOCK",
+            "the measured periods of jtag_tck and clk_smu_o equal the drawn periods of the pass",
+        ),
+        (
+            "CHK-J2A-RATIO-ACCESS",
+            "CHK-J2A-RATIO-ACCESS",
+            "on each bridge and at each clock ratio every write completes with SUCCESS, every "
+            "read returns SUCCESS and the word written to its address, and each DMI scan of an "
+            "access captures status 0",
+        ),
+        (
+            "CHK-J2A-RATIO-PORT",
+            "CHK-J2A-RATIO-PORT",
+            "the port of each bridge carries each access one time and nothing else: the "
+            "handshake counts on the SMC debug port, the addresses in order on each OTP link",
+        ),
+        (
+            "CHK-J2A-RATIO-STATUS",
+            "CHK-J2A-RATIO-STATUS",
+            "a scan during a DMI read or write leaves status 3, which stays 3 after the "
+            "operation completes until dmireset or op 3 clears it; the write of sbaddress0 "
+            "takes effect, and a read of it completes at the settle bound",
         ),
     ],
     "smu_dtp_ptap_ir_walk_test": [
@@ -3805,6 +4015,62 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTP-DBG-POSTURE-HELD",
             "dbg_disable.smc_jtag2axi is still asserted after all OTP traffic, so the "
             "answers above are attributable to the blocked-fabric state",
+        ),
+    ],
+    "smu_dtp_jtag2axi_openocd_test": [
+        (
+            "CHK-J2A-OCD-POSTURE",
+            "CHK-J2A-OCD-POSTURE",
+            "the TEST_DEV SEP shadow image leaves dbg_disable.smc_jtag2axi at 0, and lc_state "
+            "carries that state",
+        ),
+        (
+            "CHK-J2A-OCD-RUNNER",
+            "CHK-J2A-OCD-RUNNER",
+            "the emulation runner exits 0 after one OpenOCD process on each bridge: the scan "
+            "chain, the failed examine, DTMCS, sbcs, and every planned access, the block load and "
+            "the block verify included, end as planned",
+        ),
+        (
+            "CHK-J2A-OCD-PORT-COUNT",
+            "CHK-J2A-OCD-PORT-COUNT",
+            "the AW and AR handshakes on the DTP -> SMC debug port equal the writes and reads that "
+            "the runner planned on the fabric bridge",
+        ),
+        (
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "the SMC eFuse SPARE[1] shadow register holds the word that OpenOCD wrote",
+        ),
+        (
+            "CHK-J2A-OCD-IMAGE",
+            "CHK-J2A-OCD-IMAGE",
+            "SPM holds the image that OpenOCD loaded, read through the external AXI port",
+        ),
+    ],
+    "smu_dtp_jtag2axi_openocd_dbg_disable_test": [
+        (
+            "CHK-J2A-OCD-POSTURE",
+            "CHK-J2A-OCD-POSTURE",
+            "the PROD_END SEP shadow image sets dbg_disable.smc_jtag2axi, and lc_state carries "
+            "that state",
+        ),
+        (
+            "CHK-J2A-OCD-RUNNER",
+            "CHK-J2A-OCD-RUNNER",
+            "the emulation runner exits 0 after one OpenOCD process on each bridge: OpenOCD reads "
+            "sberror 2 for every access to the disabled fabric bridge and for each OTP access that "
+            "the policy refuses, clears it, and reads JTAG_PUBLIC_IDENTITY",
+        ),
+        (
+            "CHK-J2A-OCD-PORT-COUNT",
+            "CHK-J2A-OCD-PORT-COUNT",
+            "no AW and no AR handshake reaches the DTP -> SMC debug port",
+        ),
+        (
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "the refused OpenOCD write leaves the SMC eFuse SPARE[1] shadow register unchanged",
         ),
     ],
     "smu_otp_vs_fabric_map_race_test": [
@@ -4786,7 +5052,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "SEP_SECURE_TM_EARLY_CLEAR",
             "four more cold resets, each with a strap pulse that ends before the first early "
             "capture edge, covers only the first, covers only the second or covers both, the "
-            "last two held to response strobe 128: with no SEC_DIS and the strap 0 at the "
+            "last two held to response strobes 64 and 128: with no SEC_DIS and the strap 0 at the "
             "completion rise, secure_tm_o is 0 on every sample from the release to 512 samples "
             "after the rise, and secure_tm_req_i reads as placed on both capture edges",
         ),
@@ -4941,24 +5207,36 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-WDT-RELEASE",
             "CHK-SMU-WDT-RELEASE",
-            "after the warm reset at the seed-drawn compare, smc_ras_o.wdt_first_timeout falls",
+            "at the seed-drawn compare, smc_ras_o.wdt_first_timeout falls, but not before the "
+            "warm reset drops, and the second timeout then reads low with both resets released",
         ),
         (
             "CHK-SMU-WDT-FIRST",
             "CHK-SMU-WDT-FIRST",
-            "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP, its "
-            "CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after the KEY unlock and read "
-            "back, raises smc_ras_o.wdt_first_timeout between cmp and cmp + 16 clk_smu (the "
-            "measured path of 11 with a margin of 5) after the arming write's AW handshake on "
-            "the DTP SMC debug port, with WDOGIP0 set at the same time and both clear "
-            "beforehand",
+            "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP and wdogscale 0, "
+            "the four fields read back, its CMP.wdogcmp0 the seed-drawn 512 to 0xFFFF written "
+            "after the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout no earlier "
+            "than cmp and at most cmp + 256 clk_smu (a bench margin) after the arming write's AW "
+            "handshake on the DTP SMC debug port; WDOGIP0 reads set afterwards, while the first "
+            "timeout is held, and both are clear beforehand",
+        ),
+        (
+            "CHK-SMU-WDT-COUNT",
+            "CHK-SMU-WDT-COUNT",
+            "with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = cmp; a "
+            "feed returns COUNT to 0 and WDOGIP0 then clears; with the arming word at wdogscale 2 "
+            "in CTRL and CMP at 0xFFFF, the difference of two COUNT reads lies between the "
+            "shortest and the longest clk_smu count that their AR and R handshakes allow, and the "
+            "first timeout stays low and the warm reset released on every clk_smu from the write "
+            "that starts the counter until the one that stops it completes",
         ),
         (
             "CHK-SMU-WDT-SECOND",
             "CHK-SMU-WDT-SECOND",
             "the held first timeout at the seed-drawn compare runs the CPU_CTRL.WDT_TIMEOUT "
-            "counter out to smc_ras_o.wdt_second_timeout, and the SMC warm reset, released "
-            "before, drops within the same window",
+            "counter out to smc_ras_o.wdt_second_timeout, no earlier than that count and at "
+            "most 1024 clk_smu (a bench margin) after it, and the SMC watchdog reset and the "
+            "warm reset stay released until that count and then drop",
         ),
     ],
     "smu_smc_wdt_sanity_test": [
@@ -5466,7 +5744,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-SMC-SENSE-TO-SEP",
             "the SEP's smc_fuse_sense_done_i equals smc_fuse_sense_done_o on every clk_smu_i "
             "sample with the wire seen low and high; after the cold release "
-            "smc_fuse_sense_done_o rises once and every sep_reset_n_o rise comes after it",
+            "smc_fuse_sense_done_o rises once and sep_reset_n_o rises",
+        ),
+        (
+            "CHK-SMU-SEP-RESET-AFTER-SENSE",
+            "CHK-SMU-SEP-RESET-AFTER-SENSE",
+            "after the cold release sep_reset_n_o does not rise before sep_fuse_sense_done_o",
         ),
     ],
     "smu_smc_efuse_shadow_map_readback_test": [
@@ -5549,7 +5832,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-FUSE-SENSE-S3",
             "CHK-SMU-FUSE-SENSE-S3",
-            "smc_fuse_reset_n_delayed_o releases after that rise, not with the cold reset",
+            "smc_fuse_reset_n_delayed_o releases at least 21 clk_smu after that rise, not with the "
+            "cold reset",
         ),
     ],
     "smu_sram_auto_init_disabled_test": [
@@ -5600,35 +5884,34 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "SMC-base read is counted there once",
         ),
         (
-            "CHK-RDATA-SINGLE-OBS",
-            "CHK-RDATA-SINGLE-OBS",
-            "the RDATA of the A55 DECERR beat was captured and logged as OBS-DECERR-RDATA-SINGLE "
-            "without a verdict",
+            "CHK-DECERR-RDATA-SINGLE",
+            "CHK-DECERR-RDATA-SINGLE",
+            "the A55 DECERR beat carries RDATA 0xBADCAB1EBADCAB1E",
         ),
         (
             "CHK-RD-BURST",
             "CHK-RD-BURST",
             "INCR reads of ARLEN 1, 7, 15 and 255 at M return ARLEN+1 beats with RLAST on the "
-            "last only, RID equal to ARID on every beat and DECERR on the first; no subordinate "
+            "last only, and RID equal to ARID and DECERR on every beat; no subordinate "
             "counter or the sep_in AR tap moves",
         ),
         (
             "CHK-RD-WRAP-FIXED",
             "CHK-RD-WRAP-FIXED",
             "WRAP reads of ARLEN 1, 3, 7, 15 and FIXED reads of ARLEN 3, 15 at M return ARLEN+1 "
-            "beats with RLAST on the last only, RID echoed and DECERR on the first",
+            "beats with RLAST on the last only, and RID echoed and DECERR on every beat",
         ),
         (
-            "CHK-RDATA-BURST-OBS",
-            "CHK-RDATA-BURST-OBS",
-            "one RDATA capture and one OBS-DECERR-RDATA-BURST line per counted DECERR beat of S3 "
-            "and S4",
+            "CHK-DECERR-RDATA-BURST",
+            "CHK-DECERR-RDATA-BURST",
+            "every beat of every S3 and S4 read carries RDATA 0xBADCAB1EBADCAB1E",
         ),
         (
             "CHK-WR-W-FIRST",
             "CHK-WR-W-FIRST",
-            "a single-beat write at M whose W beat is accepted before AW gets exactly one B, "
-            "DECERR with BID 0x5A, and no second B within 2000 cycles",
+            "a single-beat write at M whose W beat is offered at least 32 cycles before AW gets "
+            "exactly one B after both handshakes, DECERR with BID 0x5A, and no second B within "
+            "2000 cycles",
         ),
         (
             "CHK-WR-BURST",
@@ -5655,6 +5938,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "32 reads at M under ARIDs 0x00..0x1F with RREADY low on every cycle of a hold of at "
             "least 2000 cycles and RVALID high from its first assertion to the release all "
             "complete within 4000 cycles of the release, each one DECERR beat with RLAST and "
+            "RDATA 0xBADCAB1EBADCAB1E, and "
             "every RID once; the accepted count is OBS only",
         ),
         (
@@ -5883,12 +6167,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-XTRIG-MODE-S1",
             "CHK-SMU-XTRIG-MODE-S1",
-            "the 2 SMC-reserved mode bits into DTP are zero and a pulse-sync lane never acknowledges",
+            "the 2 SMC-reserved mode bits into DTP are zero and a wire-OR lane never acknowledges",
         ),
         (
             "CHK-SMU-XTRIG-MODE-S2",
             "CHK-SMU-XTRIG-MODE-S2",
-            "a handshake lane acknowledges and holds; the observed ack-lane count is the mode popcount",
+            "a point-to-point lane acknowledges within the 64-cycle bench bound, holds and does "
+            "not change again while its request is stable, nor after the release; the "
+            "observed ack-lane count is the mode popcount",
         ),
     ],
     # --- wrapper ---
@@ -6001,10 +6287,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ),
     ],
     "smu_xtrig_ctm_illegal_phase_test": [
-        ("CHK-XT-ILLEGAL", "XT_ILLEGAL_PHASE", "DTP[9:2] follows abort/double-req pin patterns"),
+        (
+            "CHK-XT-ILLEGAL",
+            "XT_ILLEGAL_PHASE",
+            "lane 7 acknowledges and releases once each; DTP[9:2] follows abort/double-req pins "
+            "with ack 0 and the SMC lanes [1:0] 0 on every sample",
+        ),
     ],
     "smu_xtrig_ctm_remap_test": [
-        ("CHK-XT-CTM-REMAP", "XT_CTM_REMAP", "product-pin CTM remap"),
+        (
+            "CHK-XT-CTM-REMAP",
+            "XT_CTM_REMAP",
+            "product-pin CTM remap; ack[7] follows its request with no further change and keeps "
+            "its level while the request does not change, src_ack patterns with the request low "
+            "and high included; wire-OR lane acks and the SMC lanes "
+            "[1:0] 0 on every sample",
+        ),
     ],
     "smu_xtrig_ctm_select_walk_test": [
         (
@@ -6154,6 +6452,142 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the sensing wait, the fabric status polls, the reset and external-output waits, the "
             "system-bus completion polls and the dmi retry loops finish inside their bounds "
             "with a recorded last state and the stated site count per kind",
+        ),
+    ],
+    "smu_smc_dm_test_rst_bypass_test": [
+        (
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "at every clk_ref_i edge the reset of the SMC debug module equals RESET_CTRL "
+            "debug_reset_n in functional mode and scan_rst_ni in test mode; all three modes "
+            "are sampled, after each return to functional mode the reset and dmactive read 0, "
+            "and at the end the reset follows a RESET_CTRL write of bit 24 to 1 and back to 0, and "
+            "stays at 1 while scan_rst_ni is low in functional mode",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "after the eFuse sense of each round lcc_feat_ctrl_o and "
+            "lcc_dbg_disable_stap_smc_o equal the values of the eFuse image, all features "
+            "enabled and the SMC STAP disable at 0; scan_rst_ni low in test mode returns the "
+            "disable to 1",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "at every clk_ref_i edge with lcc_dbg_disable_stap_smc_o at 1 the SMC STAP host "
+            "TMS is parked, its TDO enable is 0 and dmactive is 0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "a random marker comes back from TDI to TDO after the length of the PTAP 3DCR, the "
+            "SIB bits and the IDCODE register of the SMC TAP",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "the DMI write of dmactive with a random hart selection reads back with op 0, "
+            "dmstatus reads version 2 with op 0, and dmactive of the debug module reads 1, "
+            "with RESET_CTRL debug_reset_n at 0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "the primary TAP returns the documented IDCODE before test mode, in test mode and "
+            "after each round",
+        ),
+        (
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "after a TMS reset of the primary TAP the scan returns the marker one bit late in "
+            "test mode, where BYPASS stays selected, and the documented IDCODE before test mode "
+            "and after each round",
+        ),
+        (
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "scan_rst_ni falls during a DMI scan: at least one TCK edge of the scan falls while "
+            "scan_rst_ni is low",
+        ),
+        (
+            "CHK-NONVAC",
+            "CHK-NONVAC",
+            "the steps have rising time stamps and each step before the last has at least one scan",
+        ),
+        (
+            "CHK-TIMEOUT-PATHS",
+            "CHK-TIMEOUT-PATHS",
+            "the waits for the eFuse sense, the reset releases, the interrupted scans, the DMI "
+            "responses, the JTAG2AXI gate and the RESET_CTRL accesses end inside their bounds, "
+            "with the planned number of waits per kind",
+        ),
+    ],
+    "smu_smc_dm_test_rst_bypass_stap_dis_test": [
+        (
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "at every clk_ref_i edge the reset of the SMC debug module equals RESET_CTRL "
+            "debug_reset_n in functional mode and scan_rst_ni in test mode; all three modes "
+            "are sampled, and after each return to functional mode the reset and dmactive read "
+            "0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "after the eFuse sense of each round lcc_feat_ctrl_o and "
+            "lcc_dbg_disable_stap_smc_o equal the values of the eFuse image, feature-control "
+            "bit 1 clear and the SMC STAP disable at 1; the disable is 1 while scan_rst_ni is "
+            "low in test mode",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "at every clk_ref_i edge with lcc_dbg_disable_stap_smc_o at 1 the SMC STAP host "
+            "TMS is parked, its TDO enable is 0 and dmactive is 0, with TCK edges of JTAG "
+            "scans in test mode among those samples",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "a random marker comes back from TDI to TDO after the length of the PTAP 3DCR and "
+            "the SIB bits only",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "after the same select scans and a DMI write of dmactive, dmactive of the debug "
+            "module reads 0 and the module is out of reset, with RESET_CTRL debug_reset_n at 0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "the primary TAP returns the documented IDCODE before test mode, in test mode and "
+            "after each round",
+        ),
+        (
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "after a TMS reset of the primary TAP the scan returns the marker one bit late in "
+            "test mode, where BYPASS stays selected, and the documented IDCODE before test mode "
+            "and after each round",
+        ),
+        (
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "scan_rst_ni falls during a DMI scan: at least one TCK edge of the scan falls while "
+            "scan_rst_ni is low",
+        ),
+        (
+            "CHK-NONVAC",
+            "CHK-NONVAC",
+            "the steps have rising time stamps and each step before the last has at least one scan",
+        ),
+        (
+            "CHK-TIMEOUT-PATHS",
+            "CHK-TIMEOUT-PATHS",
+            "the waits for the eFuse sense, the reset releases and the interrupted scans end "
+            "inside their bounds, with the planned number of waits per kind",
         ),
     ],
     "smu_dtp_smc_dm_dmi_test": [
@@ -6384,6 +6818,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "inject is consumed",
         ),
         (
+            "CHK-EXTERR-IDMA",
+            "CHK-EXTERR-IDMA",
+            "the iDMA copy with the errored beat retires once in DONE_0; the destination word of "
+            "an errored read beat holds the data the responder returned with the error, the word "
+            "of an errored write beat, which the responder does not store, keeps its cleared "
+            "value, and every other word holds the source image",
+        ),
+        (
             "CHK-EXTERR-NOXBAR",
             "CHK-EXTERR-NOXBAR",
             "with the hook disarmed the same access answers OKAY at the initiator with the bytes "
@@ -6416,8 +6858,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-TIMEOUT-PATHS",
             "every JTAG2AXI poll, system-bus wait, iDMA DONE poll and external-response wait "
             "records its use in the unit of its bound (polls, clk_smu_i cycles, ns) and finishes "
-            "inside it with a recorded last state, four tap waits per cell plus one; the iDMA "
-            "DONE window after an errored copy is logged, its expiry not graded",
+            "inside it with a recorded last state, four tap waits per cell plus one and two iDMA "
+            "DONE polls per iDMA cell",
         ),
     ],
     "smu_reset_retention_matrix_rand_test": [
@@ -6479,9 +6921,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-FMATCH-TERMS",
             "CHK-FMATCH-TERMS",
             "with the lower drawn entry alone, entry_enabled 0 and the range one granule up and "
-            "down at both granules (and on SYS_IN allow_ns, src_id and allow_burst) each broken "
-            "alone give the unmatched verdict of the instance (blocked on SYS_IN and SEP "
-            "outbound, admitted on SMC outbound) and the restored term the entry's verdict; an "
+            "down at both granules (and on SYS_IN allow_ns, src_id from the wildcard and "
+            "from the equal value at each allow_ns and allow_burst pair, and allow_burst at each "
+            "allow_ns with src_id wildcard and equal) each broken alone give the unmatched verdict "
+            "of the instance (blocked on SYS_IN and SEP outbound, admitted on SMC outbound) and "
+            "the restored term the entry's verdict; an "
             "iDMA copy lands under allow_burst 0 and no AW of it reaches the denied page under "
             "allow_burst 1",
         ),
@@ -6535,34 +6979,39 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-RMAPA-CACHE",
             "alias hits carry AW and AR AxCACHE equal to the pinned or drawn cacheable value, each "
             "differing from the reference AxCACHE; the misses at the drawn edges and the "
-            "valid-cleared access carry the AW and AR AxCACHE of the reference access",
+            "valid-cleared access carry the AW and AR AxCACHE of the reference access; the edge "
+            "hits of alias region 0 carry 15 and of region 7 carry 0, their misses the reference",
         ),
         (
             "CHK-RMAPA-EDGE",
             "CHK-RMAPA-EDGE",
             "one granule below end_addr hits and end_addr and one granule below start_addr miss on "
-            "the drawn alias region; the last word inside each drawn output window hits and the "
-            "first word past it leaves at its own address",
+            "the drawn alias region and on alias regions 0 and 7; the last word inside each drawn "
+            "output window and inside AP and STEE window 1 hits and the first word past it leaves "
+            "at its own address",
         ),
         (
             "CHK-RMAPA-OUTPUT",
             "CHK-RMAPA-OUTPUT",
-            "the drawn word of each drawn AP and STEE region leaves at the drawn offset plus its "
-            "19 in-window bits, held by the responder and read back; with valid cleared it leaves "
-            "unchanged, graded at an index other than 7 (a drawn 7 is logged)",
+            "the drawn word of each drawn AP and STEE region and of AP and STEE region 1 leaves at "
+            "the drawn offset plus its 19 in-window bits, held by the responder and read "
+            "back; with valid cleared it leaves unchanged, graded at region 1 and at a drawn index "
+            "other than 7 (a drawn 7 is logged)",
         ),
         (
             "CHK-RMAPA-READBACK",
             "CHK-RMAPA-READBACK",
-            "alias START, END and ATTRS (pinned cacheable, drawn cacheable, valid cleared) and "
-            "each output ATTRS (valid set and cleared) read back the drawn values",
+            "alias START, END and ATTRS (pinned cacheable, drawn cacheable, valid cleared) of the "
+            "drawn region, START, END and ATTRS of the second alias region and of alias regions 0 "
+            "and 7, and ATTRS of each drawn output region and of output region 1 of each table "
+            "(valid set and cleared) read back the values written",
         ),
         (
             "CHK-NONVAC",
             "CHK-NONVAC",
-            "39 JTAG2AXI and 32 system-bus accesses, an access in each of S1..S10, at least one "
-            "hit, one miss and one graded valid-cleared output cell; the step stamps are logged, "
-            "not compared",
+            "77 JTAG2AXI and 58 system-bus accesses, an access in each of S1..S10, at least one "
+            "hit, one miss and one graded valid-cleared cell at a drawn output index; the step "
+            "stamps are logged, not compared",
         ),
         (
             "CHK-TIMEOUT-PATHS",

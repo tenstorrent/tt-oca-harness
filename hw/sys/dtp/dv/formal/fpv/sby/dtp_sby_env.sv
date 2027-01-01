@@ -21,7 +21,8 @@
 `include "ocah_fv_macros.svh"
 
 module dtp_sby_env #(
-  parameter int unsigned NUM_EXTRA_STAP = 1
+  parameter int unsigned NUM_EXTRA_STAP         = 1,
+  parameter bit          TEST_RST_BYPASS_ENABLE = 0
 ) (
   input logic tck_i,
   input logic trst_ni,
@@ -50,10 +51,25 @@ module dtp_sby_env #(
   always_comb begin
     asm_env_resets_asserted : assume (released_q || !((trst_ni && pwr_on_rst_ni) || rst_ni));
     asm_env_resets_released : assume (!released_q || (trst_ni && pwr_on_rst_ni && rst_ni));
-    // The RTL leaves the scan reset unconnected.
+    // Only the JTAG2AXI bridges use the scan reset, and only in test mode. With it high, a bridge
+    // starts from any state in test mode.
     asm_env_scan_reset_inactive : assume (scan_rst_ni);
+  end
+
+  if (TEST_RST_BYPASS_ENABLE) begin : gen_test_mode_static
+    // The reset muxes that test_en_i selects need settled inputs when it changes, so the
+    // integrator changes it only while TRST is low. The flop has no reset and starts from any
+    // value, so test_en_i takes either value and keeps it for the whole trace.
+    logic test_en_q;
+    always @(posedge tck_i) test_en_q <= test_en_i;
+    always_comb begin
+      asm_env_test_mode_static : assume (test_en_i == test_en_q);
+    end
+  end else begin : gen_test_mode_inactive
     // Functional operation holds DFT test mode off.
-    asm_env_test_mode_inactive : assume (!test_en_i);
+    always_comb begin
+      asm_env_test_mode_inactive : assume (!test_en_i);
+    end
   end
 
   logic [NumReturns-1:0] returns, returns_at_posedge_q;
@@ -88,7 +104,8 @@ module dtp_sby_env #(
 endmodule : dtp_sby_env
 
 bind dtp dtp_sby_env #(
-  .NUM_EXTRA_STAP(JtagNumExtraStapPorts)
+  .NUM_EXTRA_STAP         (JtagNumExtraStapPorts),
+  .TEST_RST_BYPASS_ENABLE (JTAG_TEST_RST_BYPASS_ENABLE)
 ) u_dtp_sby_env (
   .tck_i                (jtag_ptap_client_tap_ctrl_i.tck),
   .trst_ni              (jtag_ptap_client_tap_ctrl_i.trst_n),

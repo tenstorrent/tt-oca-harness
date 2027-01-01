@@ -20,15 +20,16 @@ Two contracts apply, one per kind of path:
   ``{32'h0, register}`` (CHK-WIDE-LANE). The register in the other lane of the
   granule reads non-zero (CTRL-WIDE-LANE-NEIGHBOUR), so a lane adapter that
   leaks it into bits [63:32] fails the compare.
-* OTBN, HMAC, AES, KMAC and ESRC. Nothing narrows these paths, so the
-  data-width conversion must return both words: a 64-bit read equals the two
-  32-bit reads of the same words (CHK-WIDE-SPLIT).
+* OTBN, HMAC, AES, KMAC and ESRC. Where the path narrows to 32 bits, a 64-bit
+  access to a register pair is two 32-bit accesses (`hw/sys/sep/doc/crypto.adoc`),
+  so the data-width conversion must return both words: a 64-bit read equals the
+  two 32-bit reads of the same words (CHK-WIDE-SPLIT).
 
-`AxSIZE=3` is the whole stimulus. No burst is involved and none is possible:
+The graded 64-bit reads use `AxSIZE=3`; the sideband, held AES and held TRNG
+legs also use `AxSIZE=2`. No burst is involved and none is possible:
 `hw/sys/sep/doc/crypto.adoc` section "Single-Beat Access Only" states that any
 crypto access with a non-zero `AxLEN` is answered DECERR and reaches no
-accelerator. A single 64-bit beat is legal and is what software issues for a
-64-bit load.
+accelerator. A single 64-bit beat is legal.
 
 Golden. The 64-bit read is compared against the two 32-bit reads of the same
 two words, taken from the DUT's own single-beat path -- the path the rest of
@@ -42,10 +43,11 @@ reset needs randomness (OTBN theory of operation, "Secure Wipe"): this leaf
 writes no register before the sideband leg, and EDN stays disabled until the
 wide and sideband legs are done.
 
-Addresses come from the generated register map by symbol, and only one 8-byte
-aligned register pair of each block is touched: an address past a block's
-populated extent is refused by design, and a refusal on this master is a
-monitor failure, so the test does not go looking for one.
+Addresses come from the generated register map by symbol. The 64-bit read legs
+touch one 8-byte aligned register pair of each block, and the concurrent read leg
+eight pairs of the entropy source (``OUTSTANDING_REGS``): an address past a
+block's populated extent is refused by design, and a refusal on this master is a
+monitor failure, so these legs do not go looking for one.
 
 Every graded 64-bit read also grades the address handshake the testbench
 master presented (AxADDR, AxLEN 0, AxSIZE 3), so the compare is made on the
@@ -76,9 +78,10 @@ the concurrency.
 
 The depth is DV-owned (`CRYPTO_CONCURRENT_READS`), not read from the RTL: the
 claim is data integrity under concurrency, which holds at any depth. The
-concurrency itself is measured on the `s_axi` port: each phase counts the AR
-handshakes accepted before the first R handshake and requires all of its reads
-among them, so a path that accepts one read at a time fails the phase.
+concurrency itself is measured on the `s_axi` port: each phase records the AR
+handshakes accepted before the first R handshake and requires them to be all of
+its reads, each with its ARID, ARADDR, AxLEN 0 and AxSIZE 3, so a path that
+accepts one read at a time fails the phase.
 
 Sideband leg (after every graded read phase). The SMN inbound master
 (``m_axi``) writes and reads one read-write register of the HMAC, KMAC and AES
@@ -102,9 +105,13 @@ required to change its content"
 (``vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson`` lines 825-826),
 so the two complementary writes carry the same value, flipping
 ``KEY_TOUCH_FORCES_RESEED``, and the readback shows both landed;
-``CTRL_AUX_REGWEN`` resets to 1 (``aes.rdl`` lines 128-136). Every register is
-written back to its entry value from ``s_axi`` afterwards. RANDCFG: the
-sideband sets and the HMAC/KMAC values come from the run seed.
+``CTRL_AUX_REGWEN`` resets to 1 (``aes.rdl`` lines 128-136). Both AES writes
+carry 0, so ``m_axi`` first reads the register once with each read set and must
+get the non-zero entry value: a path that answers zeros or drops the writes
+fails one of the two pairs of reads. The two HMAC and the two KMAC values are
+all non-zero. Every register is written back to its entry value from ``s_axi``
+afterwards. RANDCFG: the sideband sets and the HMAC/KMAC values come from the
+run seed.
 
 Held-response legs (after the sideband leg). ``s_axi`` sends several 32-bit
 accesses to one aperture at once with W, then BREADY, and on reads RREADY,
@@ -126,9 +133,12 @@ aperture and the buffers in front of it fill.
   resets to 1, ``aes.rdl`` line 159; ``aes.hjson`` lines 877-879). So the leaf
   brings up the entropy stack first and waits for ``STATUS.IDLE``
   (GUARD-AES-IDLE). Before
-  each leg ``s_axi`` writes seeded non-zero values to ``IV_0``..``IV_3`` and
+  each leg ``s_axi`` writes seeded odd values to ``IV_0``..``IV_3`` and
   reads them back (CTRL-AES-IV-PRIME), and the entry values are written back
-  after both legs. The leg runs once with 32-bit writes from
+  after both legs. In each leg one of the three writes covers a word that lies
+  a seeded multiple of 0x100 above ``IV_n`` or ``CTRL_AUX_REGWEN``, so a write
+  that also lands at its offset modulo 0x100 moves a graded register. The leg
+  runs once with 32-bit writes from
   ``s_axi`` and once with 64-bit writes at 8-byte aligned addresses from
   ``m_axi``. ``s_axi`` stands for the RV32 CPU load/store unit, which issues
   no 64-bit store, so the 64-bit writes use the SMN inbound port, through an
@@ -137,12 +147,14 @@ aperture and the buffers in front of it fill.
   SLVERR, so its one write response is SLVERR. The AES host path converts a
   64-bit write to two 32-bit writes (``hw/sys/sep/doc/crypto.adoc``,
   data-width conversion), so the 64-bit writes put two write addresses at the
-  AES map ahead of their data. Before the held 64-bit writes, one 64-bit
-  ``m_axi`` write to the 8-byte aligned ``sw = rw`` pair ``IV_1``/``IV_2``
-  (``aes.rdl`` lines 39-46) with seeded halves that differ from each other and
-  from the primed values must answer OKAY and read back both halves from
-  ``s_axi`` (CTRL-AES-WIDE-WR64), so the converter takes a 64-bit write to
-  the AES map on the path the SLVERR legs use.
+  AES map ahead of their data; the slave side of the AES host isolate stage,
+  after the converter, shows them (``iso_slv_aw_hs_probe_o[1]``). Before the
+  held 64-bit writes, one 64-bit ``m_axi`` write to the 8-byte aligned
+  ``sw = rw`` pair ``IV_1``/``IV_2`` (``aes.rdl`` lines 39-46) with seeded
+  odd halves that differ from each other and from the primed values must
+  answer OKAY and read back both halves from ``s_axi`` (CTRL-AES-WIDE-WR64), so
+  the converter takes a 64-bit write to the AES map on the path the SLVERR
+  legs use.
 * TRNG window. SEP forwards the whole window to ``ext_trng_axil``
   (``hw/sys/sep/doc/memory_map.adoc`` lines 87-93). The DUT is the reference
   integration with no TRNG fitted, which answers DECERR, 0xBADCAB1E / DECERR
@@ -162,46 +174,57 @@ Checkers:
                    its address}, at CSRNG and EDN
   CTRL-WIDE-LANE-NEIGHBOUR  the register in the other lane of the granule reads
                    non-zero, so a leak into bits [63:32] is visible
-  CHK-WIDE-NONVAC  every aperture in the table read the same twice and was
-                   compared
+  CHK-WIDE-NONVAC  every aperture in the table read the same twice, was
+                   compared and held a non-zero golden
   CHK-WIDE-OUTSTANDING  eight concurrent 64-bit reads at the entropy source,
                    distinct ids and distinct addresses, all eight ARs accepted
-                   before the first R, each returning its own data -- the
-                   shape that catches one slot answering with another's
+                   before the first R, each returning its own data, and the
+                   eight goldens all distinct -- the shape that catches one
+                   slot answering with another's
   CHK-WIDE-SLOTS   concurrent 64-bit reads at every aperture, distinct ids,
                    all ARs accepted before the first R, each returning the
                    whole-beat golden of that aperture's contract -- the same
                    integrity claim as CHK-WIDE-OUTSTANDING, carried to every
                    host path in the table rather than only the entropy source
-  CTRL-WIDE-SIDEBAND  the m_axi pins carried the drawn AW/W/AR fields at each
+  CTRL-WIDE-SIDEBAND  the m_axi pins carried the drawn AW/W/AR fields and the
+                   address, AxLEN 0 and AxSIZE 2 of the issued access at each
                    handshake
   CHK-WIDE-SIDEBAND-WR  each sideband write answers OKAY and the register then
                    reads the value written
-  CHK-WIDE-SIDEBAND-RD  each sideband read answers OKAY
+  CHK-WIDE-SIDEBAND-RD  each sideband read answers OKAY, and the two AES reads
+                   before the AES writes return the non-zero entry value
   CTRL-AES-ERRSLV-PIPE  on s_axi: an AW and no W while W was held, and at
                    least two writes without B at the end of the B hold, with
-                   B stalled
+                   B stalled; the AW handshakes carry the issued AWID, AWADDR,
+                   AWLEN 0 and AWSIZE 2, each write once and no other, in
+                   issue order, and the W handshakes carry the issued data and
+                   strobes with WLAST 1, in issue order
   GUARD-AES-IDLE   AES STATUS.IDLE reads 1, after the entropy stack is up and
                    before the held-write legs
-  CTRL-AES-IV-PRIME  IV_0..IV_3 read back the seeded non-zero values written
+  CTRL-AES-IV-PRIME  IV_0..IV_3 read back the seeded odd values written
                    before each held-write leg
   CHK-AES-ERRSLV-PIPE-WR  each held write past the AES map answers the map's
                    past-extent write code (SLVERR), and AES CTRL_SHADOWED,
                    CTRL_AUX_SHADOWED, STATUS, IV_0..IV_3 and CTRL_AUX_REGWEN
                    read the same before and after
   CTRL-AES-ERRSLV-SEED  CTRL_AUX_REGWEN reads its reset value 1 before the
-                   held writes, and bit 0 of every data word of those writes
-                   is 0, so one stray write clears it (also -SEED64 for the
-                   64-bit phase)
+                   held writes, bit 0 of every data word of those writes
+                   is 0, so one stray write clears it, and at least one held
+                   write covers a word a multiple of 0x100 above IV_n or
+                   CTRL_AUX_REGWEN (also -SEED64 for the 64-bit phase)
   CTRL-AES-WIDE-WR64  one 64-bit m_axi write (AW len 0, size 3) to AES
                    IV_1/IV_2 answers OKAY and both words read back the
                    written halves, before the 64-bit held writes
-  CTRL-AES-ERRSLV-PIPE-64  CTRL-AES-ERRSLV-PIPE for the 64-bit held writes,
-                   counted on the m_axi pins
+  CTRL-AES-ERRSLV-PIPE-64  CTRL-AES-ERRSLV-PIPE for the 64-bit held writes
+                   (AWSIZE 3), on the m_axi pins, and at least two AW handshakes
+                   at the slave side of the AES host isolate stage while W was
+                   held
   CHK-AES-ERRSLV-PIPE-WR64  CHK-AES-ERRSLV-PIPE-WR for 64-bit held writes, each
                    covering two past-extent words
   CTRL-TRNG-PIPE   on s_axi: at least two reads accepted before the first R
-                   with R stalled, and the write counts of
+                   with R stalled, the write counts of CTRL-AES-ERRSLV-PIPE,
+                   AR and AW handshakes that carry the issued ID, address,
+                   length 0 and size 2, in issue order, and the W handshakes of
                    CTRL-AES-ERRSLV-PIPE; at the TRNG port (tap PR-TRNG): the
                    AR and AW handshakes carry the issued window offsets, each
                    once and no other, so the DECERR comes from the port and
@@ -250,7 +273,7 @@ RESP_OKAY = 0
 # The register choice is the point. A pair that reads zero compares 0 against 0,
 # which a path that dropped the data entirely would also satisfy. Every pair
 # below has a non-zero 64-bit value, and the lane-select paths have a non-zero
-# low word. KMAC and ESRC additionally have two distinct non-zero halves, so the
+# low word (CHK-WIDE-NONVAC). KMAC and ESRC additionally have two distinct non-zero halves, so the
 # representative floor can detect zeroing, duplication and swapping. Pairs with
 # one zero or equal halves still grade exact re-beating on their own path, but
 # do not claim every mutation class locally.
@@ -272,10 +295,8 @@ LANE_SELECT = frozenset({"csrng", "edn"})
 WORD_MASK = 0xFFFF_FFFF
 BEAT_MASK = 0xFFFF_FFFF_FFFF_FFFF
 
-# At least this many apertures must compare a non-zero golden, or the run is
-# vacuous however green it looks. A separate floor requires both halves to be
-# non-zero and distinct, which makes zero/duplicate/swap mutations observable.
-MIN_NONZERO_APERTURES = 3
+# At least this many apertures must have two non-zero and distinct halves, which
+# makes zero/duplicate/swap mutations observable.
 MIN_FULL_SENSITIVE_APERTURES = 2
 
 # Concurrent-outstanding phase. Serial reads are answered by an otherwise idle
@@ -342,6 +363,11 @@ AES_SNAPSHOT = (
 # Low word of the 8-byte aligned sw = rw pair IV_1/IV_2 (aes.rdl:39-46) that the
 # 64-bit m_axi control write lands on.
 AES_WIDE_PAIR = AES_IV[1]
+# Registers one stray write with bit 0 clear always moves: the IV words hold odd
+# values and CTRL_AUX_REGWEN its reset 1.
+AES_ALIAS_TARGETS = (*AES_IV, AES_LOCK)
+# Bit of iso_slv_aw_hs_probe_o for the AES host isolate stage.
+ISO_AES_HOST = 1
 BUS = "s_axi"
 EXT_BUS = "m_axi"
 # The reference-integration answer in the TRNG row note of the generated map
@@ -349,25 +375,122 @@ EXT_BUS = "m_axi"
 TRNG_REF_NOTE = re.compile(r"the reference integration answers (\w+), (0x[0-9A-Fa-f]+) / (\w+)\.")
 
 
-async def _ar_accepted_before_r() -> int:
-    """AR handshakes on ``s_axi`` before its first R handshake.
+async def _ars_before_r() -> list[tuple[int, int, int, int]]:
+    """(ARID, ARADDR, ARLEN, ARSIZE) of each AR handshake on ``s_axi`` before its first R.
 
     Sampled in ReadOnly after each clock edge. An AR on the same edge as the
-    first R is not counted, so the count holds only reads accepted while no
+    first R is not recorded, so the list holds only reads accepted while no
     response had yet been returned.
     """
     dut = cocotb.top
     arvalid, arready, rvalid, rready = (
         getattr(dut, f"s_axi_{s}") for s in ("arvalid", "arready", "rvalid", "rready")
     )
-    accepted = 0
+    fields = [getattr(dut, f"s_axi_{s}") for s in ("arid", "araddr", "arlen", "arsize")]
+    accepted: list[tuple[int, int, int, int]] = []
     while True:
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         if rvalid.value == 1 and rready.value == 1:
             return accepted
         if arvalid.value == 1 and arready.value == 1:
-            accepted += 1
+            arid, addr, length, size = (int(f.value) for f in fields)
+            accepted.append((arid, addr, length, size))
+
+
+def _issued_ars(addrs: list[int]) -> list[tuple[int, int, int, int]]:
+    """The AR of each issued 64-bit single-beat read, with its index as ARID."""
+    return [(i, a, 0, SIZE_8B) for i, a in enumerate(addrs)]
+
+
+class _AxPins:
+    """The fields of each AR, AW and W handshake on ``bus`` until ``stop()``.
+
+    (ID, ADDR, LEN, SIZE) on AR and AW, and (DATA, STRB, LAST) on W, with the
+    data bytes that STRB leaves out read as 0. Sampled in ReadOnly after each
+    clock edge. A field that holds X or Z is recorded as None.
+    """
+
+    FIELDS = {
+        "ar": ("id", "addr", "len", "size"),
+        "aw": ("id", "addr", "len", "size"),
+        "w": ("data", "strb", "last"),
+    }
+
+    def __init__(self, bus: str) -> None:
+        dut = cocotb.top
+        self.seen: dict[str, list[tuple[int | None, ...]]] = {ch: [] for ch in self.FIELDS}
+        self._sigs = {
+            ch: [getattr(dut, f"{bus}_{ch}{s}") for s in ("valid", "ready", *fields)]
+            for ch, fields in self.FIELDS.items()
+        }
+        self._task = cocotb.start_soon(self._run())
+
+    def stop(self) -> None:
+        self._task.cancel()
+
+    async def _run(self) -> None:
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            for ch, (valid, ready, *fields) in self._sigs.items():
+                if valid.value == 1 and ready.value == 1:
+                    beat = [int(f.value) if f.value.is_resolvable else None for f in fields]
+                    if ch == "w" and None not in beat[:2]:
+                        beat[0] &= sum(0xFF << 8 * k for k in range(8) if beat[1] >> k & 1)
+                    self.seen[ch].append(tuple(beat))
+
+
+def _pins_txt(ch: str, beats: list[tuple[int | None, ...]]) -> str:
+    """One ``id<n>:<addr>/len<n>/size<n>`` or ``<data>/strb<s>/last<n>`` item per handshake."""
+    form, specs = (
+        ("{}/strb{}/last{}", ("#018x", "#04x", "d"))
+        if ch == "w"
+        else ("id{}:{}/len{}/size{}", ("d", "#010x", "d", "d"))
+    )
+    return ",".join(
+        form.format(*("X" if v is None else format(v, s) for v, s in zip(beat, specs, strict=True)))
+        for beat in beats
+    )
+
+
+class _AesAwAhead:
+    """AW handshakes at the AES host isolate stage before the first ``m_axi`` W handshake.
+
+    The slave side of that stage is after the 64-to-32-bit converter, so the
+    count is the write addresses the AES path holds ahead of their data.
+    Sampled in ReadOnly after each clock edge. A sample that is not 0 or 1 is
+    recorded and ``stop()`` raises.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._unknown: str | None = None
+        self._task = cocotb.start_soon(self._run())
+
+    def stop(self) -> int:
+        self._task.cancel()
+        if self._unknown is not None:
+            raise AssertionError(f"CTRL-MISSING AES-ERRSLV-PIPE-64: {self._unknown}")
+        return self.count
+
+    async def _run(self) -> None:
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            wvalid, wready = str(dut.m_axi_wvalid.value), str(dut.m_axi_wready.value)
+            aw = str(dut.iso_slv_aw_hs_probe_o.value)[-1 - ISO_AES_HOST]
+            if any(b not in ("0", "1") for b in (wvalid, wready, aw)):
+                self._unknown = (
+                    f"m_axi WVALID={wvalid} WREADY={wready}, AES host stage AW handshake={aw}; "
+                    "an unresolved sample cannot be counted"
+                )
+                return
+            if wvalid == "1" and wready == "1":
+                return
+            self.count += aw == "1"
 
 
 @pyuvm.test()
@@ -410,13 +533,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             f"CHK-WIDE-NONVAC FAIL: {len(self.compared)} of {total} apertures "
             f"compared ({', '.join(self.compared) or 'none'})"
         )
-        assert len(self.nonzero) >= MIN_NONZERO_APERTURES, (
-            "CHK-WIDE-NONVAC FAIL: only "
-            f"{len(self.nonzero)} aperture(s) compared a non-zero value "
-            f"({', '.join(self.nonzero) or 'none'}), below the floor of "
-            f"{MIN_NONZERO_APERTURES}. A compare of zero against zero passes "
-            "even if the path returned nothing, so this run would be green "
-            "without having tested re-beating."
+        zero = [name for name, _symbol in APERTURES if name not in self.nonzero]
+        assert not zero, (
+            f"CHK-WIDE-NONVAC FAIL: the golden reads zero at {', '.join(zero)}; the RDL "
+            "reset value of every pair in the table is non-zero, and a compare of zero "
+            "against zero passes even if the path returned nothing"
         )
         assert len(self.full_sensitive) >= MIN_FULL_SENSITIVE_APERTURES, (
             "CHK-WIDE-NONVAC FAIL: only "
@@ -458,17 +579,17 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         want = [(h << 32) | lo for lo, h in zip(golden, golden_hi)]
 
         distinct = len(set(want))
-        assert distinct >= 2, (
-            "CHK-WIDE-OUTSTANDING FAIL: the eight pairs produced only "
-            f"{distinct} distinct value(s), so a slot returning another slot's "
-            "data would compare equal and go unseen"
+        assert distinct == len(addrs), (
+            f"CHK-WIDE-OUTSTANDING FAIL: the {len(addrs)} pairs read {distinct} distinct "
+            f"value(s) ({' '.join(f'0x{v:016x}' for v in want)}); their RDL reset values "
+            "all differ, and two equal goldens hide a slot returning another slot's data"
         )
 
         # Non-blocking: every AR is presented before any R is consumed, so
         # all eight reads are in flight together. Awaiting each read in turn would retire
         # it before the next is issued, leaving nothing concurrent.
         axi = self.env.axi_agent.driver.axi
-        inflight = cocotb.start_soon(_ar_accepted_before_r())
+        inflight = cocotb.start_soon(_ars_before_r())
         events = [
             axi.init_read(address=a, length=8, size=SIZE_8B, arid=i) for i, a in enumerate(addrs)
         ]
@@ -495,18 +616,22 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 f"32 bits at a time are 0x{exp:016x}. With eight reads in flight "
                 "the path returned data that is not this transaction's."
             )
-        accepted = take_handshake(inflight)
-        assert accepted is not None and accepted >= len(addrs), (
-            f"CHK-WIDE-OUTSTANDING FAIL: s_axi accepted {accepted} AR(s) before the "
-            f"first R, not all {len(addrs)}; the reads were not in flight together"
+        accepted = take_handshake(inflight) or []
+        issued = _issued_ars(addrs)
+        assert sorted(accepted) == issued, (
+            f"CHK-WIDE-OUTSTANDING FAIL: before the first R, s_axi accepted the ARs "
+            f"{self._ars_txt(accepted)}, not the {len(issued)} issued reads "
+            f"{self._ars_txt(issued)}"
         )
 
         self.logger.info(
             "CHK-WIDE-OUTSTANDING PASS: %d concurrent 64-bit reads (%d ARs accepted "
-            "before the first R), distinct ids, each returned its own data (%d "
-            "distinct values across the set)",
+            "before the first R, arlen=%s arsize=%s), distinct ids, each returned its "
+            "own data (%d distinct values across the set)",
             len(addrs),
-            accepted,
+            len(accepted),
+            sorted({ar[2] for ar in accepted}),
+            sorted({ar[3] for ar in accepted}),
             distinct,
         )
 
@@ -516,7 +641,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         Integrity under concurrency, carried to every host path in the table:
         each read must return the whole-beat golden of that path's contract
         (both words, or ``{32'h0, low}`` at CSRNG and EDN), so an aperture answering a
-        concurrent read with zeros or stale data fails. A cross-wire between
+        concurrent read with zeros fails. A cross-wire between
         concurrent reads is not visible here, because every id reads the same
         word -- the entropy-source phase owns that case with distinct addresses.
         """
@@ -526,7 +651,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         want = lo if lane else (hi << 32) | lo
 
         axi = self.env.axi_agent.driver.axi
-        inflight = cocotb.start_soon(_ar_accepted_before_r())
+        inflight = cocotb.start_soon(_ars_before_r())
         events = [
             axi.init_read(address=addr, length=8, size=SIZE_8B, arid=i)
             for i in range(OUTSTANDING_DEPTH)
@@ -552,20 +677,23 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 f"@0x{addr:08x} returned 0x{got:016x}, expected 0x{want:016x} "
                 f"from the single-beat golden (low=0x{lo:08x} high=0x{hi:08x})"
             )
-        accepted = take_handshake(inflight)
-        assert accepted is not None and accepted >= OUTSTANDING_DEPTH, (
-            f"CHK-WIDE-SLOTS FAIL [{name}]: s_axi accepted {accepted} AR(s) before "
-            f"the first R, not all {OUTSTANDING_DEPTH}; the reads were not in "
-            "flight together"
+        accepted = take_handshake(inflight) or []
+        issued = _issued_ars([addr] * OUTSTANDING_DEPTH)
+        assert sorted(accepted) == issued, (
+            f"CHK-WIDE-SLOTS FAIL [{name}]: before the first R, s_axi accepted the ARs "
+            f"{self._ars_txt(accepted)}, not the {len(issued)} issued reads "
+            f"{self._ars_txt(issued)}"
         )
         self.slots_spread.append(name)
         self.logger.info(
             "CHK-WIDE-SLOTS PASS [%s]: %d concurrent 64-bit reads (%d ARs accepted "
-            "before the first R), distinct ids, each returned the whole beat "
-            "0x%016x (low=0x%08x high=0x%08x)",
+            "before the first R, arlen=%s arsize=%s), distinct ids, each returned the "
+            "whole beat 0x%016x (low=0x%08x high=0x%08x)",
             name,
             OUTSTANDING_DEPTH,
-            accepted,
+            len(accepted),
+            sorted({ar[2] for ar in accepted}),
+            sorted({ar[3] for ar in accepted}),
             want,
             lo,
             hi,
@@ -609,6 +737,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
     @staticmethod
     def _ar_ok(ar: dict[str, int] | None, base: int) -> bool:
         return ar is not None and ar["addr"] == base and ar["len"] == 0 and ar["size"] == SIZE_8B
+
+    @staticmethod
+    def _ars_txt(ars: list[tuple[int, int, int, int]]) -> str:
+        return "[" + " ".join(f"id{i}:0x{a:08x}/len{n}/size{s}" for i, a, n, s in ars) + "]"
 
     @staticmethod
     def _ar_txt(ar: dict[str, int] | None) -> str:
@@ -748,9 +880,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 value = entry[addr] ^ blk.field_mask(reg, AES_AUX_FIELD)
                 plan.append((name, addr, [value, value]))
                 continue
+            # Neither value is zero, the data of a path that answers zeros.
             mask = blk.mask(reg)
-            v_a = entry[addr] & mask
-            while v_a == entry[addr] & mask:
+            v_a = 0
+            while v_a in (0, mask, entry[addr] & mask):
                 v_a = rng.getrandbits(32) & mask
             keep = entry[addr] & ~mask
             plan.append((name, addr, [keep | v_a, keep | (~v_a & mask)]))
@@ -765,6 +898,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
 
         await open_ext_window(self, min(addrs), max(addrs) + 3, write=True)
         lines: list[str] = []
+        entry_reads: list = []
         n_rd = 0
         try:
             for name, addr, values in plan:
@@ -772,6 +906,15 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 writes: list = []
                 reads: list = []
                 if values[0] == values[1]:
+                    # The update writes 0, so reads of the non-zero entry value come first.
+                    for sb in rd_sets:
+                        rd = await self._sideband_one("rd", addr, sb)
+                        if rd.rdata != entry[addr] or not entry[addr]:
+                            raise AssertionError(
+                                f"CHK-WIDE-SIDEBAND-RD FAIL: {name} {rd.describe()} before the "
+                                f"writes, expected the entry value 0x{entry[addr]:08x}, non-zero"
+                            )
+                        entry_reads.append(rd)
                     # Shadowed: both writes form one update, then both reads.
                     for sb, value in zip(wr_sets, values, strict=True):
                         writes.append(await self._sideband_one("wr", addr, sb, value))
@@ -802,9 +945,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             )
 
         n_wr = 2 * len(plan)
+        n_rd += len(entry_reads)
         self.logger.info(
-            "CTRL-WIDE-SIDEBAND seen: %d writes and %d reads carried the drawn fields at the "
-            "m_axi handshake",
+            "CTRL-WIDE-SIDEBAND seen: %d writes and %d reads carried the issued address, "
+            "length 0, size 2 and the drawn fields at the m_axi handshake",
             n_wr,
             n_rd,
         )
@@ -815,8 +959,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             " | ".join(lines),
         )
         self.logger.info(
-            "CHK-WIDE-SIDEBAND-RD PASS: %d reads with complementary sideband sets answered OKAY",
+            "CHK-WIDE-SIDEBAND-RD PASS: %d reads with complementary sideband sets answered OKAY; "
+            "before the AES writes %d of them returned the non-zero entry value: %s",
             n_rd,
+            len(entry_reads),
+            " ; ".join(a.describe() for a in entry_reads),
         )
 
     async def _sideband_one(self, op: str, addr: int, sb: dict[str, int], wdata: int = 0):
@@ -835,15 +982,22 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
 
     async def _held(
         self,
+        tag: str,
         reads: list[tuple[int, int]],
         writes: list[tuple[int, int, int]],
         wsize: int = SIZE_4B,
         bus: str = BUS,
-    ) -> tuple[BusRecord, list, HeldWrites]:
-        """32-bit ``reads`` with R held, then ``wsize`` ``writes`` with W and B held, on ``bus``."""
+    ) -> tuple[BusRecord, list, HeldWrites, str]:
+        """32-bit ``reads`` with R held, then ``wsize`` ``writes`` with W and B held, on ``bus``.
+
+        The AR, AW and W handshakes on the pins must be the issued accesses, each
+        once and no other, in issue order; else CTRL-MISSING ``tag``. The last
+        item returned is their text for the CTRL line.
+        """
         drv = SepAbrBus(self).driver(bus)
         watch = AbrBusWatch((bus,))
         rec = watch.rec[bus]
+        pins = _AxPins(bus)
         watch.start()
         try:
             rd_evs = await held_reads(drv, rec, reads, length=4, size=SIZE_4B) if reads else []
@@ -856,23 +1010,49 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             )
         finally:
             watch.stop()
-        return rec, rd_evs, wr
+            pins.stop()
+        strb = (1 << (1 << wsize)) - 1
+        issued = {
+            "ar": [(i, a, 0, SIZE_4B) for a, i in reads],
+            "aw": [(i, a, 0, wsize) for a, i, _d in writes],
+            "w": [(d << 8 * (a % 8), strb << a % 8, 1) for a, _i, d in writes],
+        }
+        for ch, want in issued.items():
+            got = pins.seen[ch]
+            if got != want:
+                raise AssertionError(
+                    f"CTRL-MISSING {tag}: {bus} {ch} handshakes [{_pins_txt(ch, got)}], "
+                    f"issued [{_pins_txt(ch, want)}]"
+                )
+        pins_txt = " ".join(
+            f"{bus}_{ch}=[{_pins_txt(ch, got)}]" for ch, got in pins.seen.items() if got
+        )
+        return rec, rd_evs, wr, pins_txt
 
     @staticmethod
-    def _held_ctrl(tag: str, rec: BusRecord, wr: HeldWrites, *, reads: bool) -> str:
-        """CTRL-<tag>: the holds kept requests outstanding with the responses stalled."""
+    def _held_ctrl(
+        tag: str, rec: BusRecord, wr: HeldWrites, *, reads: bool, aw_ahead: int | None = None
+    ) -> str:
+        """CTRL-<tag>: the holds kept requests outstanding with the responses stalled.
+
+        ``aw_ahead`` is the AES host stage count of ``_AesAwAhead``, required to
+        reach two when given.
+        """
         ctrl = (
             f"ar_before_first_r={rec.ar_before_first_r} r_stall_clocks={rec.r_stall_cycles} "
             f"max_rd_outstanding={rec.max_rd_outstanding} aw_in_w_hold={wr.aw_in_w_hold} "
             f"w_in_w_hold={wr.w_in_w_hold} max_wr_outstanding={rec.max_wr_outstanding} "
             f"wr_in_b_hold={wr.wr_in_b_hold} b_stall_clocks={rec.b_stall_cycles}"
         )
+        if aw_ahead is not None:
+            ctrl += f" aes_host_aw_in_w_hold={aw_ahead}"
         rd_ok = not reads or (rec.ar_before_first_r >= 2 and rec.r_stall_cycles > 0)
         wr_ok = (
             wr.aw_in_w_hold >= 1
             and wr.w_in_w_hold == 0
             and wr.wr_in_b_hold >= 2
             and rec.b_stall_cycles > 0
+            and (aw_ahead is None or aw_ahead >= 2)
         )
         if not (rd_ok and wr_ok):
             raise AssertionError(
@@ -880,6 +1060,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 + ("at least two reads accepted before the first R with R held, " if reads else "")
                 + "at least one AW and no W handshake while W was held, and at least two "
                 "writes outstanding at the end of the B hold with B stalled"
+                + (
+                    ""
+                    if aw_ahead is None
+                    else ", and at least two AW handshakes at the AES host stage while W was held"
+                )
             )
         return ctrl
 
@@ -904,9 +1089,30 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             first = -(-row.past_from // step) * step
             slots = (row.end + 1 - first) // step
             bit0 = sum(1 << (32 * k) for k in range(step // 4))
+            # A write that also lands at its offset modulo the AES extent moves
+            # a graded register only from an address above one, so one of the
+            # writes covers such a word.
+            span = row.past_from - row.base
+            graded = {sym(n) - row.base: n for n in AES_ALIAS_TARGETS}
+            aliased = rng.randrange(AES_PIPE_DEPTH)
+            alias = (
+                row.base
+                + rng.choice(list(graded))
+                + span * rng.randrange(1, (row.end + 1 - row.base) // span)
+            )
             writes = [
-                (first + step * rng.randrange(slots), i, rng.getrandbits(8 * step) & ~bit0)
+                (
+                    alias // step * step if i == aliased else first + step * rng.randrange(slots),
+                    i,
+                    rng.getrandbits(8 * step) & ~bit0,
+                )
                 for i in range(AES_PIPE_DEPTH)
+            ]
+            targets = [
+                f"{graded[(w - row.base) % span]}@0x{w:08x}/id{i}"
+                for a, i, _d in writes
+                for w in range(a, a + step, 4)
+                if w >= row.past_from and (w - row.base) % span in graded
             ]
             exp = [
                 [expected_unbacked(w, "w") for w in range(a, a + step, 4)] for a, _i, _d in writes
@@ -915,7 +1121,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             # only when idle, which GUARD-AES-IDLE established
             # (vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl:39-46,
             # vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson:546).
-            iv = [rng.randrange(1, WORD_MASK + 1) for _ in iv_addrs]
+            iv = [rng.getrandbits(32) | 1 for _ in iv_addrs]
             for a, v in zip(iv_addrs, iv, strict=True):
                 await self._wr(a, v)
             data_words = [
@@ -925,10 +1131,12 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             lock_got = before[AES_SNAPSHOT.index(AES_LOCK)]
             seed_line = (
                 f"CTRL_AUX_REGWEN=0x{lock_got:08x}/0x{AES_LOCK_RESET:08x} "
-                f"data_bit0={sorted({w & 1 for w in data_words})}"
+                f"data_bit0={sorted({w & 1 for w in data_words})} "
+                f"alias_targets={','.join(targets) or 'none'}"
             )
             if (
-                lock_got != AES_LOCK_RESET
+                not targets
+                or lock_got != AES_LOCK_RESET
                 or AES_LOCK_RESET & 1 == 0
                 or any(w & 1 for w in data_words)
             ):
@@ -956,16 +1164,20 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             )
             if bus == EXT_BUS:
                 await open_ext_window(self, sym(AES_WIDE_PAIR), row.end, write=True)
+            ctrl_tag = "AES-ERRSLV-PIPE" + (f"-{tag}" if tag else "")
+            aw_ahead = None
             try:
                 if bus == EXT_BUS:
                     await self._aes_wide_write_ctrl(rng, before)
-                rec, _rd, wr = await self._held([], writes, wsize, bus)
+                    ahead = _AesAwAhead()
+                rec, _rd, wr, pins_txt = await self._held(ctrl_tag, [], writes, wsize, bus)
+                if bus == EXT_BUS:
+                    aw_ahead = ahead.stop()
             finally:
                 if bus == EXT_BUS:
                     await SepInboundFilter(self).disable_all()
-            ctrl_tag = "AES-ERRSLV-PIPE" + (f"-{tag}" if tag else "")
-            ctrl = self._held_ctrl(ctrl_tag, rec, wr, reads=False)
-            self.logger.info("CTRL-%s seen: %s", ctrl_tag, ctrl)
+            ctrl = self._held_ctrl(ctrl_tag, rec, wr, reads=False, aw_ahead=aw_ahead)
+            self.logger.info("CTRL-%s seen: %s %s", ctrl_tag, ctrl, pins_txt)
 
             after = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
             fails = [
@@ -1007,7 +1219,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         held = before[lo_at : lo_at + 2]
         halves: list[int] = []
         while len(halves) < 2:
-            v = rng.randrange(1, WORD_MASK + 1)
+            v = rng.getrandbits(32) | 1
             if v not in held and v not in halves:
                 halves.append(v)
         lo, hi = halves
@@ -1085,7 +1297,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         port = taps["PR-TRNG"]
         mark = port.mark()
         try:
-            rec, rd_evs, wr = await self._held(reads, writes)
+            rec, rd_evs, wr, pins_txt = await self._held("TRNG-PIPE", reads, writes)
         finally:
             seen = mon.expected_decerr_seen - seen0
             mon.release_expected_decerr(n_err - seen)
@@ -1105,7 +1317,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                     f"[{','.join(f'0x{o:03x}' for o in want)}]"
                 )
             ctrl += f" port_{ch}={len(got)} port_{ch}_offsets={txt}"
-        self.logger.info("CTRL-TRNG-PIPE seen: %s", ctrl)
+        self.logger.info("CTRL-TRNG-PIPE seen: %s %s", ctrl, pins_txt)
 
         fails = []
         for (addr, aid), ev in zip(reads, rd_evs, strict=True):

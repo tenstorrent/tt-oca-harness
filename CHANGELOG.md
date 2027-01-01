@@ -11,6 +11,12 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Changed
 
+- The SEP watchdog, Secure DMA, AES, HMAC, KMAC and OTBN register bridges
+  answer a write with no byte strobe set with OKAY and do not write the
+  register. Such a write is the unstrobed half of an 8-byte write that
+  selects only one 32-bit register. These bridges answered it with SLVERR,
+  set the block bit of `PERIPH_BUS_ERR_STATUS` or
+  `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt (#4426).
 - Vendored caliptra-rtl pins caliptra-rtl-fork `main` at `d5105c61` for both
   the key-vault subset and the i3c-core copy, and both `patches/` directories
   are empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
@@ -29,6 +35,26 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Fixed
 
+- A write to an SMC or SEP register behind a 64-bit to 32-bit converter could
+  get the DECERR or SLVERR response of an earlier write, also one of another
+  manager, when at least three writes were in flight. In the SMC, a core store
+  to an unmapped address during a DMA to registers made later stores to valid
+  registers report an error, and the bus-error unit of another core could
+  record it. An error in the first part of a burst of more than 128 beats of
+  64 bits was lost, and the burst answered OKAY. Each write now gets the
+  errors of its own accesses only. The vendored axi revision has the
+  `axi_dw_downsizer` fix of pulp-platform/axi#451 (#4666).
+- The first full 8-byte write to an SMC scratchpad bank after an uncore reset
+  could raise `smc_ras_o.cluster_ded` with no memory error, and the flag then
+  stayed high until a read of that bank. One of the two read-data registers of
+  the bank had no reset, so the write moved its power-up value, or the last word
+  read before the reset, into the error check. Both registers now reset to 0
+  (#4646).
+- A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
+  held a stall that the pad-57 strap also requested, could release boot stall
+  until the next primary reset. The override select and value now cross into
+  the SMC clock on their own synchronizers, and boot stall releases only on a
+  selection that reads 0 on two consecutive SMC clocks (#4517).
 - The entropy source repetition-count test counted the first sample after it
   started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
   `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
@@ -48,6 +74,43 @@ ports) may change in any release; the notes list what an adopter must change.
   with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
   Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
   (#3742).
+- A later-chunk start of the SEP secure DMA, `GO` with `INITIAL_TRANSFER`
+  clear, that was refused for a configuration error with bytes left still
+  moved the source and destination address by one beat. After software
+  corrected the error, the next chunk started one beat late, and the image and
+  the digest were wrong. A refused start now captures no address, and the next
+  chunk continues where the last one ended. Vendored OpenTitan takes the
+  address capture condition of tenstorrent/tt-opentitan#6 (#4726).
+- A chunk of the SEP secure DMA that started after software changed
+  `TRANSFER_WIDTH`, with incrementing addresses and `WRAP` clear, began at the
+  wrong byte: the address stepped by the new width, not by the width of the
+  previous transaction. The copied data could be wrong and no error was
+  reported. The chunk now continues at the next byte, provided that the size of
+  the previous chunk is a multiple of its width. If the next byte is not aligned
+  to the new width, the start ends in an address error and moves no data. A
+  misaligned value in an address register that the chunk does not use no longer
+  gives an address error. Vendored OpenTitan takes the transaction width change
+  of lowRISC/opentitan#33218 from tenstorrent/tt-opentitan#7 (#4742).
+- The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
+  `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
+  full address (#4662).
+- The Bus Error Unit service sequence in the Programmer's Guide lost an error of
+  another type that arrived between the read and the clear of `ACCRUED_ENABLE`.
+  The sequence now clears `CAUSE` first and reads it again at the end (#4662).
+- An SMC DMA launch with `COMPUTE_CFG.COMPUTE_ENABLE` set and `COMPUTE_OP` 0 made
+  an assertion of the vendored iDMA fail in simulation, though the copy was
+  correct. The register frontend now launches it as a plain copy, without the
+  compute enable. The registers keep the written value (#4709).
+- Documentation: the Technical Reference Manual PDF builds again, so the
+  download of the current documentation no longer gives a 404 error. The SMC
+  fabric and GPIO chapters now include the wrapper maps of the alias remap,
+  output remap, filter and GPIO interface registers, which give the offset of
+  each region, filter entry or pad. The documentation check of a pull request
+  now fails when a PDF does not build (#4734).
+- An SMC DMA read of `NEXT_ID_0` in the cycle the engine accepted a pending
+  launch started a second transfer that reused the ID of the accepted command,
+  so two transfers showed one ID. A read while a launch is pending now starts
+  nothing (#4699).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
@@ -429,6 +492,15 @@ This patch release carries interface changes. Before you update from 0.8.0:
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
   `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
+
+- An I3C controller ENTDAA with three or more targets gave the third and later
+  targets the address of DAT entry `DEV_INDEX + 1`, the second target's, because
+  the DAT index did not advance after each assignment; each target now gets the
+  address of its own entry (#4722). A NACK on the `7E/W` that starts ENTDAA left
+  the command without a response; it now ends with an `ADDRESS_HEADER` error
+  response, queued on the NACK before the HDR exit (#4723). Vendored i3c-core now pins tt-i3c-core
+  `d1cdb2e0`, which also takes the separate edge detection of the interrupt
+  source and its force bit.
 
 - The documentation build fetched its UI bundle from a pinned job artifact that
   the hosting service had since expired, so every build failed; it now fetches

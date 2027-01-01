@@ -9,13 +9,8 @@ reference model ``env.sep_filter_model``, written from
 ``hw/ip/axi_filter/doc/index.adoc`` ("Instances", "Match, Then Permit",
 "Address Range Granule", "Blocked Transactions"),
 ``hw/ip/axi_filter/regs/gen/adoc/filter_ctrl.adoc`` and
-``hw/sys/smc/doc/assets/smc-traffic-filters.svg`` (``src_id`` against
-AxUSER[3:0]). No TRM sentence names the source-ID carrier; that figure is the
-approved source for it (approved exception "Source ID carrier", recorded
-with its scope, approved-against revisions and review trigger as the stand-in
-entry ``sep-standin-src-id-carrier`` of ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``;
-see also the specification-question row "Source ID carrier of an inbound
-request" of ``hw/sys/sep/dv/docs/SEP_VPLAN.adoc``). The model reads only the programmed
+``doc/integrator/src/smu-composition.adoc:215-217`` and ``:243-247``
+(``src_id`` against AxUSER[3:0]). The model reads only the programmed
 entry fields and the probe attributes.
 
 Address sources:
@@ -43,7 +38,7 @@ Legs:
   equal to the drawn value at its s_axi handshake, read SEP's source ID off
   PR-OUT (graded as one value for both and equal to SEP's ID,
   0xF, ``doc/integrator/src/smu-composition.adoc`` SEP row, with the reserved
-  AxUSER[11:4] 0, ``smu-composition.adoc:212-213``: CHK-FILT-SRC-ID),
+  AxUSER[11:4] 0, ``smu-composition.adoc:237-238``: CHK-FILT-SRC-ID),
   and the exact and
   mismatch cells then take that ID as stimulus, so they grade that the
   outbound filter matches ``src_id`` against the replaced AxUSER[3:0];

@@ -8,6 +8,9 @@ sep_drbg_axil_concurrent_base for the checks.
 
 AW handshakes first, then AR arrives while W is still outstanding: the
 partially-committed aw_pending_q=1 / w_pending_q=0 state.
+
+A second leg grades a write and a read that handshake in one clock: the read is
+served first and the held write lands.
 """
 
 from __future__ import annotations

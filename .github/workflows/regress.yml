@@ -90,7 +90,7 @@ jobs:
         include:
           - dut: dtp
             # `--target default` builds only the default model and skips the
-            # tests that name only the `bsr_disabled` target.
+            # tests that name only other targets.
             items: all
             extra-args: --target default
             reseed: 1
@@ -202,6 +202,11 @@ jobs:
             reseed: 1
             coverage: false
             runner: ubuntu-latest
+          - dut: prim_axi_to_axil_dw
+            items: all
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
           - dut: prim_refclk_count_w_cdc
             items: all
             reseed: 1
@@ -258,10 +263,19 @@ jobs:
         include:
           - dut: dtp
             # `--target default` builds only the default model and skips the
-            # tests that name only the `bsr_disabled` target.
+            # tests that name only other targets.
             items: all
             extra-args: --target default
             reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: dtp
+            # The build with JTAG_TEST_RST_BYPASS_ENABLE = 1, and the one test that
+            # runs on it. Its own row because each target is its own model build.
+            items: dtp_jtag_test_rst_bypass_test
+            extra-args: --target test_rst_bypass
+            label: test_rst_bypass
+            reseed: 5
             coverage: false
             runner: ubuntu-latest
           - dut: sep
@@ -271,6 +285,15 @@ jobs:
             runner: ubuntu-latest
           - dut: smu
             items: hosted
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            # The build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1 and
+            # JTAG_TEST_RST_BYPASS_ENABLE = 1. Its two tests use `elaboration`
+            # firmware, as every leaf of `hosted` does.
+            items: test_rst_bypass
+            label: test_rst_bypass
             reseed: 1
             coverage: false
             runner: ubuntu-latest
@@ -356,6 +379,11 @@ jobs:
             coverage: false
             runner: ubuntu-latest
           - dut: prim_axil_addr_demux
+            items: all
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: prim_axi_to_axil_dw
             items: all
             reseed: 1
             coverage: false

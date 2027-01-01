@@ -111,6 +111,41 @@ MSG_BANK = BANKS[7]
 N_SHARE_WORDS = sum(2 * b.words for b in BANKS)
 assert N_SHARE_WORDS == 136, N_SHARE_WORDS
 
+
+def _share_tap() -> dict[tuple[int, int], int]:
+    """(bank bit, share) -> first bit of its words in ``km_share_nonzero_o``.
+
+    Layout of the tap (``tb/sep_tb_signal_list.svh``, KM-SHARE): the banks in
+    this order from bit 0, in each bank share 0 then share 1, word 0 first.
+    """
+    out, at = {}, 0
+    for name in ("hmac", "kmac", "aes", "otbn", *(b.name for b in BANKS if b.engine == "abr")):
+        b = next(x for x in BANKS if x.name == name)
+        for share in (0, 1):
+            out[b.bit, share] = at
+            at += b.words
+    return out
+
+
+SHARE_TAP = _share_tap()
+ALL_SHARE_WORDS = (1 << N_SHARE_WORDS) - 1
+
+
+def share_mask(bit: int, share: int) -> int:
+    """The ``km_share_nonzero_o`` bits of one share of one bank."""
+    return ((1 << BANKS[bit].words) - 1) << SHARE_TAP[bit, share]
+
+
+def share_word_names(vec: int) -> list[str]:
+    """``<bank>.s<share>[<word>]`` of each bit set in a ``km_share_nonzero_o`` vector."""
+    return [
+        f"{BANKS[bit].name}.s{share}[{i}]"
+        for (bit, share), at in SHARE_TAP.items()
+        for i in range(BANKS[bit].words)
+        if (vec >> (at + i)) & 1
+    ]
+
+
 # Engines of the reset leg and the banks behind each (SW_RESET_N bit names).
 ENGINES = ("otbn", "aes", "hmac", "kmac", "abr")
 ENGINE_BANKS = {e: sum(1 << b.bit for b in BANKS if b.engine == e) for e in ENGINES}
@@ -182,7 +217,8 @@ class SingleShare:
     """One single-share instance on the AES bank.
 
     ``pre`` holds the two shares written before the Key Manager wipe (every
-    word non-zero), ``share`` the share written after it (0 or 1) with
+    word non-zero; the second instance has the complement of the first),
+    ``share`` the share written after it (0 or 1) with
     ``key``, and ``pt`` the plaintext block.
     """
 
@@ -212,6 +248,15 @@ class Plan:
     single_share: tuple[SingleShare, SingleShare]
     both_shares: BothShares
 
+    def wipe_fill(self, leg: int) -> dict[int, tuple[tuple[int, ...], tuple[int, ...]]]:
+        """Shares of all banks before the wipe of single-share instance ``leg``.
+
+        Instance 1 writes the bitwise complement of instance 0, so each stored
+        bit is 1 before one of the two wipes.
+        """
+        shares = self.shares if leg == 0 else {b: _complement(s) for b, s in self.shares.items()}
+        return {**shares, AES_BANK.bit: self.single_share[leg].pre}
+
     def msg_stage(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
         """Message shares of each staging: share0 the drawn MLKEM_MSG share0,
         share1 = share0 XOR the encapsulation message, so the two shares XOR to
@@ -231,11 +276,12 @@ def draw_plan(seed: int) -> Plan:
         for _ in range(2):
             words = []
             for _ in range(b.words):
-                # Non-zero and pairwise different over all 136 words, which
-                # includes the contract rule for the first share of each bank.
+                # Non-zero, not all-ones (the complement is a wipe fill too) and
+                # pairwise different over all 136 words, which includes the
+                # contract rule for the first share of each bank.
                 while True:
                     w = rng.getrandbits(32)
-                    if w != 0 and w not in used:
+                    if w not in (0, WORD) and w not in used:
                         break
                 used.add(w)
                 words.append(w)
@@ -250,11 +296,11 @@ def draw_plan(seed: int) -> Plan:
     # run on every seed; the seed draws which one runs first.
     first = rng.randrange(0, 2)
     legs = []
-    for share in (first, 1 - first):
-        pre = (_nonzero_words(rng, AES_BANK.words), _nonzero_words(rng, AES_BANK.words))
+    pre = (_nonzero_words(rng, AES_BANK.words), _nonzero_words(rng, AES_BANK.words))
+    for share, fill in ((first, pre), (1 - first, _complement(pre))):
         key = _nonzero_words(rng, AES_BANK.words)
         pt = tuple(rng.getrandbits(32) for _ in range(AES_PT_WORDS))
-        legs.append(SingleShare(share, pre, key, pt))
+        legs.append(SingleShare(share, fill, key, pt))
     t0 = _nonzero_words(rng, AES_BANK.words)
     tkey = _nonzero_words(rng, AES_BANK.words)
     tpt = tuple(rng.getrandbits(32) for _ in range(AES_PT_WORDS))
@@ -262,11 +308,19 @@ def draw_plan(seed: int) -> Plan:
     return Plan(seed, shares, tuple(order), tuple(engines), idle, (legs[0], legs[1]), both)
 
 
+def _complement(
+    shares: tuple[tuple[int, ...], tuple[int, ...]],
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    s0, s1 = shares
+    return tuple(w ^ WORD for w in s0), tuple(w ^ WORD for w in s1)
+
+
 def _nonzero_words(rng: SepSeededRng, n: int) -> tuple[int, ...]:
+    """``n`` words that are not 0 and whose complement is not 0."""
     words = []
     for _ in range(n):
         w = 0
-        while w == 0:
+        while w in (0, WORD):
             w = rng.getrandbits(32)
         words.append(w)
     return tuple(words)

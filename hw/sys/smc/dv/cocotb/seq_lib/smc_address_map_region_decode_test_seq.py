@@ -19,7 +19,9 @@ Regions the SEP_IN port cannot reach in this bench are named in the log and
 left open, not claimed: the PLIC and CLINT/BEU windows lie outside the local and
 global apertures at the fixed 16 MiB ``REGION_SIZE`` and answer DECERR (see
 ``smc_cluster_beu_test`` and ``smc_region_size_plic_clint_beu_decode_test``), the
-debug-module region has no register in the generated map, and the remap
+Debug Module hart interface is reached by the CPU cluster's harts only (an
+inbound read of its first word must answer DECERR with the read data the
+generated memory map gives for it), and the remap
 regions are outbound-path apertures with no inbound decode pinned by the
 specification.
 """
@@ -81,10 +83,18 @@ WDT3_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_CMP_BASE_ADDR")
 _WDT_STRIDE = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_BASE_ADDR") - smc_addr(
     "SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR"
 )
-# First address past the last WDT instance. No block in the generated map
-# starts there (the next one is the reset unit at +0x2000), so the error slave
-# must answer.
-WDT_REGION_BEYOND = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR") + _WDT_STRIDE
+# The page after the watchdog instances is the Debug Module hart interface. The
+# generated memory map (`regs/gen/adoc/memory_map.adoc`) says "Only the harts of
+# the CPU cluster reach this region; SMC bus initiators outside the cluster do
+# not", and gives the response and the read data such an access gets at every
+# address of the aperture.
+DEBUG_MODULE_BASE = smc_addr("SMC_TOP_DEBUG_MODULE_BASE_ADDR")
+assert DEBUG_MODULE_BASE == (
+    smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR") + _WDT_STRIDE
+), "the Debug Module hart interface no longer starts where the watchdog instances end"
+((_, _DEBUG_MODULE_HOLE),) = _component_row("debug_module")["hole_responses"]
+assert _DEBUG_MODULE_HOLE["rresp"] == "DECERR", _DEBUG_MODULE_HOLE
+DEBUG_MODULE_RDATA = _DEBUG_MODULE_HOLE["rdata"]
 
 # --- system control: reset unit + misc wrap ----------------------------------------
 RESET_UNIT_SS_WARM = smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_WARM_RESET_N_BASE_ADDR")
@@ -283,11 +293,16 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
     async def _region_wdt(self) -> None:
         await self.read_reset("WDT_REGION_BASE_CORE0_CMP", WDT0_CMP, WDT_CMP_REG_DEFAULT)
         await self.read_reset("WDT_REGION_TOP_CORE3_CMP", WDT3_CMP, WDT_CMP_REG_DEFAULT)
-        await self.read_decerr("WDT_REGION_BEYOND", WDT_REGION_BEYOND)
+        got = await self.read_decerr("DEBUG_MODULE_BASE", DEBUG_MODULE_BASE) & 0xFFFF_FFFF
+        assert got == DEBUG_MODULE_RDATA, (
+            f"DEBUG_MODULE_BASE @ 0x{DEBUG_MODULE_BASE:08x}: DECERR with read data 0x{got:x}, "
+            f"the generated memory map gives 0x{DEBUG_MODULE_RDATA:x}"
+        )
         self.close_cell(
             "wdt-region",
             f"CORE0 CMP @0x{WDT0_CMP:08x} and CORE3 CMP @0x{WDT3_CMP:08x} both read the "
-            f"generated reset 0x{WDT_CMP_REG_DEFAULT:x}; 0x{WDT_REGION_BEYOND:08x} answered DECERR",
+            f"generated reset 0x{WDT_CMP_REG_DEFAULT:x}; the first word past them, "
+            f"0x{DEBUG_MODULE_BASE:08x}, answered DECERR with read data 0x{got:08x}",
         )
 
     async def _region_system_control(self) -> None:
@@ -610,16 +625,17 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         sb = self.env.scoreboard
         value_checks_before = sb.sys_axi_value_checks_seen
         # The SEP_IN monitor flags any DECERR it was not told to expect; these
-        # seven are the intended error-slave probes: three in pages no block
-        # owns (past the WDT instances, after the eFuse wrapper's page and
-        # below the fabric control registers); two in the adopter window,
+        # seven are the intended error-slave probes: the Debug Module hart
+        # interface, which only the harts reach; two in pages no block owns
+        # (after the eFuse wrapper's page and below the fabric control
+        # registers); two in the adopter window,
         # answered by its terminator (the supplementary base, since this bench
         # attaches no supplementary device, and the first word past the straps
         # block); and two past the generated extents of the GPIO and misc-wrap
         # blocks.
         self.env.axi_monitor.expected_decerr_addrs.update(
             {
-                WDT_REGION_BEYOND,
+                DEBUG_MODULE_BASE,
                 SECDFT_REGION_BEYOND,
                 FABRIC_CTRL_BEYOND,
                 EXTERNAL_SUPPLEMENTARY_BASE,
@@ -657,8 +673,9 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         )
         self.close_cell(
             "beyond-region-does-not",
-            f"0x{WDT_REGION_BEYOND:08x}, 0x{SECDFT_REGION_BEYOND:08x} and 0x{FABRIC_CTRL_BEYOND:08x} "
-            f"(no generated-map block, no crossbar rule) each answered DECERR",
+            f"0x{DEBUG_MODULE_BASE:08x} (a region only the harts reach), "
+            f"0x{SECDFT_REGION_BEYOND:08x} and 0x{FABRIC_CTRL_BEYOND:08x} (no unit in the "
+            f"generated map) each answered DECERR",
         )
         self.close_cell(
             "periph-32bit-address",
@@ -685,9 +702,9 @@ class smc_address_map_region_decode_test_seq(SmcDecodeProbeSeq):
         )
         self.leave_open(
             "debug-region",
-            "the generated map declares no register between the WDT instances and the reset unit; "
-            f"0x{WDT_REGION_BEYOND:08x} answered DECERR, so the debug-module region of the "
-            "memmap prose has no inbound decode to prove",
+            "only the harts of the CPU cluster reach the Debug Module hart interface at "
+            f"0x{DEBUG_MODULE_BASE:08x} (generated memory map); the inbound read of its first "
+            "word answered DECERR, so its registers cannot be read from SEP_IN",
         )
         self.leave_open(
             "remap-region",

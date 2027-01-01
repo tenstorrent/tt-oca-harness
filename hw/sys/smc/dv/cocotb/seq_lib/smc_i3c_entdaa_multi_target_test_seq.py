@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""ENTDAA on I3C0 with two targets, then a private write to each.
+"""ENTDAA on I3C0 with no target, then with two, then a private write to each.
 
-The single-instance bench has no I3C target, so every transfer the other I3C
-leaves queue ends in an address NACK. This leaf puts two pin-level targets on
-the I3C0 bus (`smc_i3c_target_model.py`) and runs the dynamic address
-assignment the MIPI I3C Basic specification defines for a bus with several
-targets.
+This leaf puts two pin-level targets on the I3C0 bus
+(`smc_i3c_target_model.py`) and runs the dynamic address assignment the MIPI
+I3C Basic specification defines for a bus with several targets.
 
 I3C0 is brought up as the active controller the way
 `smc_i3c_private_write_test_seq.py` does. DAT entries 0 and 1 are preloaded
@@ -14,8 +12,26 @@ with two different dynamic addresses, one with each value of the parity bit,
 and one Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0,
 `dev_count` 2) is queued on the PIO `COMMAND_PORT`.
 
+Before that, the same command runs on the bus with no target on it, so nothing
+acknowledges the broadcast header `7'h7E` with RnW = 0 that opens the procedure.
+The DAT has no reset value, so entries 0 and 1 are already programmed, with the
+same two addresses, before this first command is queued.
+A private write is queued behind it while `PIO_CONTROL.RS` is 0, so both commands
+wait in the queue when the controller starts.
+
 What must hold, and where it comes from:
 
+* The unanswered ENTDAA ends by itself: `CHANGELOG.md` states that a NACK on the
+  `7E/W` header gives an `ADDRESS_HEADER` error response. The response must carry
+  that status and the command's TID. Its data length is printed, not compared: no
+  document in the repository gives it for this error. The HDR Exit Pattern (four
+  SDA falls with SCL held low) must be on the bus once, after the unanswered
+  header and before its STOP. The patterns and STOPs seen when the response was read
+  are printed, not compared.
+* The write queued behind it then runs with no write to `HC_CONTROL`: its own
+  header is the next one on the bus and its response is an address NACK with its
+  own TID. The two headers are the only ones, each followed by one STOP, and no
+  CCC byte is sent.
 * The two targets share the upper 44 bits of their Provisional ID, so both
   drive the bus through most of the first round and the arbitration is decided
   by the open-drain bus: the lower ID wins the first round and takes the
@@ -57,6 +73,7 @@ from cocotb.triggers import ClockCycles, RisingEdge
 from .smc_addr_map import _REPO, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_i3c_private_write_test_seq import (
+    _PIO_CONTROL,
     CMD_DEV_INDEX_SHIFT,
     CMD_TID_SHIFT,
     CMD_TOC,
@@ -97,6 +114,8 @@ CMD_DEV_COUNT_SHIFT = 26
 #: HCI response descriptor: DATA_LENGTH[15:0]; ERR_STATUS 0 is success.
 RESP_LENGTH_MASK = 0xFFFF
 ERR_SUCCESS = 0x0
+#: HCI ERR_STATUS of a broadcast header no target acknowledged.
+ERR_ADDRESS_HEADER = 0x4
 
 #: The two targets. The Provisional IDs differ only in their low four bits.
 TARGET_LOW = dict(name="low", pid=0x0246_8ACE_1357, bcr=0x01, dcr=0x5A)
@@ -110,6 +129,13 @@ assert [odd_parity(a) for a in DYNAMIC_ADDRS] == [0, 1]
 WRITE_BYTES = (0xA5, 0x3C)
 UNASSIGNED_BYTE = 0x77
 TID_ENTDAA = 0x9
+#: The ENTDAA no target answers and the private write queued behind it.
+TID_ENTDAA_NO_TARGET = 0x6
+TID_WRITE_BEHIND = 0xB
+#: Core clocks the bus is watched after the last STOP.
+SETTLE_CYCLES = 2000
+#: PIO_CONTROL with the queues enabled and RS clear: commands wait in the queue.
+PIO_HELD = _PIO_CONTROL["ENABLE"]
 
 _DCT_RDL = (
     _REPO
@@ -326,9 +352,80 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
         self.model = SmcI3cTargetModel([self.low, self.high])
         self.gate = I3c0PadGate()
         self.entdaa_resp = 0
+        self.no_target_resps: tuple[int, int] = (0, 0)
+        self.no_target_trace = ""
+        self.exits_stops_at_response = (0, 0)
         self.write_resps: list[int] = []
         self.unassigned_resp = 0
         self.dct: list[dict[str, int]] = []
+
+    async def header_nack(self) -> None:
+        """ENTDAA on a bus without a target, with a private write queued behind it."""
+        inst = self.INST
+        bus = SmcI3cTargetModel([])
+        # Bench precondition: the DAT has no reset value, and the ENTDAA below names entries 0
+        # and 1, so both hold the addresses assign() uses before the command is queued.
+        for entry, addr in enumerate(DYNAMIC_ADDRS):
+            await self.set_dynamic_address(inst, entry, addr)
+        await self.set_dynamic_address(inst, UNASSIGNED_ENTRY, UNASSIGNED_ADDR)
+        await self.csr_write(f"I3C{inst}_PIO_HOLD", _pio("PIO_CONTROL", inst), PIO_HELD)
+        bus.start()
+        await self.queue(
+            inst,
+            "ENTDAA_NO_TARGET",
+            entdaa_command(0, len(DYNAMIC_ADDRS), TID_ENTDAA_NO_TARGET),
+        )
+        await self.queue(
+            inst,
+            "WR_BEHIND",
+            _immediate_write(UNASSIGNED_ENTRY, TID_WRITE_BEHIND, UNASSIGNED_BYTE),
+        )
+        assert bus.starts == 0, (
+            f"I3C{inst}: {bus.starts} START conditions with PIO_CONTROL.RS 0; both commands have "
+            f"to be in the queue before the first one runs"
+        )
+        await self.csr_write(f"I3C{inst}_PIO_RELEASE", _pio("PIO_CONTROL", inst), PIO_RUN)
+        entdaa = await self.response(inst, "ENTDAA_NO_TARGET")
+        exits_stops_at_response = (len(bus.hdr_exits), bus.stops)
+        err, resp_tid, _length = response_fields(entdaa)
+        assert (err, resp_tid) == (ERR_ADDRESS_HEADER, TID_ENTDAA_NO_TARGET), (
+            f"I3C{inst}: the ENTDAA no target acknowledged came back as 0x{entdaa:08x}: error "
+            f"status 0x{err:x}, TID {resp_tid}; it reports ADDRESS_HEADER "
+            f"(0x{ERR_ADDRESS_HEADER:x}) with TID {TID_ENTDAA_NO_TARGET}. Bus: {bus.trace()}"
+        )
+        behind = await self.response(inst, "WR_BEHIND")
+        err, resp_tid, _length = response_fields(behind)
+        assert (err, resp_tid) == (ERR_NACK, TID_WRITE_BEHIND), (
+            f"I3C{inst}: the write queued behind the unanswered ENTDAA came back as "
+            f"0x{behind:08x}: error status 0x{err:x}, TID {resp_tid}; no target holds "
+            f"0x{UNASSIGNED_ADDR:02x}, so it reports NACK (0x{ERR_NACK:x}) with TID "
+            f"{TID_WRITE_BEHIND}. Bus: {bus.trace()}"
+        )
+        for _ in range(POLL_LIMIT):
+            if bus.stops >= 2:
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
+        # Longer than the bus-available time, so a further START would be seen.
+        await ClockCycles(cocotb.top.clk_smc_i, SETTLE_CYCLES)
+        await bus.stop()
+        headers = [(h.addr, h.rnw) for h in bus.headers]
+        assert headers == [(BROADCAST_ADDR, 0), (UNASSIGNED_ADDR, 0)], (
+            f"I3C{inst}: headers on the bus without a target: {bus.trace()}; the ENTDAA sends "
+            f"7e/W and ends, then the write sends {UNASSIGNED_ADDR:02x}/W"
+        )
+        assert (bus.starts, bus.stops, bus.cccs) == (2, 2, []), (
+            f"I3C{inst}: {bus.starts} STARTs, {bus.stops} STOPs and broadcast bytes "
+            f"{[hex(c) for c in bus.cccs]} on the bus without a target; each of the two "
+            f"commands is one START, one unanswered header and one STOP"
+        )
+        assert bus.hdr_exits == [(1, 0)], (
+            f"I3C{inst}: HDR Exit Patterns on the bus without a target, as (headers, STOPs) "
+            f"before each: {bus.hdr_exits}; one follows the unanswered 7e/W and precedes its STOP, "
+            f"and the write sends none"
+        )
+        self.no_target_resps = (entdaa, behind)
+        self.exits_stops_at_response = exits_stops_at_response
+        self.no_target_trace = bus.trace()
 
     async def assign(self) -> None:
         """Preload the DAT, run ENTDAA and check the response, the DCT and the targets."""
@@ -438,8 +535,24 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
     async def body(self) -> None:
         inst = self.INST
         await self.bring_up(inst)
-        self.model.start()
         self.gate.start()
+        await self.header_nack()
+        cocotb.log.info(
+            "CHK-I3C-ENTDAA-HEADER-NACK: ENTDAA on I3C0 with no target on the bus answered 0x%08x "
+            "(ADDRESS_HEADER, TID %d; data length %d printed, not compared), and the private "
+            "write already queued behind it then ran without a write to HC_CONTROL and answered "
+            "0x%08x (NACK, TID %d); bus: %s, one STOP after each header, one HDR Exit Pattern "
+            "between the first header and its STOP, no CCC byte; HDR Exit Patterns and "
+            "STOPs seen when the ENTDAA response was read: %d and %d (printed, not compared)",
+            self.no_target_resps[0],
+            TID_ENTDAA_NO_TARGET,
+            response_fields(self.no_target_resps[0])[2],
+            self.no_target_resps[1],
+            TID_WRITE_BEHIND,
+            self.no_target_trace,
+            *self.exits_stops_at_response,
+        )
+        self.model.start()
         await self.assign()
         cocotb.log.info(
             "CHK-I3C-ENTDAA-UNIQUE-ADDR: ENTDAA with dev_count %d on I3C0 answered 0x%08x "

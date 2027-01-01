@@ -418,7 +418,7 @@
 <tr><td>18:7</td><td>TRANSPOSE_TENSOR_M</td><td>RW</td><td>0x0</td><td>Transpose tensor M dimension in elements. Stored only; transpose is not implemented.</td></tr>
 <tr><td>6:5</td><td>TRANSPOSE_MODE</td><td>RW</td><td>0x0</td><td>Transpose element-size mode. Stored only; transpose is not implemented.</td></tr>
 <tr><td>4:1</td><td>COMPUTE_OP</td><td>RW</td><td>0x0</td><td>Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.</td></tr>
-<tr><td>0</td><td>COMPUTE_ENABLE</td><td>RW</td><td>0x0</td><td>On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.</td></tr>
+<tr><td>0</td><td>COMPUTE_ENABLE</td><td>RW</td><td>0x0</td><td>On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused. A launch with this bit set and COMPUTE_OP 0 is a plain copy.</td></tr>
 </table>
 <h3 id="MX_CFG">MX_CFG</h3>
 <table>

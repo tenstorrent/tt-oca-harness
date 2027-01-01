@@ -12,9 +12,8 @@ as a register-controlled output and its bit of ``tb_core2pad_en_o`` (a mirror
 of the ``core2pad_en_o`` port) must rise and fall with the enable; exactly one
 bit of the vector may move, which is what attributes the change to that wrap.
 
-``pad2core_en_o`` has no vector probe in ``tb_top`` and
-``lsio_interface_select_o`` is unconnected, so the RX direction enable and the
-interface-select output are not claimed.
+The levels of ``pad2core_en_o`` and ``lsio_interface_select_o`` are not compared
+here, so the RX direction enable and the interface-select output are not claimed.
 """
 
 from __future__ import annotations
@@ -161,7 +160,7 @@ class smc_gpio_pad_input_readback_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-GPIO-PAD-INPUT-READBACK: %d wraps %s each captured pad low and high in "
             "DATA_CTRL.pad2core and toggled their own core2pad_en_o bit under TX enable; "
-            "%d SEP_IN accesses; pad2core_en_o and lsio_interface_select_o are not probed in tb_top "
+            "%d SEP_IN accesses; pad2core_en_o and lsio_interface_select_o are not compared "
             "and are not claimed",
             len(self.wraps_done),
             self.wraps_done,

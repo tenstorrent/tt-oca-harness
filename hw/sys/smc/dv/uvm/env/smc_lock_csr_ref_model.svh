@@ -15,8 +15,9 @@
 //                   does nothing, so the shadow only ever ORs in what it sees.
 //                   Software cannot release a lock it has taken.
 //   guarded register once a lock bit is written, the same bit of the register
-//                   it guards "cannot be written to again" (reset_unit.rdl,
-//                   the SS_CONFIG_LOCK and SS_COLD_RESET_LOCK descriptions),
+//                   it guards "then ignores writes until the primary reset
+//                   clears the lock" (reset_unit.rdl, the SS_CONFIG_LOCK and
+//                   SS_COLD_RESET_LOCK descriptions),
 //                   so the shadow applies a write only to the bits that are
 //                   both strobed and unlocked and keeps the rest.
 //

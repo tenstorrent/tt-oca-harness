@@ -5,8 +5,8 @@
 # `sep_cov_scope.hier` scopes at compile time (`[coverage.vcs]` in
 # sep_sim_cfg.toml). It sets no [[thresholds]] and no [[holes]]: the runner
 # reports the family figures, a run's status comes from its tests, and a
-# threshold without an agreed score target would fail runs without saying
-# anything true. SEP_FCOV.adoc, "Closure Policy", states who reviews an
+# code-coverage threshold without an agreed code-coverage target would fail
+# runs without saying anything true. SEP_FCOV.adoc, "Closure Policy", states who reviews an
 # exclusion and what reopens it, and its "Unreachability exclusion lists"
 # section states the RTL fact behind each file below.
 #

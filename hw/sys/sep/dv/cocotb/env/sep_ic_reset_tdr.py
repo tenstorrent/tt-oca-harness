@@ -59,6 +59,11 @@ def tdr_word(*, apply: tuple[str, ...] = (), hold: tuple[str, ...] = ()) -> int:
     reset. ``hold`` clears ``reset_control`` of each named port, so the
     driven value is "in reset". A port in ``hold`` but not in ``apply`` is
     staged: its value is loaded, and the override is not yet on.
+
+    A word that moves both bits of a port in one Update-DR can pulse a reset on a
+    port that neither source is resetting (``hw/sys/dtp/doc/clk_rst.adoc``, IC_RESET
+    Overrides); to avoid the pulse, stage ``hold`` in one Update-DR and
+    ``apply`` in the next.
     """
     value = IC_RESET_IDLE
     for name in apply:

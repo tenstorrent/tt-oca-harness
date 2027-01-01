@@ -318,11 +318,9 @@ class AbrBusWatch:
                 if _bit(s["arvalid"]) and _bit(s["arready"]):
                     rec.ar.append((self.cycles, _int(s["arid"]), _int(s["araddr"])))
                     rd_live[b] += 1
-                    rec.max_rd_outstanding = max(rec.max_rd_outstanding, rd_live[b])
                 if _bit(s["awvalid"]) and _bit(s["awready"]):
                     rec.aw.append((self.cycles, _int(s["awid"]), _int(s["awaddr"])))
                     wr_live[b] += 1
-                    rec.max_wr_outstanding = max(rec.max_wr_outstanding, wr_live[b])
                 if _bit(s["rvalid"]):
                     if _bit(s["rready"]):
                         if not rec.r:
@@ -340,6 +338,10 @@ class AbrBusWatch:
                         wr_live[b] -= 1
                     else:
                         rec.b_stall_cycles += 1
+                # A request accepted on the clock its predecessor retires is a
+                # handover, not an overlap, so the maxima follow both updates.
+                rec.max_rd_outstanding = max(rec.max_rd_outstanding, rd_live[b])
+                rec.max_wr_outstanding = max(rec.max_wr_outstanding, wr_live[b])
                 rec.max_outstanding = max(rec.max_outstanding, rd_live[b] + wr_live[b])
             if all(rd_live[b] + wr_live[b] > 0 for b in self.buses):
                 self.all_busy_cycles += 1
@@ -559,8 +561,8 @@ class SepAbrBus:
 
 
 def _selftest() -> None:
-    # Pinned against the generated decoder in the vendored abr_reg.sv
-    # (decoded_reg_strb.intr_block_rf.*), so a layout change fails at import.
+    # Pinned to the offsets and field masks of
+    # integration/rdl/sep/abr_reg.rdl, so a layout change fails at import.
     base = ABR_WINDOW.base
     assert base == 0x1094_0000
     assert GLOBAL_INTR_EN.addr - base == 0x8100

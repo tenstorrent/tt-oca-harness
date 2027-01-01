@@ -35,7 +35,7 @@ pass 1 d1 < d0, so d1 is the lowest match.
 The LSU splice stands in as the burst initiator: the System Interface, the
 only SEP initiator that may issue bursts, has no path to the System Periph
 target, so it does not reach the outbound filter
-(``hw/sys/sep/doc/fabric.adoc:37-39``, ``:72-75``, ``:179-191``). A RED on
+(``hw/sys/sep/doc/fabric.adoc:37-39``, ``:72-75``, ``:180-192``). A RED on
 CHK-WALK-BURST-DENY or CHK-WALK-BURST-ALLOW therefore needs triage of the
 splice path to the filter before a filter defect is claimed.
 

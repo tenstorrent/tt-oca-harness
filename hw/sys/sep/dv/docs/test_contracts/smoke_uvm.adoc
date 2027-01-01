@@ -203,7 +203,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |===
 |Checker |Contract
 |CTRL-SRAM-PRE
-|A read of the target location before any write answers `OKAY` with a word other than the 64-bit pattern, so CHK-STORE cannot pass on a word that was already there. The `OKAY` is required because a refused read returns 0, which also differs from the pattern. The read data is logged and not graded: the macro has no array reset, and the value comes from simulator memory initialisation. A miss logs `CTRL-MISSING SRAM-PRE` and fails the leaf.
+|A read of the target location before any write answers `OKAY` with a word other than the 64-bit pattern, so CHK-STORE cannot pass on a word that was already there. The `OKAY` is required because a refused read returns 0, which also differs from the pattern. The read data is logged and not graded here: the SEP zeroes the whole SRAM after each SEP reset (`doc/integrator/src/smu-sep.adoc:118-120`), and `sep_sram_ecc_test` (`CHK-SRAM-INIT-ZERO`) grades that. A miss logs `CTRL-MISSING SRAM-PRE` and fails the leaf.
 |CHK-STORE
 |A 64-bit write stores and reads back exactly.
 |CTRL-SRAM-NARROW
@@ -330,7 +330,7 @@ accepted exception below.
 
 * Unproven claim: the result of a host write and read of OTBN IMEM or DMEM
   while `STATUS` reads BUSY_SEC_WIPE_INT (`0x04`).
-* Why the proven path is not used: `hw/sys/sep/doc/otbn.adoc:96-97` defers
+* Why the proven path is not used: `hw/sys/sep/doc/otbn.adoc:94-95` defers
   core behaviour to the vendored OpenTitan documents.
   `vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/otbn.hjson:798-804`,
   `:821-828` and `vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/registers.md:300-305`

@@ -90,7 +90,7 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     store that sets no bit fails. IRQ_ENABLE and IRQ_SET stores
                     use lanes 0 to 3; the others use lanes 1 to 3 with the
                     lane-0 field bits of the data at 0. The exact value is
-                    OBS-KMCSR-SUBWORD, since no KM register text states it.
+                    INFO-KMCSR-SUBWORD, since no KM register text states it.
                     Control CTRL-KMCSR-SUBWORD-LIVE: at least one store has an
                     allowed set that excludes the unchanged value. Three more
                     RECOVERABLE_ERR stores of all-ones data (lanes 1 to 3) over
@@ -114,7 +114,7 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     IRQ_SET, RSVD [31:12] ``sw = w, hw = na``): a lane-1 byte
                     store with AXI_SLVERR_SET and AXI_DECERR_SET data on lane 0
                     leaves every other IRQ_STATUS bit 0 (its response is not
-                    graded; the two error bits are OBS-KMCSR-SUBWORD-STICKY);
+                    graded; the two error bits are INFO-KMCSR-SUBWORD-STICKY);
                     OTP_CHANGE_STATUS (km_csr.rdl, "Sticky, write 1 to clear"),
                     cleared first: a halfword store to lanes 2 and 3 reads 0;
                     OTP_READ_LOCK and OTP_READ_LOCK_COLD (km_csr.rdl, "Write 1 to
@@ -154,7 +154,7 @@ Checks (each anchored on a POKE readback, ``SEP_STATUS`` or a reset probe):
                     (``km_axi_wr_data_o``) shows the stored unit on every
                     strobed lane (AXI write strobes, RISC-V SB/SH); other or
                     unobserved strobed-lane data fails the control. The
-                    non-strobed lanes are logged on OBS-KMCSR-STORE-WDATA-LANES
+                    non-strobed lanes are logged on INFO-KMCSR-STORE-WDATA-LANES
   CHK-KMCSR-TB-TOGGLE  after CHK-KMCSR-TB-WR, a write of the complement of each
                     drawn word, then of the word, to TB_RESULT, TB_SIGNATURE,
                     TB_ERRCODE, TB_SUBTEST and TB_CMD_ARG reads back each value
@@ -244,7 +244,7 @@ in both: on the PARK holds of the SRAM legs and on the PARK round.
 Logged only (no register text states them): ``INFO-KMCSR-ACCESS``, the AXI
 response of the IRQ_SET read and of each read-only register write, and the
 data of the hardware-driven virtual UART and testbench words other than
-VUART_STATUS; ``OBS-KMCSR-TB-HW``, the readback of TB_CMD and TB_CMD_STATUS
+VUART_STATUS; ``INFO-KMCSR-TB-HW``, the readback of TB_CMD and TB_CMD_STATUS
 after a write of a drawn value (the hardware writes both in every clock
 without a software write).
 """
@@ -958,7 +958,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         slave merge the strobed lanes, write the whole bus word, or answer an
         error (``kp.stb_outcomes``); the whole word is the W data the tb write
         capture observed for the store, and a store whose write was not observed
-        fails. The exact value is an OBS line.
+        fails. The exact value is an INFO line.
         """
         cases = [("IRQ_ENABLE", pl.A_IRQ_ENABLE, pl.IRQ_EN_FIELDS, c) for c in pl.SUBWORD_ALL]
         cases += [
@@ -1068,7 +1068,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             expect_before=0,
             whole="set",
         )
-        self.chk.obs(
+        self.chk.info(
             "KMCSR-SUBWORD-STICKY",
             reg="IRQ_SET",
             offset=off,
@@ -1173,7 +1173,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         unit (AXI write strobes; RISC-V SB/SH store the low bytes of rs2), so
         CTRL-KMCSR-STORE-WDATA requires the strobed lanes of the W data the tb
         write capture observed to equal it. No spec text states the
-        non-strobed lanes, so they are logged on OBS-KMCSR-STORE-WDATA-LANES,
+        non-strobed lanes, so they are logged on INFO-KMCSR-STORE-WDATA-LANES,
         not graded.
         """
         if store:
@@ -1209,7 +1209,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         )
 
     def _store_wdata(self, acc, reg: str, step: str) -> int | None:
-        """CTRL-KMCSR-STORE-WDATA and OBS-KMCSR-STORE-WDATA-LANES for one store.
+        """CTRL-KMCSR-STORE-WDATA and INFO-KMCSR-STORE-WDATA-LANES for one store.
 
         Returns the observed W data, or None when the tb write capture saw none.
         """
@@ -1229,7 +1229,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             w_strobed=_h(None if bus is None else bus & lanes),
             unit=_h(unit << shift),
         )
-        self.chk.obs(
+        self.chk.info(
             "KMCSR-STORE-WDATA-LANES",
             reg=reg,
             step=step,
@@ -1241,7 +1241,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
         return bus
 
     def _grade_store(self, reg, off, size, val, fields, before, st, after) -> int:
-        """CHK-KMCSR-SUBWORD on one store: an AXI-allowed outcome; OBS the exact value.
+        """CHK-KMCSR-SUBWORD on one store: an AXI-allowed outcome; INFO the exact value.
 
         ``before`` None is the W1S IRQ_SET store, graded on IRQ_STATUS from 0.
         Returns 1 when the allowed set excludes the unchanged value.
@@ -1265,7 +1265,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             allowed=",".join(_h(v) for v in allowed),
             rdata=_h(got),
         )
-        self.chk.obs(
+        self.chk.info(
             "KMCSR-SUBWORD",
             reg=reg,
             offset=off,
@@ -1274,6 +1274,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
             rdata=_h(after.value),
             lanes_merged=_h(merged),
             whole_word=_h(full),
+            chk="CHK-KMCSR-SUBWORD",
         )
         return int(b not in allowed)
 
@@ -1307,7 +1308,7 @@ class sep_km_kmcsr_reset_rand_test(sep_base_test):
                 golden=_h(golden[reg]),
             )
         for (reg, _, v), r in zip(hw, rds[len(cells) :], strict=True):
-            self.chk.obs(
+            self.chk.info(
                 "KMCSR-TB-HW",
                 reg=reg,
                 wr_val=_h(v),

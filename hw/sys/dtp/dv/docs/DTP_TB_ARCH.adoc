@@ -47,7 +47,7 @@ changes do not affect sequences or scoreboards.
 |SMC/SEP OTP AXI-Lite managers |`ocah_axi_vip` AXI-Lite wrapper |Unified OCAH BFM |AXI-Lite responder model for OTP bridge scenarios
 |XTRIG AXI-Lite CSR subordinate |`ocah_axi_vip` AXI-Lite master |Unified OCAH BFM |Shared AXI-Lite master on `u_xtrig_master_if`; channel-skew, RREADY-hold, and partial-strobe operations come from its sequence API
 |BSR scan loopback |Minimal OCAH-local scan model |OCAH-local simple model |Compact scan loopback and observable model
-|STAP host ports / 3DCR |`ocah_jtag_vip` slave devices (`OcahJtagSlaveAgent`, cocotb / `ocah_jtag_slave_agent`, SV-UVM) behind an OCAH-local chain model |Unified OCAH BFM + OCAH-local model |Wire loopback by default; the STAP-selection scenarios splice one reactive downstream TAP per port and judge it through `ocah_jtag_slave_sequence`, and the zero-length-bypass scenario splices the same devices into its STAP chain
+|STAP host ports / 3DCR |`ocah_jtag_vip` slave devices (`OcahJtagSlaveAgent`, cocotb / `ocah_jtag_slave_agent`, SV-UVM) behind an OCAH-local chain model |Unified OCAH BFM + OCAH-local model |Wire loopback by default; the STAP-selection and 3DCR reset scenarios splice one reactive downstream TAP per port and judge it through `ocah_jtag_slave_sequence`, and the zero-length-bypass scenario splices the same devices into its STAP chain
 |iJTAG SIB networks |OCAH-local IEEE 1687 model |OCAH-local model |IEEE 1687 scan-network transaction model
 |CTP/CTM cross-trigger protocols |OCAH-local BFM (cocotb); DUT-local `dtp_xtrig_if` (SV-UVM) |OCAH-local BFM (cocotb); TB interface (SV-UVM) |`DtpXtrigBfm` drives and samples the CTP/CTM pins in cocotb; the SV-UVM cross-trigger sequences drive and sample them through `dtp_xtrig_if` (see Realization differences); debug TDR clock-stop requests may be driven directly in the TB
 |===
@@ -135,8 +135,8 @@ dtp_env                       composes; drives nothing; checks no protocol
                               dtp_<x>_model; publishes expected items on expected_ap
   -> dtp_scoreboard ALWAYS ON pairs each feature's expected_ap with its observed stream:
                               ir_decode, idcode, bypass, xtrig_csr, xtrig_decode,
-                              jtag2axi_req, jtag2axi_status, ext_jtag_ports; predicts
-                              nothing; a required
+                              jtag2axi_req, jtag2axi_status, ext_jtag_ports,
+                              tap_reset; predicts nothing; a required
                               feature with zero comparisons or an unpaired item fails
   -> dtp_axi_port_history x3  subscriber on each bridge port's item_ap; counts its
                               completed writes and reads and keeps the newest of each
@@ -145,6 +145,9 @@ dtp_env                       composes; drives nothing; checks no protocol
   -> dtp_ext_jtag_ports_monitor  item_ap: in the build without the TAP, one sample of
                               the ports for an external JTAG block per time step
                               that changes one of its inputs
+  -> dtp_tap_reset_monitor    item_ap: in the build with the TAP reset bypass, one
+                              sample of the TAP resets per change of TRST, the
+                              power-on reset, the bypass or a TAP reset
   -> dtp_dmi_tdr_monitor      item_ap: in the build without the TAP, one item per
                               rising edge of the TCK on the DMI TDR ports of the
                               three bridges
@@ -218,6 +221,11 @@ from the configuration package through `dtp_types.svh`; the cocotb copy holds no
 table, and the cross-trigger BFM decodes the one `dtp_tb_if.cfg_int_ct_mode` publishes
 into a `DtpXtrigLaneMode` per lane. It decodes it on each use: a static initializer sets
 that member, and Verilator runs it at the first evaluation, after the bench is built.
+The `test_rst_bypass` build target compiles the bench with `DTP_TEST_RST_BYPASS`, which
+elaborates the DUT with `JTAG_TEST_RST_BYPASS_ENABLE` at 1. `dtp_tb_if.tlr_rst_bypassed` is 1
+there while `test_en_i` is 1. The JTAG reference models and the coverage modules read it, and
+then a TMS reset loads no IDCODE in the model. `dtp_tap_reset_monitor` samples only in that
+build, and only `dtp_jtag_test_rst_bypass_test` runs on it.
 The `jtag_disabled` build target compiles the bench with `DTP_JTAG_DISABLED`. That
 define elaborates the DUT with `JTAG_ENABLE` at 0, without its TAP. Only the tests that
 name that target run on it. The SV-UVM realization reads the build from the
@@ -247,7 +255,7 @@ streams.
 |JTAG2AXI port timing |Each bridge responder adds no READY stall and no B or R delay unless a sequence gives a channel a seeded `ocah_axi_vip` delay stream (`enable_random_backpressure`, `set_response_delay`; SV-UVM also `set_w_before_aw`). `tb_top` counts, per bridge port, the cycles in which AWVALID or ARVALID is high while an accepted request waits for its B or last R, onto `dtp_tb_if.<prefix>_open_request_count`, and the cycle of the handshake that closes the request does not count. It also counts the cycles in which the bridge sees BVALID or RVALID high since `rst_n` last released, onto `<prefix>_bvalid_count` and `<prefix>_rvalid_count`
 |BSR |Looped back; the chain controls mirrored onto `dtp_scan_if`
 |iJTAG SIB host chains |One `prim_jtag_scan_reg` instrument stub per SIB (4, 5, 6 bits behind secure DFT, non-secure DFT, DFD) that captures its own update register, so open-SIB subsets have distinct chain lengths and a written value reads back on the next scan; the chain controls and host scan outputs mirrored onto `dtp_scan_if`
-|STAP host ports |Loopback (`tdi <- tdo`) by default; in the `jtag_disabled` build, the SMC and SEP host TDI come from `dtp_tb_if.stap_<x>_host_tdi`; `dtp_scan_if.stap_<x>_ds_en` splices the downstream `u_stap_<x>_ds_if` TAP behind the port for the STAP-selection and zero-length-bypass scenarios; the forwarded TAP pins mirrored onto `dtp_scan_if`, with a per-port flag that records whether the forwarded TMS differed from the primary TMS at the last rising TCK edge, which the forwarding windows require to stay low, and a per-port count of forwarded TRST assertions, which the STAP-selection scenarios require to stay flat across the gate
+|STAP host ports |Loopback (`tdi <- tdo`) by default; in the `jtag_disabled` build, the SMC and SEP host TDI come from `dtp_tb_if.stap_<x>_host_tdi`; `dtp_scan_if.stap_<x>_ds_en` splices the downstream `u_stap_<x>_ds_if` TAP behind the port for the STAP-selection, 3DCR reset, and zero-length-bypass scenarios; the forwarded TAP pins mirrored onto `dtp_scan_if`, with a per-port flag that records whether the forwarded TMS differed from the primary TMS at the last rising TCK edge, which the forwarding windows require to stay low, and a per-port count of forwarded TRST assertions, which the STAP-selection scenarios require to stay flat across the gate
 |Extended STAP host scan |Looped back (`scan_in <- scan_out`) by default; `dtp_scan_if.stap_host_seg_en` inserts a 7-bit `prim_jtag_scan_reg` host segment that captures its own update register, which the extended-STAP scenario attaches; the host scan controls mirrored onto `dtp_scan_if`
 |SMC/SEP OTP AXI-Lite |Flattened onto `u_smc_otp_slave_if` / `u_sep_otp_slave_if` (responders) and `u_smc_otp_axil_if` / `u_sep_otp_axil_if` (monitors); geometry from the bench configuration; an errored R beat carries the errored-beat word its injection armed, as on the SMC fabric port
 |DEBUG_CONTROL and IC_RESET |Boot-stall, clock-stop, and IC_RESET struct outputs flattened onto `dtp_tb_if`; `dtp_tb_if.xtrig_clk_stop_req` drives the CLA clock-stop requests, registered onto `xtrig_clk_stop_req_i` at `clk_i` falling edges; `tb_top` counts the `stop_clks_o` changes while `rst_n_i` is high, and those among them outside a `clk_i` rising edge, onto `dtp_tb_if`; `cla_clock_stop_o` and `sep_dmi_core_enable_o` mirrored onto `dtp_tb_if`
@@ -343,6 +351,7 @@ from the observation under check.
 |`jtag2axi_req` |`dtp_jtag2axi_req_ref_model` (`dtp_jtag2axi_model` through `dtp_jtag2axi_tracker`) on the scan and event streams, or the `dtp_dmi_tdr_monitor` stream in the build without the TAP, and the three bridge port streams |Passive monitor items of the three bridge ports, one lane per port |Every bridge transaction is the system bus access the bridge's Debug Module registers describe when the triggering DMI operation reaches it (direction, address, size, one beat, strobes, strobed write data), in order; no access starts while `sberror` is set or for a size or alignment the bridge rejects, and none reaches the port while the bridge's lifecycle disable is asserted |every test arming a bridge recorder
 |`jtag2axi_status` |`dtp_jtag2axi_status_ref_model` (`dtp_jtag2axi_model` through `dtp_jtag2axi_tracker`) on the same streams |Reconstructed DR scans (the DTMCS or DMI capture), or in the build without the TAP the capture value of each `dtp_dmi_tdr_monitor` edge |While the PTAP 3DCR select is clear, a DTMCS capture is version 1, abits 7, and idle 7 with the sticky DMI status in `dmistat`, and a DMI capture is the last loaded address, the last loaded data or the read response, and the sticky DMI status; the `dtp_jtag2axi_status_item` carries the expected value and the mask of the bits with a contract, which leaves out the data a completed write loads into `sbdata`, and for an `sbcs` read whose bus access the port completes between the read's Update-DR and the capture that returns it, an alternate value with `sbbusy` 0 and the `sberror` of that response, which the comparison also accepts |every test arming a bridge recorder
 |`ext_jtag_ports` |`dtp_ext_jtag_ports_ref_model` (stateless) on the `dtp_ext_jtag_ports_monitor` stream |The outputs of each `dtp_ext_jtag_ports_monitor` sample |In the build without the TAP, the monitor samples each time step after time zero that changes an input for an external JTAG block, a lifecycle level, or the TDI of the SMC or SEP STAP host port. Every output that the build sets from those inputs with no flop, or holds constant, has the value of the DTP port table and the IC_RESET gate |the ports test and the IC_RESET gate test, on the `jtag_disabled` build
+|`tap_reset` |`dtp_tap_reset_ref_model` (stateless) on the `dtp_tap_reset_monitor` stream |`rst_n` and `chrst_n` of the boundary-scan host port in each `dtp_tap_reset_monitor` sample |While the bypass is active, both resets equal TRST AND the power-on reset. In functional mode the model compares nothing |`dtp_jtag_test_rst_bypass_test`, on the `test_rst_bypass` build
 |===
 
 Composed scans (a wider instruction scan spanning the STAP chain, or a DR
@@ -566,7 +575,7 @@ seed.
 |JTAG2AXI back-pressure |On each bridge, give the responder's READY stalls and B and R delays seeded streams of no, short, and long stalls of up to two `sbcs` polls and a mix, every mode on every channel; write, read back, and write and read seeded lanes under each, and check that the port raised no request while one was open
 |JTAG2AXI debug disables |Make an access on each bridge under every combination of the three bridge disables; on a disabled bridge, read and write the Debug Module registers and make an alignment and a size error; set a bridge's disable while its port holds an access, change it in both directions at delays that close in on the cycle an access takes its side, and reset the system under a seeded mix of disables and under its complement
 |JTAG2AXI resets |On each bridge, reset the TAP by TRST, by five TMS-high clocks, and by power-on reset with the bridge idle, with an access held at its port, and with the sticky status set; assert the bridge reset in each phase of a read and of a write and during scans, release it with TCK stopped, and pulse `rst_n_i` and `scan_rst_ni` in test mode
-|JTAG2AXI OpenOCD |On each bridge, run OpenOCD 0.12 with the Programmer's Guide setup through a `remote_bitbang` server on the primary TAP pins, read DTMCS, and write and read at every access size through `riscv dmi_write` and `riscv dmi_read` in a seeded plan
+|JTAG2AXI OpenOCD |On each bridge, run OpenOCD 0.12.0 with the Programmer's Guide setup through a `remote_bitbang` server on the primary TAP pins, read DTMCS, and write and read at every access size through `riscv dmi_write` and `riscv dmi_read` in a seeded plan
 |===
 
 Additional stimulus categories cover STAP/3DCR, iJTAG, XTRIG CSR, CTP, CTM,
@@ -600,7 +609,7 @@ report through their assertion action blocks.
 [cols=",,,",options="header",]
 |===
 |Place |Owns |Feed |Fails when
-|`dtp_scoreboard` (mandatory, always on) with one `dtp_<feature>_ref_model` per feature |`ir_decode`, `idcode`, `bypass`, `xtrig_csr`, `xtrig_decode`, `jtag2axi_req`, `jtag2axi_status`, `ext_jtag_ports` |JTAG monitor event and scan streams, XTRIG monitor stream, the three bridge port monitor streams, the samples of the ports for an external JTAG block, `dtp_tb_if` observables and reset counters; the reference model publishes the expected item, the scoreboard pairs it with the observed one |Any pair mismatches, an item is left unpaired, or a required feature ends with zero comparisons
+|`dtp_scoreboard` (mandatory, always on) with one `dtp_<feature>_ref_model` per feature |`ir_decode`, `idcode`, `bypass`, `xtrig_csr`, `xtrig_decode`, `jtag2axi_req`, `jtag2axi_status`, `ext_jtag_ports`, `tap_reset` |JTAG monitor event and scan streams, XTRIG monitor stream, the three bridge port monitor streams, the samples of the ports for an external JTAG block and of the TAP resets, `dtp_tb_if` observables and reset counters; the reference model publishes the expected item, the scoreboard pairs it with the observed one |Any pair mismatches, an item is left unpaired, or a required feature ends with zero comparisons
 |Env subscribers |`dtp_tap_fsm_checker` (per-cycle TAP legality, closure on demand), `dtp_scan_window_monitor` (temporal scan-control windows) |JTAG monitor event stream |Any illegal transition; zero activity when activity is required; a gated control pulsing inside a window
 |Passive `ocah_axi_env` per port |Response codes, addresses, data, strobes, completion, ordering; expected non-OKAY responses armed by the scenario alongside the injection |The VIP's own monitor and reference model |Any protocol violation; zero checks or a missing required ID when the test armed the recorder
 |Per-scenario checkers and the env aggregate |Scenario intents by named ID (`CHK-BYPASS-*`, `CHK-IR-DECODE`, `CHK-DBG-*`, `CHK-IC-RESET-GATE`, `CHK-EXT-JTAG-PORTS`, `CHK-SCAN-*`, `CHK-DS-*`, `CHK-XTRIG-*`, `CHK-AXI-*`), non-vacuity, the scan cross-check against the DUT's exported TAP state |The scenario's reads through the reusable operations; the env `ocah_jtag_checker` |A retained failure, zero checks, or a missing required ID at finalize
@@ -670,6 +679,10 @@ value `CHK-J2A-DM-RW`, `CHK-J2A-DM-CMD`, and `CHK-J2A-DM-RO` expect, and
 expects; a run with any of them
 set must fail. The
 same knob names are environment variables in cocotb and plusargs in SV-UVM.
+Three knobs exist in cocotb only, because `dtp_jtag2axi_openocd_test` does. Each
+makes the run fail. `DTP_J2A_OCD_NEGATIVE` makes `CHK-J2A-OCD-EXAMINE` expect an
+examined target. `DTP_J2A_OCD_IDCODE_NEGATIVE` gives OpenOCD a wrong IDCODE and
+`DTP_J2A_OCD_IRLEN_NEGATIVE=<bits>` a wrong IR length, for `CHK-J2A-OCD-CHAIN`.
 `+DTP_J2A_DM_SWEEP_CASE=<case>` is a plusarg in both realizations. It selects
 the reproducer that `dtp_jtag2axi_dm_csr_sweep_test` runs in place of its
 sweep, `sbcs_zero_field` or `sbdata1_absent`, and the entries of
@@ -741,7 +754,8 @@ conventions under `uvm/` with identical basenames, one class per file:
   from the generated address maps), `dtp_test_cfg`, `dtp_env_cfg`,
   `dtp_virtual_sequencer`, the expected items, the plain models, one
   `dtp_<feature>_ref_model` per scoreboard feature, `dtp_tap_fsm_checker`,
-  `dtp_scan_window_monitor`, `dtp_ext_jtag_ports_monitor`, `dtp_dmi_tdr_monitor`,
+  `dtp_scan_window_monitor`, `dtp_ext_jtag_ports_monitor`, `dtp_tap_reset_monitor`,
+  `dtp_dmi_tdr_monitor`,
   `dtp_scoreboard`,
   and `dtp_env`.
 . `uvm/seq_lib/dtp_seq_lib_pkg.sv` — the reusable operation sequences and

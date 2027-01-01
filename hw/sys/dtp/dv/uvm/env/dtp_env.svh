@@ -29,8 +29,8 @@
 //     scan streams, the XTRIG monitor stream, the three bridge port
 //     streams, the dtp_ext_jtag_ports_monitor samples of the ports for an
 //     external JTAG block, the dtp_dmi_tdr_monitor edges of their DMI TDR
-//     ports) publishing expected items, and the always-on
-//     dtp_scoreboard
+//     ports, the dtp_tap_reset_monitor samples of the TAP resets)
+//     publishing expected items, and the always-on dtp_scoreboard
 //     that pairs them with the observed streams; the dtp_tap_fsm_checker
 //     subscriber, the scan-window monitor, the VIP scan builder, and the
 //     env-owned aggregate ocah_jtag_checker finalized once in check_phase.
@@ -61,11 +61,13 @@ class dtp_env extends ocah_env;
   dtp_jtag2axi_req_ref_model    m_jtag2axi_req_ref_model;
   dtp_jtag2axi_status_ref_model m_jtag2axi_status_ref_model;
   dtp_ext_jtag_ports_ref_model  m_ext_jtag_ports_ref_model;
+  dtp_tap_reset_ref_model       m_tap_reset_ref_model;
   dtp_scoreboard                m_scoreboard;
   dtp_tap_fsm_checker           m_fsm_checker;
   dtp_scan_window_monitor       m_scan_window;
   dtp_ext_jtag_ports_monitor    m_ext_jtag_ports_monitor;
   dtp_dmi_tdr_monitor           m_dmi_tdr_monitor;
+  dtp_tap_reset_monitor         m_tap_reset_monitor;
   dtp_jtag_scan_builder         m_scan_builder;
   ocah_jtag_checker             m_jtag_checker;
 
@@ -265,6 +267,10 @@ class dtp_env extends ocah_env;
     m_ext_jtag_ports_monitor.scan_window = m_scan_window;
     m_dmi_tdr_monitor = dtp_dmi_tdr_monitor::type_id::create("m_dmi_tdr_monitor", this);
     m_dmi_tdr_monitor.tb_vif = tb_vif;
+    m_tap_reset_monitor = dtp_tap_reset_monitor::type_id::create("m_tap_reset_monitor", this);
+    m_tap_reset_monitor.tb_vif   = tb_vif;
+    m_tap_reset_monitor.scan_vif = scan_vif;
+    m_tap_reset_monitor.jtag_vif = m_jtag_cfg.vif;
 
     begin
       dtp_jtag_scan_builder builder = dtp_jtag_scan_builder::type_id::create(
@@ -315,6 +321,8 @@ class dtp_env extends ocah_env;
     m_ext_jtag_ports_ref_model =
         dtp_ext_jtag_ports_ref_model::type_id::create("m_ext_jtag_ports_ref_model", this);
     m_ext_jtag_ports_ref_model.negative = cfg.ext_jtag_ports_ref_model_negative;
+    m_tap_reset_ref_model = dtp_tap_reset_ref_model::type_id::create("m_tap_reset_ref_model", this);
+    m_tap_reset_ref_model.negative = cfg.tap_reset_ref_model_negative;
   endfunction
 
   // Every scoreboard feature: the observed monitor stream into its
@@ -365,6 +373,10 @@ class dtp_env extends ocah_env;
     m_ext_jtag_ports_monitor.item_ap.connect(m_ext_jtag_ports_ref_model.analysis_export);
     m_ext_jtag_ports_ref_model.expected_ap.connect(m_scoreboard.ext_jtag_ports_expected_export);
     m_ext_jtag_ports_monitor.item_ap.connect(m_scoreboard.ext_jtag_ports_observed_export);
+    // tap_reset: the samples of the TAP reset inputs and outputs.
+    m_tap_reset_monitor.item_ap.connect(m_tap_reset_ref_model.analysis_export);
+    m_tap_reset_ref_model.expected_ap.connect(m_scoreboard.tap_reset_expected_export);
+    m_tap_reset_monitor.item_ap.connect(m_scoreboard.tap_reset_observed_export);
   endfunction
 
   protected function void connect_bridge_port(string target, ocah_axi_env port_env);

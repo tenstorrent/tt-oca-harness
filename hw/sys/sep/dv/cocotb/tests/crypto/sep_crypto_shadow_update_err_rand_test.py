@@ -14,7 +14,7 @@ Contract:
     operations try to set a different value, a recoverable alert is triggered
     (See Status Register)." (``vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson:825-826``).
     The AES recoverable alert channel is ORed into the Crypto alert source
-    (``hw/sys/sep/doc/crypto.adoc:123-128``, routing table row AES ``:142``,
+    (``hw/sys/sep/doc/crypto.adoc:125-130``, routing table row AES ``:144``,
     ``:152-153``).
   * AES CTRL_GCM_SHADOWED: "If the two write operations try to set a different
     value, a recoverable alert is triggered (See Status Register)."

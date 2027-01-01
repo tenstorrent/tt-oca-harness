@@ -97,6 +97,7 @@ class dtp_scan_base_test_seq(dtp_jtag_base_test_seq):
         dbg_disable: dict[str, int] | None = None,
         marker: int = 0,
         width: int | None = None,
+        load_instruction: bool = True,
         context: str,
     ) -> int:
         """One SELECT_IJTAG data scan composed over the current chain.
@@ -105,7 +106,9 @@ class dtp_scan_base_test_seq(dtp_jtag_base_test_seq):
         ``chain_len`` bits shifted in; ``marker`` rides in the leading bits
         and passes straight through to TDO. The captured bits are checked
         against the model (``CHK-SCAN-CHAIN``): a SIB captures its effective
-        state, an open instrument its stored register.
+        state, an open instrument its stored register. With
+        ``load_instruction`` at False the scan runs under the instruction the
+        TAP already holds.
         """
         chain_len = self.ijtag_model.chain_len(dbg_disable)
         width = chain_len if width is None else width
@@ -123,7 +126,8 @@ class dtp_scan_base_test_seq(dtp_jtag_base_test_seq):
             chain_len,
             inst_values,
         )
-        await self.load_ir(DtpJtagInstr.SELECT_IJTAG)
+        if load_instruction:
+            await self.load_ir(DtpJtagInstr.SELECT_IJTAG)
         item = await self.shift_dr(value, width)
         self.ijtag_model.apply_scan(
             pattern=pattern, inst_values=inst_values, dbg_disable=dbg_disable
@@ -821,5 +825,27 @@ class dtp_scan_base_test_seq(dtp_jtag_base_test_seq):
         self.check_tap_state(
             "CHK-TAP-STATE", item.result, OcahJtagState.RUN_TEST_IDLE, context="after TRST"
         )
+        self.stap_model.trst()
+        self.ijtag_model.reset()
+
+    async def apply_por(self) -> None:
+        """Pulse power-on reset with TRST_N high, then step into Run-Test/Idle.
+
+        The PTAP combines power-on reset with TRST, so the scan network resets as under
+        TRST. The debug-disable synchronizers on TCK reset to disabled and follow
+        ``dbg_disable_i`` again after 2 TCK cycles.
+        """
+        item = await self.pulse_por(cycles=5)
+        self.check_tap_state(
+            "CHK-TAP-POR-TLR", item.result, OcahJtagState.TEST_LOGIC_RESET, context="during POR"
+        )
+        self.family_check(
+            "CHK-TAP-POR-TLR",
+            "TRST_N deasserted during POR",
+            item.signals["jtag_trst"],
+            1,
+            context="apply_por",
+        )
+        await self.tms_expect(0, OcahJtagState.RUN_TEST_IDLE)
         self.stap_model.trst()
         self.ijtag_model.reset()

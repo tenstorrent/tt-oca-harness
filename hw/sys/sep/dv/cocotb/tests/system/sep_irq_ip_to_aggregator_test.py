@@ -61,7 +61,7 @@ read and written once:
                       flag; its vector bit is 1 and the other two of bits 40 to
                       42 are 0; on the bench tap sep_ras_probe_o the
                       dma_reg_bus_err and periph_bus_err bits hold exactly the
-                      named latch (hw/sys/sep/doc/port_table.adoc:130, row
+                      named latch (hw/sys/sep/doc/port_table.adoc:131, row
                       sep_ras_o: periph_bus_err indexed by periph_bus_err_e).
                       A span whose note names no flag is graded as CHK-BUSERR-PAST.
   CHK-BUSERR-NOTE-CLR the CLEAR write of that flag returns both STATUS words,

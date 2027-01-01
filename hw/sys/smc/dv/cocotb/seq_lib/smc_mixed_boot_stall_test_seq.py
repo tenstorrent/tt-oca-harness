@@ -21,7 +21,7 @@ from cocotb.triggers import RisingEdge
 from .smc_addr_map import smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 
-# Live mux -> prim_sync3 (3) -> sticky flop (1). Fail-closed stay window.
+# prim_sync3 (3) -> two-sample release (1) -> sticky flop (1). Fail-closed stay window.
 _LOCKOUT_CYCLES = 16
 # Edges of the fuse-gate window under the stall, taken after fuse sense done reads 1. The
 # 16-stage delay of smc_fuse_reset_n_delayed_o (port_table.adoc) is a fraction of it.

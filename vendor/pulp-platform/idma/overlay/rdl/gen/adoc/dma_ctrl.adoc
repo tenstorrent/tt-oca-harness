@@ -665,7 +665,7 @@ Source, destination, length, and control registers for the iDMA data-mover engin
 | 18:7 | `TRANSPOSE_TENSOR_M` | RW | 0x0 a| Transpose tensor M dimension in elements. Stored only; transpose is not implemented.
 | 6:5 | `TRANSPOSE_MODE` | RW | 0x0 a| Transpose element-size mode. Stored only; transpose is not implemented.
 | 4:1 | `COMPUTE_OP` | RW | 0x0 a| Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.
-| 0 | `COMPUTE_ENABLE` | RW | 0x0 a| On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.
+| 0 | `COMPUTE_ENABLE` | RW | 0x0 a| On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused. A launch with this bit set and COMPUTE_OP 0 is a plain copy.
 |===
 
 [#reg-{regmap-instance}-dma_ctrl-MX_CFG]

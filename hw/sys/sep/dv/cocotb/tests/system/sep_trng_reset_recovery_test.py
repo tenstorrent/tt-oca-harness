@@ -25,7 +25,7 @@ CHK-TRNG-DRAIN requires at least one drain read that its isolate stage
 accepted before the stage isolate request rose and answered after that rise,
 and each such read completes OKAY. A read the stage accepted strictly after its
 isolate request rose completes SLVERR with data 0x1501A7ED; a read accepted in
-the cycle the request rises is logged as OBS-TRNG-DRAIN-SAME-CYCLE only.
+the cycle the request rises is logged as INFO-TRNG-DRAIN-SAME-CYCLE only.
 
 Pool-clear leg, after CHK-TRNG-RECOVERY: with the consumers held again and the
 pool at level 24 or more, the external SMN-inbound master issues 64-bit DATA
@@ -38,7 +38,7 @@ clock of the clear, and more words queued before the reads than pool AR
 handshakes before the clear. CHK-TRNG-POOL-CLEAR-AR: every held read answers;
 at least as many answer SLVERR as were accepted at or after the clear, and no
 more answer OKAY than were accepted before it (trng.adoc:182-185,
-entropy_pool.adoc:31-33). OBS-TRNG-POOL-CLEAR-AR-DATA logs the read data of
+entropy_pool.adoc:31-33). INFO-TRNG-POOL-CLEAR-AR-DATA logs the read data of
 each SLVERR; no text states it. CHK-TRNG-POOL-CLEAR: inside the
 reset STATUS is OKAY with level 0 and DATA returns SLVERR, and after the
 release (EDN at its reset, so no refill) the same. The consumers stay held and
@@ -568,7 +568,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         else:
             raise AssertionError("coordinated TRNG reset did not assert")
         # A 2-flop synchronizer samples the inverted TRNG reset and drives
-        # trng_reset_active (hw/sys/sep/doc/crypto.adoc:110-111). Edge 0 is the
+        # trng_reset_active (hw/sys/sep/doc/crypto.adoc:112-113). Edge 0 is the
         # rising clk_i edge after which the gated reset first reads low; the
         # first flop takes the asserted reset on edge 1 and the second flop on
         # edge 2, so the clear asserts after edge 2 and not on another edge.
@@ -672,8 +672,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
                 continue
             if ar == req:
                 self.logger.info(
-                    "OBS-TRNG-DRAIN-SAME-CYCLE: %s ar@%d req@%d resp=%d data=0x%08x; open spec "
-                    "question: whether an AR accepted in the cycle the isolate request rises "
+                    "INFO-TRNG-DRAIN-SAME-CYCLE: %s ar@%d req@%d resp=%d data=0x%08x; no text "
+                    "states whether an AR accepted in the cycle the isolate request rises "
                     "is a new transaction (reset_controller.adoc:142-145)",
                     name,
                     ar,
@@ -1119,7 +1119,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             [("timeout" if t else r) for r, _d, t in reads],
         )
         self.logger.info(
-            "OBS-TRNG-POOL-CLEAR-AR-DATA slverr_rdata=%s",
+            "INFO-TRNG-POOL-CLEAR-AR-DATA slverr_rdata=%s",
             [f"0x{d:016x}" for d in slverr],
         )
         ar_verdict = (

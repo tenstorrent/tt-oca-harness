@@ -22,7 +22,8 @@
 # overrides: gate_smc with a gated SMC override and an external slice gated by three levels,
 # gate_ext_jtag with the same gates and JTAG_ENABLE at 0, and gate_ext_jtag_unselected with
 # JTAG_ENABLE at 0 and the default gates. Each slice keeps its one-bit default type, because
-# read_slang takes no type parameter override.
+# read_slang takes no type parameter override. The reset_bypass triple checks the reset properties
+# with JTAG_TEST_RST_BYPASS_ENABLE at 1, where dtp_sby_env.sv leaves test_en_i free and static.
 
 [tasks]
 tap_bmc       tap bmc
@@ -34,6 +35,9 @@ ir_prove      ir prove
 reset_bmc     reset bmc
 reset_cover   reset cover
 reset_prove   reset prove
+reset_bypass_bmc                    reset_bypass bmc
+reset_bypass_cover                  reset_bypass cover
+reset_bypass_prove                  reset_bypass prove
 reset_gate_smc_bmc                  gate_smc bmc
 reset_gate_smc_cover                gate_smc cover
 reset_gate_smc_prove                gate_smc prove
@@ -67,6 +71,8 @@ ir_bmc:       depth 40
 ir_cover:     depth 40
 reset_bmc:    depth 75
 reset_cover:  depth 75
+reset_bypass_bmc:   depth 75
+reset_bypass_cover: depth 75
 reset_gate_smc_bmc:   depth 50
 reset_gate_smc_cover: depth 50
 reset_gate_ext_jtag_bmc:   depth 4
@@ -92,6 +98,7 @@ plugin -i slang
 tap:    read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_tap_props.sv dtp_tap_bind.sv dtp_jtag_fv_bind.sv dtp_sby_env.sv dtp_ir_sby_env.sv
 ir:     read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ir_props.sv dtp_ir_bind.sv dtp_sby_env.sv dtp_ir_sby_env.sv
 reset:  read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_reset_props.sv dtp_reset_bind.sv dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
+reset_bypass:  read_slang -D FORMAL --top dtp -G JTAG_TEST_RST_BYPASS_ENABLE=1 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_reset_props.sv dtp_reset_bind.sv dtp_sby_env.sv
 gate_smc:      read_slang -D FORMAL --top dtp -G JTAG_IC_RESET_SMC_GATE=2'b10 -G JTAG_IC_RESET_EXT_GATE=11'h288 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
 gate_ext_jtag: read_slang -D FORMAL --top dtp -G JTAG_ENABLE=0 -G JTAG_IC_RESET_SMC_GATE=2'b10 -G JTAG_IC_RESET_EXT_GATE=11'h288 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
 gate_ext_jtag_unselected: read_slang -D FORMAL --top dtp -G JTAG_ENABLE=0 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
@@ -116,6 +123,8 @@ reset:  ../../props/dtp_reset_props.sv
 reset:  ../../props/dtp_reset_bind.sv
 reset:  ../../props/dtp_ic_reset_gate_props.sv
 reset:  ../../props/dtp_ic_reset_gate_bind.sv
+reset_bypass:             ../../props/dtp_reset_props.sv
+reset_bypass:             ../../props/dtp_reset_bind.sv
 gate_smc:                 ../../props/dtp_ic_reset_gate_props.sv
 gate_smc:                 ../../props/dtp_ic_reset_gate_bind.sv
 gate_ext_jtag:            ../../props/dtp_ic_reset_gate_props.sv

@@ -386,6 +386,10 @@ ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 Branch 8 "3091252989" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
 Branch 38 "1642970732" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
+
+CHECKSUM: "3303118841 937785337"
+ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_c='1 in both arms (the SW-write arm and the '// HW Write' or '// singlepulse' else arm, e.g. hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2179-2184,2277-2281), so load_next holds 1 and the branch arm that leaves it 0 never takes. NOT waived: the field value nets, which stay graded."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 Toggle field_combo.KM_CTRL.flush.load_next "logic field_combo.KM_CTRL.flush.load_next"
 Toggle field_combo.KM_WRITE_SEPARATOR.set.load_next "logic field_combo.KM_WRITE_SEPARATOR.set.load_next"
 
@@ -394,6 +398,10 @@ ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Branch 8 "2968365024" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 38 "709884506" "(~arst_n)" (2) "(~arst_n) 0,0"
+
+CHECKSUM: "273440594 2341391165"
+ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_c='1 in both arms (the SW-write arm and the '// HW Write' or '// singlepulse' else arm, e.g. hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2179-2184,2277-2281), so load_next holds 1 and the branch arm that leaves it 0 never takes. NOT waived: the field value nets, which stay graded."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle field_combo.SEP_CTRL.flush.load_next "logic field_combo.SEP_CTRL.flush.load_next"
 Toggle field_combo.SEP_WRITE_SEPARATOR.set.load_next "logic field_combo.SEP_WRITE_SEPARATOR.set.load_next"
 
@@ -401,6 +409,10 @@ CHECKSUM: "3882508185 3166492003"
 ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_c='1 in both arms (the SW-write arm and the '// HW Write' or '// singlepulse' else arm, e.g. hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2179-2184,2277-2281), so load_next holds 1 and the branch arm that leaves it 0 never takes. NOT waived: the field value nets, which stay graded."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
 Branch 8 "3896868124" "field_combo.KPV_SCRAMBLER_KEY.key.load_next" (1) "field_combo.KPV_SCRAMBLER_KEY.key.load_next 0"
+
+CHECKSUM: "3882508185 423229379"
+ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_c='1 in both arms (the SW-write arm and the '// HW Write' or '// singlepulse' else arm, e.g. hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2179-2184,2277-2281), so load_next holds 1 and the branch arm that leaves it 0 never takes. NOT waived: the field value nets, which stay graded."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
 Toggle field_combo.KPV_SCRAMBLER_KEY.key.load_next "logic field_combo.KPV_SCRAMBLER_KEY.key.load_next"
 
 CHECKSUM: "264175330 4254605598"
@@ -424,6 +436,10 @@ Branch 86 "2301968198" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
 Branch 104 "3488173998" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
 Branch 114 "3440797310" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
 Branch 118 "215146481" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
+
+CHECKSUM: "264175330 4110010268"
+ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_c='1 in both arms (the SW-write arm and the '// HW Write' or '// singlepulse' else arm, e.g. hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2179-2184,2277-2281), so load_next holds 1 and the branch arm that leaves it 0 never takes. NOT waived: the field value nets, which stay graded."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
 Toggle field_combo.TB_CMD_STATUS.status.load_next "logic field_combo.TB_CMD_STATUS.status.load_next"
 Toggle field_combo.TB_CMD.cmd.load_next "logic field_combo.TB_CMD.cmd.load_next"
 Toggle field_combo.VUART_TX.data_valid.load_next "logic field_combo.VUART_TX.data_valid.load_next"
@@ -448,6 +464,10 @@ ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
 Branch 16 "2149819379" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
 Branch 18 "2057119175" "(~hwif_in.WARM_RST_N)" (2) "(~hwif_in.WARM_RST_N) 0,0"
+
+CHECKSUM: "2208677133 47713360"
+ANNOTATION: "SEP-KM-REG-CONST-LOAD: the generated field logic assigns load_next_c='1 in both arms (the SW-write arm and the '// HW Write' or '// singlepulse' else arm, e.g. hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2179-2184,2277-2281), so load_next holds 1 and the branch arm that leaves it 0 never takes. NOT waived: the field value nets, which stay graded."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler.u_reg
 Toggle field_combo.STATUS.count_good.load_next "logic field_combo.STATUS.count_good.load_next"
 Toggle field_combo.STATUS.count_bad.load_next "logic field_combo.STATUS.count_bad.load_next"
 
@@ -501,6 +521,10 @@ Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 6 "2820293129" "(~hwif_in.WARM_RST_N)" (1) "(~hwif_in.WARM_RST_N) 0,1,-"
+
+CHECKSUM: "3882508185 3394669402"
+ANNOTATION: "SEP-KM-KPV-EXT-ACK: the KPV regblock forms decoded_req_is_external as the OR of the KEY_ENTRY[i] strobes (hw/ip/key_manager/regs/gen/sv/km_kpv_reg.sv:256-257,273) and exports each strobe as KEY_ENTRY[i].req (:373,375). km_kpv returns rd_ack = req & ~req_is_wr and wr_ack = req & req_is_wr for every one of its 64 slots in the same cycle (hw/ip/key_manager/rtl/km_kpv.sv:64,141-142,333-343), and the regblock ORs them into external_wr_ack and external_rd_ack (km_kpv_reg.sv:573-578,589-594,599,646). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:281) is 0, external_pending stays at its reset 0 (:279), the stalls that copy it stay 0 (:223-227), and the stalled arms of branch :133 (:139,144,149) are never taken. Formal proof (SymbiYosys, abc pdr, unbounded), km_kpv with every input free and no assumption: ast_kpv_ext_acked, ast_kpv_extpend_zero, ast_kpv_stall_rd_zero and ast_kpv_stall_wr_zero PASS; the twins tw_kpv_warm_seen, tw_kpv_ext_req, tw_kpv_ext_rdack, tw_kpv_ext_wrack, tw_kpv_rd_arm1, tw_kpv_wr_arm and tw_kpv_rd_arm3 FAIL, and each trace replays the failure. NOT waived: the handshake conditions, toggles and branch 198 of this regblock. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_km_kpv.sby, tasks ast_kpv_ext_acked, ast_kpv_extpend_zero, ast_kpv_stall_rd_zero, ast_kpv_stall_wr_zero, tw_kpv_warm_seen, tw_kpv_ext_req, tw_kpv_ext_rdack, tw_kpv_ext_wrack, tw_kpv_rd_arm1, tw_kpv_wr_arm, tw_kpv_rd_arm3."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
 Condition 812 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
 Condition 812 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
 Condition 813 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
@@ -510,7 +534,15 @@ Condition 815 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2
 Condition 816 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 816 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 31 "1551733042" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
+
+CHECKSUM: "3882508185 510786617"
+ANNOTATION: "SEP-KM-KPV-EXT-ACK: the KPV regblock forms decoded_req_is_external as the OR of the KEY_ENTRY[i] strobes (hw/ip/key_manager/regs/gen/sv/km_kpv_reg.sv:256-257,273) and exports each strobe as KEY_ENTRY[i].req (:373,375). km_kpv returns rd_ack = req & ~req_is_wr and wr_ack = req & req_is_wr for every one of its 64 slots in the same cycle (hw/ip/key_manager/rtl/km_kpv.sv:64,141-142,333-343), and the regblock ORs them into external_wr_ack and external_rd_ack (km_kpv_reg.sv:573-578,589-594,599,646). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:281) is 0, external_pending stays at its reset 0 (:279), the stalls that copy it stay 0 (:223-227), and the stalled arms of branch :133 (:139,144,149) are never taken. Formal proof (SymbiYosys, abc pdr, unbounded), km_kpv with every input free and no assumption: ast_kpv_ext_acked, ast_kpv_extpend_zero, ast_kpv_stall_rd_zero and ast_kpv_stall_wr_zero PASS; the twins tw_kpv_warm_seen, tw_kpv_ext_req, tw_kpv_ext_rdack, tw_kpv_ext_wrack, tw_kpv_rd_arm1, tw_kpv_wr_arm and tw_kpv_rd_arm3 FAIL, and each trace replays the failure. NOT waived: the handshake conditions, toggles and branch 198 of this regblock. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_km_kpv.sby, tasks ast_kpv_ext_acked, ast_kpv_extpend_zero, ast_kpv_stall_rd_zero, ast_kpv_stall_wr_zero, tw_kpv_warm_seen, tw_kpv_ext_req, tw_kpv_ext_rdack, tw_kpv_ext_wrack, tw_kpv_rd_arm1, tw_kpv_wr_arm, tw_kpv_rd_arm3."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
 Block 76 "3464005221" "external_pending <= '1;"
+
+CHECKSUM: "3882508185 423229379"
+ANNOTATION: "SEP-KM-KPV-EXT-ACK: the KPV regblock forms decoded_req_is_external as the OR of the KEY_ENTRY[i] strobes (hw/ip/key_manager/regs/gen/sv/km_kpv_reg.sv:256-257,273) and exports each strobe as KEY_ENTRY[i].req (:373,375). km_kpv returns rd_ack = req & ~req_is_wr and wr_ack = req & req_is_wr for every one of its 64 slots in the same cycle (hw/ip/key_manager/rtl/km_kpv.sv:64,141-142,333-343), and the regblock ORs them into external_wr_ack and external_rd_ack (km_kpv_reg.sv:573-578,589-594,599,646). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:281) is 0, external_pending stays at its reset 0 (:279), the stalls that copy it stay 0 (:223-227), and the stalled arms of branch :133 (:139,144,149) are never taken. Formal proof (SymbiYosys, abc pdr, unbounded), km_kpv with every input free and no assumption: ast_kpv_ext_acked, ast_kpv_extpend_zero, ast_kpv_stall_rd_zero and ast_kpv_stall_wr_zero PASS; the twins tw_kpv_warm_seen, tw_kpv_ext_req, tw_kpv_ext_rdack, tw_kpv_ext_wrack, tw_kpv_rd_arm1, tw_kpv_wr_arm and tw_kpv_rd_arm3 FAIL, and each trace replays the failure. NOT waived: the handshake conditions, toggles and branch 198 of this regblock. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_km_kpv.sby, tasks ast_kpv_ext_acked, ast_kpv_extpend_zero, ast_kpv_stall_rd_zero, ast_kpv_stall_wr_zero, tw_kpv_warm_seen, tw_kpv_ext_req, tw_kpv_ext_rdack, tw_kpv_ext_wrack, tw_kpv_rd_arm1, tw_kpv_wr_arm, tw_kpv_rd_arm3."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kpv.u_km_kpv_reg
 Toggle cpuif_req_stall_wr "logic cpuif_req_stall_wr"
 Toggle cpuif_req_stall_rd "logic cpuif_req_stall_rd"
 Toggle external_pending "logic external_pending"
@@ -519,6 +551,10 @@ CHECKSUM: "264175330 4254605598"
 ANNOTATION: "SEP-KM-CSR-SWLV-HWSET: km_csr drives SRAM_WRITE_LOCK_VIOLATION next = sram_write_lock_violation_region_i and hwset = |sram_write_lock_violation_region_i (hw/ip/key_manager/rtl/km_csr.sv:381-382). Every cycle with hwset 1 has next != 0, so the else if(next != '0) arm (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2613) takes it and the else if(hwset) arm (:2616-2618) is never reached. NOT waived: the other arms of the branch at :2610."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
 Branch 89 "3190549693" "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_req_is_wr)" (2) "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_req_is_wr) 0,0,1"
+
+CHECKSUM: "264175330 1909963910"
+ANNOTATION: "SEP-KM-CSR-SWLV-HWSET: km_csr drives SRAM_WRITE_LOCK_VIOLATION next = sram_write_lock_violation_region_i and hwset = |sram_write_lock_violation_region_i (hw/ip/key_manager/rtl/km_csr.sv:381-382). Every cycle with hwset 1 has next != 0, so the else if(next != '0) arm (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2613) takes it and the else if(hwset) arm (:2616-2618) is never reached. NOT waived: the other arms of the branch at :2610."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
 Block 498 "705384465" "next_c = '1;"
 
 CHECKSUM: "879984431 677426069"
@@ -645,7 +681,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_se
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
 CHECKSUM: "3705807899 1936621949"
-ANNOTATION: "SEP-SCRATCH-WARM-FORMAL: the warm scratch bank takes requests only from master port 0 of an axi_lite_demux with MaxTrans 1 and FallThrough 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:909-985). The demux presents a new AR only when its R select FIFO is empty, after the R of the previous AR, and a new W only when its B select FIFO is empty, after the B of the previous W (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:312-318,393-399). The bank drops s_axil_arready or s_axil_wready only while it holds an AR or a W, and answers only after it dispatched it (hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:114-118). The demux resets on rst_ni and the bank on rst_warm_ni, which is sep_reset_n AND wdt_rst_ni, or scan_rst_ni in test mode (hw/sys/sep/rtl/sep_reset_ctrl.sv:89-102, hw/sys/sep/rtl/sep.sv:1082-1083), so every rst_ni assertion also resets the bank and a warm reset alone only removes requests from it. So s_axil_arvalid 1 with s_axil_arready 0 (:84) and s_axil_wvalid 1 with s_axil_wready 0 (:99) never occur. Formal proof (SymbiYosys, abc pdr, unbounded), the real demux, SLVERR slave, warm-reset synchronizer and bank, and the SEP reset cells that drive both resets (sep_reset_ctrl.sv:89-102,476-483), with the demux slave request, the reset before the synchronizer, wdt_rst_ni, scan_rst_ni and test_en_i free in every cycle, no assumption and no cut: ast_scrw_ar_row10 and ast_scrw_w_row10 PASS; the twins tw_scrw_ar_valid, tw_scrw_ar_ready_low, tw_scrw_w_valid, tw_scrw_w_ready_low, tw_scrw_warm_alone and tw_scrw_warm_inflight FAIL and each trace replays the failure, so an AR and a W reach the bank, both readies drop, and the warm reset asserts alone, also while the bank holds a request; tw_scrw_free_warm_ar and tw_scrw_free_warm_w show that with a warm reset independent of rst_ni both vectors are reached. The asserts state settled-state facts of the RTL, and these rows stand on the proof; a coverage hit produced in a zero-width combinational settle is not a state the asserts describe. Excluded: :84 (1,0) and :99 (1,0). NOT waived: :84 (0,1) and (1,1), :99 (0,1) and (1,1), :139, every other condition, branch and toggle of this instance, and the cold bank u_sep_scratch_reg_cold. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_scratchwarm.sby, tasks ast_scrw_ar_row10, ast_scrw_w_row10, tw_scrw_ar_valid, tw_scrw_ar_ready_low, tw_scrw_w_valid, tw_scrw_w_ready_low, tw_scrw_warm_alone, tw_scrw_warm_inflight, tw_scrw_free_warm_ar, tw_scrw_free_warm_w."
+ANNOTATION: "SEP-SCRATCH-WARM-FORMAL: the warm scratch bank takes requests only from master port 0 of an axi_lite_demux with MaxTrans 1 and FallThrough 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:909-985). The demux presents a new AR only when its R select FIFO is empty, after the R of the previous AR, and a new W only when its B select FIFO is empty, after the B of the previous W (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:312-318,393-399). The bank drops s_axil_arready or s_axil_wready only while it holds an AR or a W, and answers only after it dispatched it (hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:114-118). The demux resets on rst_ni and the bank on rst_warm_ni, which is sep_reset_n AND wdt_rst_ni, or scan_rst_ni in test mode (hw/sys/sep/rtl/sep_reset_ctrl.sv:89-102, hw/sys/sep/rtl/sep.sv:1085-1086), so every rst_ni assertion also resets the bank and a warm reset alone only removes requests from it. So s_axil_arvalid 1 with s_axil_arready 0 (:84) and s_axil_wvalid 1 with s_axil_wready 0 (:99) never occur. Formal proof (SymbiYosys, abc pdr, unbounded), the real demux, SLVERR slave, warm-reset synchronizer and bank, and the SEP reset cells that drive both resets (sep_reset_ctrl.sv:89-102,476-483), with the demux slave request, the reset before the synchronizer, wdt_rst_ni, scan_rst_ni and test_en_i free in every cycle, no assumption and no cut: ast_scrw_ar_row10 and ast_scrw_w_row10 PASS; the twins tw_scrw_ar_valid, tw_scrw_ar_ready_low, tw_scrw_w_valid, tw_scrw_w_ready_low, tw_scrw_warm_alone and tw_scrw_warm_inflight FAIL and each trace replays the failure, so an AR and a W reach the bank, both readies drop, and the warm reset asserts alone, also while the bank holds a request; tw_scrw_free_warm_ar and tw_scrw_free_warm_w show that with a warm reset independent of rst_ni both vectors are reached. The asserts state settled-state facts of the RTL, and these rows stand on the proof; a coverage hit produced in a zero-width combinational settle is not a state the asserts describe. Excluded: :84 (1,0) and :99 (1,0). NOT waived: :84 (0,1) and (1,1), :99 (0,1) and (1,1), :139, every other condition, branch and toggle of this instance, and the cold bank u_sep_scratch_reg_cold. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_scratchwarm.sby, tasks ast_scrw_ar_row10, ast_scrw_w_row10, tw_scrw_ar_valid, tw_scrw_ar_ready_low, tw_scrw_w_valid, tw_scrw_w_ready_low, tw_scrw_warm_alone, tw_scrw_warm_inflight, tw_scrw_free_warm_ar, tw_scrw_free_warm_w."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")

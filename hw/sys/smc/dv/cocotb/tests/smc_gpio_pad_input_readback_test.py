@@ -6,8 +6,8 @@ Covers pad2core_i and core2pad_en_o (hw/sys/smc/doc/port_table.adoc): six
 bonded wraps are driven low and high from the bench pad path and
 DATA_CTRL.pad2core must follow each level within a bounded number of reads;
 each wrap's TX enable must raise and release only its own core2pad_en_o bit.
-The RX direction enable (no pad2core_en_o vector probe) and
-lsio_interface_select_o (unconnected in tb_top) are not claimed.
+The levels of pad2core_en_o and lsio_interface_select_o are not compared, so the
+RX direction enable and the interface-select output are not claimed.
 
 Run:
     CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smc \\

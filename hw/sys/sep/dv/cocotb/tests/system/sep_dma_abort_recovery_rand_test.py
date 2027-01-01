@@ -60,7 +60,10 @@ Checkers:
   CHK-DMA-RW1C         in runs 1 and 2, a write of 0 to STATUS returns OKAY
                        (``w0_resp``) and leaves ABORTED at 1, and the write
                        of 1 that follows clears it (STATUS.ABORTED is RW1C).
-  CHK-DMA-RECOVER      the recovery copy sets DONE, leaves ERROR and
+  CHK-DMA-RECOVER      RANGE_VALID reads 1 before the recovery GO with no
+                       write to the range registers since the abort (it resets
+                       to 0, ``secure_dma.rdl:137``, so a reset in between
+                       fails); the recovery copy sets DONE, leaves ERROR and
                        ERROR_CODE clear, copies the data and leaves the guards
                        and the rest of the destination at the sentinel.
 
@@ -78,7 +81,10 @@ the 56-byte FIPS 180-4 example message follows.
                        of digest bytes 4n..4n+3; golden from
                        ``env/sep_hmac_golden.py``). Control: the digest words
                        read before the recovery GO differ from that digest
-                       (``CTRL-MISSING`` otherwise).
+                       (``CTRL-MISSING`` otherwise). Control
+                       (``CTRL-DMA-ABORT-OPCODE``, else ``CTRL-MISSING``):
+                       CONTROL.OPCODE reads SHA-256 after the GO write of the
+                       aborted run (``secure_dma.rdl:205-210``, ``sw = rw``).
 
 In-flight reset (every seed, after the SHA run): a cold reset of ``rst_ni``
 while a copy is in flight. A sampler on ``dma_axi_req_probe_o`` and
@@ -90,8 +96,10 @@ outstanding read is not observable.
 
 Logged only: ``INFO-DMA-RESET-INFLIGHT`` (the open beats at the ``rst_ni`` fall,
 the AR, AW, W and B handshakes from the fall to t_clean clocks after the reset
-release, and STATUS and CONTROL after the release; no text states the fate of a
-transfer in flight at reset), ``INFO-DMA-ABORT chk=CHK-DMA-ABORT,CHK-DMA-ABORT-BEATS``
+release, and STATUS and CONTROL after the release; no text states how much of the
+destination a transfer in flight at reset has written, and CHK-DMA-RESET-POINT grades
+the register reset values and the absence of later beats, ``reset_controller.adoc:45-50``,
+``secure_dma.rdl:253``, ``dma.adoc:84-85``), ``INFO-DMA-ABORT chk=CHK-DMA-ABORT,CHK-DMA-ABORT-BEATS``
 (BUSY, GO, DONE and ERROR after the abort, which the register description does
 not state; the stated part, ABORTED set and no further beats, is graded by
 CHK-DMA-ABORT and CHK-DMA-ABORT-BEATS) and the destination content after the
@@ -125,9 +133,12 @@ handshake, and a summary line counts the aborts per (channel, clocks) pair.
                        `CONTROL.ABORT` and wait for `STATUS.ABORTED` before
                        reusing its buffers or configuration"). Control
                        (``CTRL-DMA-PHASE-REF``, else the leaf fails): the
-                       clean copy reads DONE=1 and ERROR=0, its destination
-                       equals the source and it shows at least two AR
-                       handshakes.
+                       clean copy reads DONE=1, ERROR=0 and ERROR_CODE 0, its
+                       destination equals the source, the word after it holds
+                       the sentinel and it shows at least two AR handshakes.
+                       Control of each SHA-256 abort
+                       (``CTRL-DMA-ABORT-OPCODE``, else ``CTRL-MISSING``):
+                       CONTROL.OPCODE reads SHA-256 after the GO write.
 
 Abort sweep (every seed, after the abort-phase leg, no reset): one copy abort
 for each delay d from 0 to ``phase_p`` - 1, in a seeded order, each on the
@@ -155,7 +166,7 @@ delay the other aborts map to it.
   CTRL-DMA-ABORT-SWEEP-COVER  ``since_ar`` took every value from 0 to
                        ``phase_p`` - 1 (else ``CTRL-MISSING``).
 
-Logged only: ``OBS-DMA-ABORT-SWEEP-BUSY``, STATUS.BUSY on the read that first
+Logged only: ``INFO-DMA-ABORT-SWEEP-BUSY``, STATUS.BUSY on the read that first
 shows ABORTED=1. The register text does not state BUSY after an abort.
 
 Reset points (every seed, after the in-flight reset): three cold resets, each
@@ -253,6 +264,8 @@ POLL_PER_KIB = 1_500
 CLASSES_RUN2 = ("first", "boundary", "final")
 
 CTRL_GO_MASK = _D.field_mask("CONTROL", "go")
+CTRL_OPCODE_MASK = _D.field_mask("CONTROL", "opcode")
+CTRL_OPCODE_LSB = _D.field_lsb("CONTROL", "opcode")
 STATUS = _D.addr("STATUS")
 VALID_POLL_BOUND = 200
 # Draws of the SHA abort point and the in-flight reset point come from this salted
@@ -427,6 +440,16 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         self.logger.error(msg)
         raise AssertionError(msg)
 
+    async def _sha_opcode(self, what: str) -> int:
+        """CTRL-DMA-ABORT-OPCODE: CONTROL.OPCODE reads SHA-256 after the GO write."""
+        ctl = await self.ops.rd(CONTROL)
+        got = (ctl & CTRL_OPCODE_MASK) >> CTRL_OPCODE_LSB
+        line = f"{what} control=0x{ctl:08x} opcode_readback={got} expect={OP_SHA256}"
+        if got != OP_SHA256:
+            self._ctrl_missing(f"CTRL-DMA-ABORT-OPCODE {line}")
+        self.logger.info("CTRL-DMA-ABORT-OPCODE PASS seed=%d %s", self.cfg_t.seed, line)
+        return got
+
     @property
     def clk(self) -> int:
         return self.busy.clk
@@ -552,6 +575,9 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         m_busy_go = self.busy.mark()
         await ops.go(opcode=opcode, initial=1)
         t0 = self.clk
+        if sha:
+            # The delay counts from t0, so the read does not move the ABORT write.
+            rec["opcode_readback"] = await self._sha_opcode(f"run={plan.idx} phase=sha")
         go_writes = await self._delay_with_rego(t0, d)
         t_ab0 = self.clk
         w_hs: dict = {}
@@ -609,7 +635,14 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
                 f"phase={plan.cls} busy_at_abort=1 aborted=0 aborted_before=0 "
                 f"bound={ABORT_POLL_BOUND} {st.fmt()}",
             )
-        rec.update(m_tap_go=m_tap_go, m_tap_ab=w_hs["mark"], k=k, d=d)
+        rec.update(
+            m_tap_go=m_tap_go,
+            m_tap_ab=w_hs["mark"],
+            k=k,
+            d=d,
+            busy=busy_at_abort,
+            aborted=st.aborted,
+        )
         return _Attempt("graded", d, k, 1)
 
     # ---- one graded run ------------------------------------------------------
@@ -710,6 +743,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         await self.mem.fill(c.src, plan.rec_words)
         await self._fill_dst_sentinel()
         await ops.program_transfer(src=c.src, dst=c.dst, total=plan.rec_total, chunk=plan.rec_chunk)
+        range_valid = (await ops.rd(_D.addr("RANGE_VALID"))) & _D.mask32("RANGE_VALID")
         m_tap_rec = self.tap.mark()
         await ops.go(initial=1)
         res = await ops.run_to_done(
@@ -740,7 +774,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         # CHK-DMA-ABORT (the run reached ABORTED=1 in _attempt).
         self._pass(
             "CHK-DMA-ABORT",
-            f"phase={plan.cls} busy_at_abort=1 aborted=1 aborted_before={rec['aborted_before']} "
+            f"phase={plan.cls} busy_at_abort={rec['busy']} aborted={rec['aborted']} "
+            f"aborted_before={rec['aborted_before']} "
             f"dest_words_written={n_written} redraws={redraws} landing_repeats={landing} "
             f"d={rec['d']} ar_beats_at_abort={rec['k']}",
         )
@@ -804,12 +839,18 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         # CHK-DMA-RECOVER.
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         rec_line = (
-            f"reset_between=0 done={res.status.done} error={res.status.error} "
+            f"range_valid_before_go={range_valid} done={res.status.done} "
+            f"error={res.status.error} "
             f"mem_mismatch={mem_bad} guard_ok={int(guard_bad == 0)} go_writes={res.go_writes} "
             f"error_code[{fc_e.fields()}]"
         )
         if not (
-            res.status.done and not res.status.error and fc_e.ok and mem_bad == 0 and guard_bad == 0
+            range_valid == 1
+            and res.status.done
+            and not res.status.error
+            and fc_e.ok
+            and mem_bad == 0
+            and guard_bad == 0
         ):
             self._fail("CHK-DMA-RECOVER", rec_line)
         self._pass("CHK-DMA-RECOVER", rec_line)
@@ -844,12 +885,14 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         bad = [i for i, (a, b) in enumerate(zip(got, want)) if a != b]
         line = (
-            f"opcode={OP_SHA256} phase=sha busy_at_abort=1 aborted={st_ab.aborted} "
+            f"opcode_readback={rec['opcode_readback']} phase=sha busy_at_abort={rec['busy']} "
+            f"aborted={st_ab.aborted} "
             f"ar_beats_at_abort={rec['k']} d={rec['d']} redraws={redraws} "
             f"landing_repeats={landing} recovery_len={n_msg} done={res.status.done} "
             f"error={st.error} digest_valid={st.digest_valid} error_code[{fc_e.fields()}] "
             f"digest_mismatch_words={len(bad)} "
-            f"digest={','.join(f'0x{w:08x}' for w in got)}"
+            f"digest={','.join(f'0x{w:08x}' for w in got)} "
+            f"digest_before_go={','.join(f'0x{w:08x}' for w in pre)}"
         )
         if pre == want:
             self._ctrl_missing(
@@ -903,7 +946,14 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             f"done={res.status.done} error={res.status.error} mismatch_words={bad} "
             f"ar_beats={len(clks)} tail_ok={int(tail_ok)} error_code=0x{ecode:x}"
         )
-        if not (res.status.done and not res.status.error and bad == 0 and len(gaps) >= 1):
+        if not (
+            res.status.done
+            and not res.status.error
+            and not ecode & ERROR_CODE_MASK
+            and bad == 0
+            and tail_ok
+            and len(gaps) >= 1
+        ):
             self._fail("CTRL-DMA-PHASE-REF", line)
         self.phase_p = max(1, gaps[len(gaps) // 2])
         self.logger.info(
@@ -931,9 +981,17 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         c = self.cfg_t
         ops = self.ops
         top = cocotb.top
+        sha = opcode == OP_SHA256
         await self._phase_setup(words, opcode)
         m_go = self.tap.mark()
         await ops.go(opcode=opcode, initial=1)
+        op_field = ""
+        if sha:
+            # The ABORT write is timed from AR handshake ``anchor``, which comes
+            # after this read ends.
+            op_field = f" opcode_readback={await self._sha_opcode(head)}"
+            if len(self.tap.since(m_go).ar) >= anchor:
+                self._ctrl_missing(f"{chk} {head}: AR beat {anchor} before the CONTROL read ended")
         for _ in range(BUSY_RISE_BOUND + self.t_clean):
             await RisingEdge(top.clk_i)
             if len(self.tap.since(m_go).ar) >= anchor:
@@ -981,8 +1039,9 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         res, ecode, bad, tail_ok = await self._phase_copy(rec_words, tag)
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         line = (
-            f"{head} ar_beats={k} last_beat={last.ch} clks_since_last_beat={since} "
-            f"clks_since_last_ar={since_ar} aborted={st.aborted} bound={ABORT_POLL_BOUND} "
+            f"{head}{op_field} ar_beats={k} last_beat={last.ch} clks_since_last_beat={since} "
+            f"clks_since_last_ar={since_ar} busy_at_abort={w_hs['busy']} "
+            f"aborted={st.aborted} bound={ABORT_POLL_BOUND} "
             f"aborted_after_w1c={st_a.aborted} recovery_done={res.status.done} "
             f"recovery_error={res.status.error} error_code[{fc_e.fields()}] "
             f"mem_mismatch={bad} tail_ok={int(tail_ok)}"
@@ -1064,7 +1123,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
                 tag=" sweep recovery",
             )
             self.logger.info(
-                "OBS-DMA-ABORT-SWEEP-BUSY seed=%d sweep=%d %s", c.seed, n, r["st"].fmt()
+                "INFO-DMA-ABORT-SWEEP-BUSY seed=%d sweep=%d %s", c.seed, n, r["st"].fmt()
             )
             if r["since_ar"] < p:
                 seen.setdefault(r["since_ar"], n)
@@ -1094,6 +1153,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         n = dict.fromkeys(_TAP_CH, 0)
         for t in range(1, bound + 1):
             await RisingEdge(top.clk_i)
+            base = self.tap.clk
             await ReadOnly()
             v = self.rd(top.dma_axi_req_probe_o, _TAP_HS_MASK)
             lvl = {k: (v >> _TAP_F[k][0]) & 1 for k in _TAP_HS}
@@ -1115,6 +1175,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
                     **{f"{ch}_stall": stall[ch] for ch in stall},
                     **{f"{ch}_count": n[ch] for ch in _TAP_CH},
                 )
+                # pulse_rst_ni() drives rst_ni low at the next edge.
+                out["fall_idx"] = base + 2
                 out["mark"] = self.tap.mark()
                 await self.pulse_rst_ni()
                 return
@@ -1137,6 +1199,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             )
         await ClockCycles(cocotb.top.clk_i, self.t_clean)
         ev = self.tap.since(out["mark"])
+        late = {ch: sum(b.clk >= out["fall_idx"] for b in getattr(ev, ch)) for ch in _TAP_CH}
         st = await ops.read_status()
         ctl = await ops.rd(CONTROL)
         self.logger.info(
@@ -1159,10 +1222,10 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             out["aw_count"],
             out["w_count"],
             out["b_count"],
-            len(ev.ar),
-            len(ev.aw),
-            len(ev.w),
-            len(ev.b),
+            late["ar"],
+            late["aw"],
+            late["w"],
+            late["b"],
             self.tap.clk - out["mark"].clk,
             st.fmt(),
             ctl,
@@ -1175,7 +1238,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         for n in range(DELTA_BOUND + 1):
             await RisingEdge(top.clk_i)
             await ReadOnly()
-            if not self.rd(top.dbg_sep_reset_n_o, allow_unknown=True):
+            if not self.rd(top.dbg_sep_reset_n_o):
                 out["delta"] = n
                 return
 
@@ -1304,9 +1367,10 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         if bad_ctl:
             self._ctrl_missing(f"CHK-DMA-RESET-POINT point={kind} controls {bad_ctl}")
         got = {r: (await ops.rd(_D.addr(r))) & _D.mask32(r) for r in POINT_RESET_REGS}
-        line = f"point={kind} period={out['p']} delta={delta} " + " ".join(
-            f"{r}=0x{got[r]:x}/0x{expect[r]:x}" for r in POINT_RESET_REGS
-        )
+        line = (
+            f"point={kind} period={out['p']} delta={delta} delta_ref={self.rst_delta} "
+            f"busy_at_fall={out['busy']} ar_to_aw={out['g']} late_rises={len(out['late'])} "
+        ) + " ".join(f"{r}=0x{got[r]:x}/0x{expect[r]:x}" for r in POINT_RESET_REGS)
         if any(got[r] != expect[r] for r in POINT_RESET_REGS):
             self._fail("CHK-DMA-RESET-POINT", line)
         await ClockCycles(cocotb.top.clk_i, out["p"] * PHASE_WORDS)

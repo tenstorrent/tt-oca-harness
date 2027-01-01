@@ -524,7 +524,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
     async def _check_aperture_ports(self, base: int, size: int) -> None:
         """CHK-APERTURE-PORTS: the DUT aperture outputs carry the CSR read-back.
 
-        doc/integrator/src/smu-composition.adoc:127-133: ``sep_global_base_addr_o``
+        doc/integrator/src/smu-composition.adoc:156-164: ``sep_global_base_addr_o``
         and ``sep_region_size_o`` are 56 bits wide and come from the
         ``SEP_GLOBAL_BASE_ADDR`` and ``SEP_REGION_SIZE`` CSRs; the 32-bit
         ``SEP_REGION_SIZE`` is zero-extended to 56 bits. An X or Z bit fails.
