@@ -1285,13 +1285,13 @@ class AllMasterTraffic:
         self.ctrl("MM-REGWEN", enabled, kmac_cfg_regwen=f"0x{regwen:08x}")
         await self._open_filter()
         await self.ops.program_range(BUF_A, BUF_B + 4 * BUF_WORDS - 1)
-        ot = dma_asid_codes()["OT_ADDR"]
-        await self.ops.set_asid(ot, ot)
+        ot_asid = dma_asid_codes()["OT_ADDR"]
+        await self.ops.set_asid(ot_asid, ot_asid)
         want = {
             "ENABLED_MEMORY_RANGE_BASE": (RANGE_BASE, BUF_A),
             "ENABLED_MEMORY_RANGE_LIMIT": (RANGE_LIMIT, BUF_B + 4 * BUF_WORDS - 1),
             "RANGE_VALID": (RANGE_VALID, 1),
-            "ADDR_SPACE_ID": (ADDR_SPACE_ID, asid_word(ot, ot)),
+            "ADDR_SPACE_ID": (ADDR_SPACE_ID, asid_word(ot_asid, ot_asid)),
         }
         await self._read_back("setup", want)
         if self.plan.sba:
