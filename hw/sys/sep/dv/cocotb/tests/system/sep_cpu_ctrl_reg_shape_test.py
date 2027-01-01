@@ -83,7 +83,8 @@ Checkers:
   CHK-SCR-SHAPE   the low word of each written scratch register (64-bit
                   readback, and ``scratch_cold_probe_o`` for the cold bank);
                   in the high-half-first order also after the high-half
-                  write, against the value before it.
+                  write, against the value before it. Every write answers
+                  OKAY; the line gives each code as ``resp_<lane>=``.
   CHK-CSR-CONC-RW ``SEP_SW_DEBUG`` and ``TIMEOUT_COUNT_DMA`` (different 8-byte
                   words) after a write to the first and a read of the second
                   issued together, after a lone write (pair a) and after a
@@ -430,13 +431,15 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- access primitives --------------------------------------------------
 
-    async def _write(self, addr: int, value: int, lane: str, *, tolerant: bool) -> int:
+    async def _write(
+        self, addr: int, value: int, lane: str, *, tolerant: bool, check: str = ""
+    ) -> int:
         """One full-strobe write on ``lane``. Returns the response code.
 
         ``tolerant`` accepts any response code here: no TT text states the code
         of these writes, so only their arrival is scored and the caller logs the
         code. A missing response fails at the AXI response timeout
-        of the agent.
+        of the agent. ``check`` names the check that owns the response.
         """
         if lane == "64":
             a, data, n, size = addr, value & M64, 8, 3
@@ -455,7 +458,10 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         )
         await self.start_seq(seq)
         if not tolerant and not seq.resp_ok:
-            raise AssertionError(f"write @0x{a:08x} lane={lane} resp={seq.resp_code}")
+            owner = f"{check} FAIL: " if check else ""
+            raise AssertionError(
+                f"{owner}write @0x{a:08x} lane={lane} resp={seq.resp_code} expect=0"
+            )
         self.responses += 1
         return seq.resp_code
 
@@ -791,14 +797,13 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     async def _read_all(self) -> dict[tuple[str, int], int]:
         return {(b, i): await self._read64(a) for b, i, a in self._all_regs()}
 
-    async def _write_scratch(self, addr: int, lo: int, hi: int, shape: str, order: str) -> None:
-        v = (hi << 32) | lo
-        if shape == "64":
-            await self._write(addr, v, "64", tolerant=False)
-        else:
-            lanes = ("lo", "hi") if order == "lo_first" else ("hi", "lo")
-            for lane in lanes:
-                await self._write(addr, v, lane, tolerant=False)
+    async def _write_lanes(self, addr: int, v: int, *lanes: str) -> str:
+        """Write a scratch register on each lane in order; return the OKAY codes as text."""
+        resps = []
+        for lane in lanes:
+            resp = await self._write(addr, v, lane, tolerant=False, check="CHK-SCR-SHAPE")
+            resps.append(f"resp_{lane}={resp}")
+        return " ".join(resps)
 
     def _probe_cold(self, i: int) -> int:
         return self.rd(cocotb.top.scratch_cold_probe_o, M32 << (32 * i)) >> (32 * i)
@@ -818,11 +823,11 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         64-bit readback and, for the cold bank, the probe word show the value
         from before that write.
         """
-        await self._write(addr, v, "hi", tolerant=False)
+        resp = await self._write_lanes(addr, v, "hi")
         mid = await self._read64(addr)
         fc = field_compare(mid, pre, SCR_FIELD)
         probe = await self._sample_cold(i) if bank == "cold" else None
-        text = f"after_hi: low_word=0x{mid & SCR_FIELD:08x} {fc.fields()}" + (
+        text = f"{resp} after_hi: low_word=0x{mid & SCR_FIELD:08x} {fc.fields()}" + (
             "" if probe is None else f" cold_probe=0x{probe:08x}"
         )
         assert fc.ok, f"CHK-SCR-SHAPE FAIL: high-half write changed the low word: {text}"
@@ -848,9 +853,10 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             mid = ""
             if hi_first:
                 mid = " " + await self._hi_first_mid(bank, i, addr, (hi << 32) | lo, pre)
-                await self._write(addr, (hi << 32) | lo, "lo", tolerant=False)
+                resps = await self._write_lanes(addr, (hi << 32) | lo, "lo")
             else:
-                await self._write_scratch(addr, lo, hi, shape, order)
+                lanes = ("64",) if shape == "64" else ("lo", "hi")
+                resps = await self._write_lanes(addr, (hi << 32) | lo, *lanes)
             got = await self._read64(addr)
             close_graded_window(self.logger)
             fc = field_compare(got, lo, SCR_FIELD)
@@ -858,7 +864,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             line = (
                 f"bank={bank} index={i} order={perm} shape={shape}"
                 f"{'' if shape == '64' else '(' + order + ')'} low_word=0x{got & SCR_FIELD:08x} "
-                f"upper32_written=0x{hi:08x} {fc.fields()}"
+                f"upper32_written=0x{hi:08x} {resps} {fc.fields()}"
                 + ("" if probe is None else f" cold_probe=0x{probe:08x}")
                 + (f" before_hi=0x{pre:08x}{mid}" if hi_first else "")
             )

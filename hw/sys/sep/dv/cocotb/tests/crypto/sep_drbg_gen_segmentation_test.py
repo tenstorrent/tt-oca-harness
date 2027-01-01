@@ -29,11 +29,15 @@ What this proves:
     any other length fails (the generate repeats until the ``glen`` count is
     matched, ``vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/
     theory_of_operation.md``:44-46);
+  * CSRNG acknowledges that Generate with status 0 ("an `ack` response and status will be
+    returned to the application interface once the command has been completely
+    processed", CSRNG ``theory_of_operation.md``:33): ``EDN.HW_CMD_STS`` reads
+    ``CMD_TYPE`` = generate, ``CMD_ACK`` = 1 and ``CMD_STS`` = 0 (SUCCESS);
   * EDN hands CSRNG exactly one Generate, the programmed ``BOOT_GEN_CMD`` ("used as the
     value for the `generate` command at boot time",
     ``vendor/lowRISC/opentitan/upstream/hw/ip/edn/data/edn.hjson``:285), from before
     the EDN enable until ``SECOND_GEN_WINDOW`` clocks after the poll loop sees the
-    command complete. Boot-time request mode has "a single `generate` command"
+    command acknowledged. Boot-time request mode has "a single `generate` command"
     (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/data/edn.hjson``:107), and another one
     "can only be issued after exiting boot-time request mode" (EDN
     ``theory_of_operation.md``:37). A second word that EDN presents and CSRNG never
@@ -55,7 +59,9 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly
 from env.sep_edn_word_tap import EdnWordTap
+from env.sep_reg_meta import EDN, sym
 from sep_base_test import sep_base_test
+from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_bringup_seq import SepEntropyCfg
 from seq_lib.sep_km_mem_smoke_seq import sep_km_release_seq
 
@@ -66,12 +72,19 @@ SEGMENTATION_GLEN = 4
 # GENERATE_CMD holds another legal length, so the port word and the block count name
 # BOOT_GEN_CMD as the source of the Generate.
 GENERATE_CMD_GLEN = 2 * SEGMENTATION_GLEN
-# Poll window for the completed Generate command, sized with margin; the loop exits
+# Poll window for the acknowledged Generate command, sized with margin; the loop exits
 # once the command retires.
 POLL_ITERATIONS = 400
 POLL_CYCLES = 200
-# clk_i cycles after the completed Generate in which EDN must send no other Generate.
+# clk_i cycles after the acknowledged Generate in which EDN must send no other Generate.
 SECOND_GEN_WINDOW = 2_000
+EDN_HW_CMD_STS = sym("EDN_HW_CMD_STS_REG_ADDR")
+
+
+def _hw_sts(value: int, field: str) -> int:
+    """One field of an ``EDN.HW_CMD_STS`` read."""
+    meta = EDN.fields("HW_CMD_STS")[field]
+    return (value & meta["bm"]) >> meta["bp"]
 
 
 @pyuvm.test()
@@ -121,12 +134,19 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # so the SRAM landing is a value check and not a liveness marker.
         self.check_km_sram_word_matches_consumed()
 
-        # Let the one boot Generate retire.
+        # Let the one boot Generate retire. gen_last marks its last block; CMD_ACK is the
+        # CSRNG acknowledge of the command that CMD_TYPE names.
         sb = self.drbg_sb
+        generate = cfg.edn_boot_generate_cmd
+        reg = SepAxiRegDriver(self)
+        hw_sts = 0
         for _ in range(POLL_ITERATIONS):
+            hw_sts = await reg._rd(EDN_HW_CMD_STS)
             if (
                 sb.results["CHK4_genbits"].dut_items >= SEGMENTATION_GLEN
                 and sb.completed_generate_lengths()
+                and _hw_sts(hw_sts, "CMD_TYPE") == generate & 0xF
+                and _hw_sts(hw_sts, "CMD_ACK") == 1
             ):
                 break
             await ClockCycles(cocotb.top.clk_i, POLL_CYCLES)
@@ -145,7 +165,6 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # bits 3:0. A second Generate that stalls gives no genbits beat, so the commands
         # are counted on the port and not from the scoreboard; offers also counts a word
         # that CSRNG never accepts.
-        generate = cfg.edn_boot_generate_cmd
         gens = [w for w in tap.words if w & 0xF == generate & 0xF]
         segments = dict(sb.completed_generate_lengths())
         open_blocks = sb.open_generate_remaining()
@@ -155,6 +174,8 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             f"port_words={[f'0x{w:08x}' for w in tap.words]} "
             f"expected_generate=0x{generate:08x} unknown_clocks={tap.unknown_clocks} "
             f"offers={tap.offers} generate_cmd_words={generate_cmd_words} "
+            f"hw_cmd_type={_hw_sts(hw_sts, 'CMD_TYPE')} "
+            f"hw_cmd_ack={_hw_sts(hw_sts, 'CMD_ACK')} hw_cmd_sts={_hw_sts(hw_sts, 'CMD_STS')} "
             f"blocks_per_command={segments} open_blocks={open_blocks} genbits={genbits} "
             f"glen={SEGMENTATION_GLEN} generate_cmd_glen={GENERATE_CMD_GLEN}"
         )
@@ -163,6 +184,9 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             and tap.unknown_clocks == 0
             and tap.offers == len(tap.words)
             and generate_cmd_words == 1
+            and _hw_sts(hw_sts, "CMD_TYPE") == generate & 0xF
+            and _hw_sts(hw_sts, "CMD_ACK") == 1
+            and _hw_sts(hw_sts, "CMD_STS") == 0
             and segments == {SEGMENTATION_GLEN: 1}
             and open_blocks == 0
             and genbits == SEGMENTATION_GLEN

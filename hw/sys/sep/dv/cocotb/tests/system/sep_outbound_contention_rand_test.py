@@ -172,7 +172,7 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
                     STATUS, the RW1C clear, the destination word and the LSU
                     loads (``_fwd_dma_run`` states each contract).
   CTRL-FWD-ORDER-RD, CHK-FWD-ORDER-RD, CTRL-FWD-ORDER-WR, CHK-FWD-ORDER-WR
-                    the Secure DMA (AxID 0) reads (writes) one outbound word
+                    the Secure DMA reads (writes) one outbound word
                     while the responder holds R (B) VALID; an ID-0 LSU access
                     to a cold scratch register, another port of the system
                     peripherals, and ID-1 to ID-3 LSU accesses to outbound words
@@ -1917,16 +1917,16 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             "(outbound word, scratch values)"
         )
 
-    # ---- forward leg: LSU accesses while a DMA access with the same AxID is open ----
+    # ---- forward leg: LSU accesses while a DMA access to another port is open ----
     async def _fwd_order_run(self, seed: int) -> None:
-        """LSU accesses issued while a DMA access with the same AxID to another port is open.
+        """LSU accesses issued while a DMA access to another port is open.
 
-        The DMA issues AxID 0. With the responder holding R (B) VALID, the DMA
-        reads (writes) one outbound word; once its request is past PR-OUT, the
-        LSU issues an ID-0 access to a cold scratch register, a different port
-        of the system peripherals, and ID-1 to ID-3 accesses to three outbound
-        words. The responder hold stays on for FWD_HOLD clocks after the LSU
-        accesses. The read half runs first, then the write half.
+        With the responder holding R (B) VALID, the DMA reads (writes) one
+        outbound word; once its request is past PR-OUT, the LSU issues an
+        ID-0 access to a cold scratch register, a different port of the system
+        peripherals, and ID-1 to ID-3 accesses to three outbound words. The
+        responder hold stays on for FWD_HOLD clocks after the LSU accesses. The
+        read half runs first, then the write half.
 
         CTRL-FWD-ORDER-RD (-WR): PR-OUT shows the DMA request once in the
         window and, up to DMA DONE, no beat outside this leg: no request of the

@@ -162,9 +162,9 @@ STREAMS = (0, 1, 2)
 # Words of the AXI-Stream FIFO that EDN fills per endpoint
 # (hw/sys/sep/doc/trng.adoc:30-31, "one 8-entry AXI-Stream FIFO per endpoint").
 ENDPOINT_FIFO_DEPTH = 8
-# Clocks with the endpoint output held (tvalid 1, tready 0) and no push before the
-# FIFO count is graded (test parameter; the cp_adapter_fifo_depth sampler uses the
-# same bound).
+# Clocks after the select readback with the endpoint output held (tvalid 1, tready 0)
+# and no push before the FIFO count is graded (test parameter; the
+# cp_adapter_fifo_depth sampler uses the same bound).
 ADAPTER_QUIET = 64
 # AES PRNG reseeds during the drain of a crypto endpoint, one per DRAIN_WINDOW /
 # DRAIN_RESEEDS clocks, so the crypto clients take the held words.
@@ -352,9 +352,9 @@ class _Trace:
     Endpoint FIFO of internal stream i (``drbg_adapter_push_o`` bit i writes one
     word, a ``drbg_int`` handshake reads one): ``occ`` is the pushes minus the pops
     since the output last read empty (tvalid 0), ``run_push`` the pushes in that
-    time, ``pops`` every pop, ``quiet`` the clocks in a row with the output held
-    (tvalid 1, tready 0) and no push, ``max_gap`` the largest number of clocks
-    between two pushes since ``gap_reset``.
+    time, ``pushes`` every push, ``pops`` every pop, ``quiet`` the clocks in a row
+    with the output held (tvalid 1, tready 0) and no push, ``max_gap`` the largest
+    number of clocks between two pushes since ``gap_reset``.
     """
 
     def __init__(self, dut) -> None:
@@ -370,6 +370,7 @@ class _Trace:
         self.pool_quiet = 0
         self.occ = [0, 0, 0]
         self.run_push = [0, 0, 0]
+        self.pushes = [0, 0, 0]
         self.pops = [0, 0, 0]
         self.quiet = [0, 0, 0]
         self.since_push = [0, 0, 0]
@@ -416,6 +417,7 @@ class _Trace:
             else:
                 self.occ[i] += int(push) - int(pop)
                 self.run_push[i] += int(push)
+            self.pushes[i] += int(push)
             self.pops[i] += int(pop)
             held = vld and _bit(ir, i) == 0
             self.quiet[i] = self.quiet[i] + 1 if held and not push else 0
@@ -1241,7 +1243,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
 
         CHK-EDN-FIFO-DEPTH (``_depth_check``): EDN fills one 8-entry FIFO per endpoint.
         After the drain the leg selects the external source again, so the endpoint
-        output is held while EDN refills it."""
+        output is held while the FIFO is full or EDN fills it."""
         i = sp.stream
         dut = cocotb.top
         # Bring-up of the internal chain; the bring-up writes the select itself.
@@ -1346,17 +1348,24 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
 
     async def _depth_check(self, i: int) -> None:
         """CHK-EDN-FIFO-DEPTH: with the external source selected for stream i, the
-        endpoint output held (tvalid 1, tready 0) for ADAPTER_QUIET clocks with no push
-        holds ENDPOINT_FIFO_DEPTH words, counted as the pushes minus the pops since the
-        output last read empty (hw/sys/sep/doc/trng.adoc:30-31). Positive probes in the
-        same line: at least ENDPOINT_FIFO_DEPTH pushes seen on the push tap, no pop since
+        endpoint output held (tvalid 1, tready 0) for ADAPTER_QUIET clocks with no push,
+        all of them after the select readback (``held_since_select``), holds
+        ENDPOINT_FIFO_DEPTH words, counted as the pushes minus the pops since the output
+        last read empty (hw/sys/sep/doc/trng.adoc:30-31). Positive probes in the same
+        line: at least ENDPOINT_FIFO_DEPTH pushes seen on the push tap, no pop since
         the select write, the select reads 0x7. The wait is bounded by SETTLE_CAP; a
-        timeout or a pop fails. A pass releases the held depth cell of the stream."""
+        timeout or a pop fails. ``pushes_since_select`` is logged only: 0 shows that the
+        FIFO was full at the select. A pass releases the held depth cell of the stream."""
         t = self.trace
         got = await self._sel(SEL_MASK)
-        pops0 = t.pops[i]
-        n = await self._until(lambda: t.quiet[i] >= ADAPTER_QUIET, SETTLE_CAP)
+        pops0, pushes0, clk0 = t.pops[i], t.pushes[i], t.clk
+
+        def held() -> int:
+            return min(t.quiet[i], t.clk - clk0)
+
+        n = await self._until(lambda: held() >= ADAPTER_QUIET, SETTLE_CAP)
         await self._clocks(2)
+        held_clk = held()
         expect = ENDPOINT_FIFO_DEPTH
         pops = t.pops[i] - pops0
         self.chk.info("EDN-PUSH-GAP", stream=i, max_push_gap=t.max_gap[i], quiet=ADAPTER_QUIET)
@@ -1367,6 +1376,8 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "pushes": t.run_push[i],
             "pops_since_select": pops,
             "quiet_clk": t.quiet[i],
+            "held_since_select": held_clk,
+            "pushes_since_select": t.pushes[i] - pushes0,
             "sel": f"0x{got:x}",
         }
         if pops:
@@ -1379,6 +1390,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             and t.occ[i] == expect
             and t.run_push[i] >= expect
             and t.quiet[i] >= ADAPTER_QUIET
+            and held_clk >= ADAPTER_QUIET
         )
         if self._grade("EDN-FIFO-DEPTH", ok, **fields):
             await self._release(XHS_PASS_FIFO_DEPTH[i])

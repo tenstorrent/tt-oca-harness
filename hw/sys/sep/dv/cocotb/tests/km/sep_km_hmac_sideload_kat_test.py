@@ -19,19 +19,21 @@ its place: before the transfer, while KEY_CTRL.KEY_VALID is clear, the host
 writes a seeded software decoy key to the public KEY CSRs and runs the keyed
 MAC; that digest must equal the golden of the decoy (CTRL-DECOY-LIVE), which
 proves the decoy is in the KEY CSRs and the engine uses them. After the
-transfer, with KEY_VALID set, the host writes a second seeded decoy to the KEY
-CSRs (each write OKAY), and neither writes WIPE_SECRET (the register that
-clears the secret key, hmac.hjson) nor resets the HMAC domain before the graded
-MAC. The digest after the transfer must equal the golden of the KM key and
-differ from the goldens of both decoys, so an engine that takes the CSR key over
-the sideloaded key, a transfer that lands in the KEY CSR storage instead of the
-sideload shares, or a KEY write that displaces the sideloaded key fails. Then
-CMD_ENGINE_SHRED clears KEY_VALID and one more keyed MAC, with no further KEY
-write, must give the golden of the second decoy (CTRL-DECOY-REWRITE-LIVE), which
-proves the writes made with KEY_VALID set landed in the KEY CSRs. Last, a second
-transfer and a second shred run with no KEY write after the transfer, and the
-keyed MAC must still give the golden of the second decoy (CHK-XFER-CSR), so a
-transfer that also writes the KEY CSRs fails.
+transfer, with KEY_VALID set, the host writes a second seeded decoy to KEY_0..KEY_7
+and seeded non-zero words to KEY_8..KEY_31 (each write OKAY), and neither writes
+WIPE_SECRET (the register that clears the secret key, hmac.hjson) nor resets the
+HMAC domain before the graded MAC. The digest after the transfer must equal the
+golden of the KM key and differ from the goldens of both decoys, so an engine that
+takes the CSR key over the sideloaded key, a transfer that lands in the KEY CSR
+storage instead of the sideload shares, or a KEY write that displaces the
+sideloaded key fails. Then
+CMD_ENGINE_SHRED clears KEY_VALID and two more keyed MACs, with no further KEY
+write, must give the goldens of the rewritten KEY CSRs (CTRL-DECOY-REWRITE-LIVE):
+HMAC-SHA256 with the 256-bit key in KEY_0..KEY_7 (the second decoy) and HMAC-SHA512
+with the 1024-bit key in KEY_0..KEY_31. This proves the writes made with KEY_VALID
+set landed in all 32 KEY CSRs. Last, a second transfer and a second shred run with
+no KEY write after the transfer, and the two MACs must still give the same goldens
+(CHK-XFER-CSR), so a transfer that also changes a KEY CSR fails.
 
 The key is known a priori and the digest is checked directly against the golden
 under key_word_rev=1, key_be=1, msg_be=0, so a truncated, word-swapped or
@@ -46,8 +48,8 @@ Checkers:
             KEY CSRs == HMAC-SHA256(decoy_key, msg) golden under the SW-key
             convention (KEY_0 first, big-endian per word)
   CHK-B     CMD_KEY_TRANSFER rc=0 to HMAC, handle and destination echoed
-  CTRL-DECOY-REWRITE  after the transfer, every write of the second decoy to
-            the KEY CSRs answers OKAY
+  CTRL-DECOY-REWRITE  after the transfer, every write of KEY_0..KEY_31 (the
+            second decoy, then the upper words) answers OKAY
   PUB-OBSERVATION  HMAC public KEY CSRs read back zero after the sideload. NOT a
             checker: hmac.hjson declares KEY swaccess=wo, so the read returns zero
             whether the key is protected, mirrored elsewhere, or never delivered.
@@ -62,12 +64,13 @@ Checkers:
             CHK-RW1C of crypto/sep_hmac_sha_variant_rand_test grades it with a
             read of 1 right before the write
   CTRL-DECOY-REWRITE-LIVE  after CMD_ENGINE_SHRED of HMAC, the keyed digest ==
-            HMAC-SHA256(second decoy, msg) golden under the SW-key convention
+            HMAC-SHA256(second decoy, msg) golden and the 1024-bit-key digest ==
+            HMAC-SHA512(KEY_0..KEY_31, msg) golden, under the SW-key convention
   CTRL-XFER-CSR-DELIVERED  after a second CMD_KEY_TRANSFER of the same handle,
             the keyed digest == HMAC-SHA256(known_key, msg) golden
   CHK-XFER-CSR  after that transfer, no KEY write and a second CMD_ENGINE_SHRED,
-            the keyed digest == HMAC-SHA256(second decoy, msg) golden under the
-            SW-key convention: the transfer left the KEY CSRs unchanged
+            the same two digests == the same two goldens: the transfer left all
+            32 KEY CSRs unchanged
   guard     check_status_clean asserts HMAC ERR_CODE == 0 and
             INTR_STATE.hmac_err == 0 at the end of the test; it is a guard,
             not a contract checker
@@ -98,10 +101,10 @@ from __future__ import annotations
 
 import pyuvm
 from env.sep_chk_log import SepChkLog, word_digest
-from env.sep_hmac_golden import hmac_sha256_words
+from env.sep_hmac_golden import hmac_or_sha_words, hmac_sha256_words
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from seq_lib.sep_hmac_seq import SepHmac
+from seq_lib.sep_hmac_seq import HMAC_NUM_PUBLIC_KEY, SepHmac, SepHmacCfg
 from seq_lib.sep_km_mailbox_seq import KM_DEST_HMAC, SepKmMailbox
 from seq_lib.sep_sw_reset_seq import SW_RESET_N_BIT
 
@@ -215,6 +218,17 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
             while word in (kat_word, decoy_word):
                 word = rng.getrandbits(32)
             decoy2.append(word)
+        # The 1024-bit key that fills KEY_0..KEY_31: the second decoy, then non-zero words,
+        # so a cleared KEY CSR changes its digest. A 256-bit MAC uses KEY_0..KEY_7 only.
+        upper = [rng.randrange(1, 1 << 32) for _ in range(HMAC_NUM_PUBLIC_KEY - len(decoy2))]
+        wide = SepHmacCfg(
+            sha_bits=512,
+            hmac_en=True,
+            key_bits=1024,
+            key_words=[*decoy2, *upper],
+            msg_words=list(HMAC_MSG),
+        )
+        wide_golden = hmac_or_sha_words(**wide.golden_kwargs())
         await self.hmac.write_key(decoy)
         self.chk.info("DECOY-KEY", key_sha=word_digest(decoy))
         # Decoy goldens under both key byte conventions: the SW-key register
@@ -296,13 +310,13 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
             ctl_pub,
         )
 
-        # The second decoy goes into the KEY CSRs with KEY_VALID set, so a transfer
-        # that lands in the KEY CSR storage instead of the sideload shares, or a KEY
-        # write that displaces the sideloaded key, leaves this decoy keying the graded
-        # MAC. A transfer that writes both is graded by CHK-XFER-CSR.
+        # The second decoy and the upper words go into the KEY CSRs with KEY_VALID set,
+        # so a transfer that lands in the KEY CSR storage instead of the sideload shares,
+        # or a KEY write that displaces the sideloaded key, leaves the second decoy keying
+        # the graded MAC. A transfer that writes both is graded by CHK-XFER-CSR.
         rewrite_error = {}
         try:
-            await self.hmac.write_key(decoy2)
+            await self.hmac.write_key(wide.key_words)
             rewrite_ok = True
         except AssertionError as exc:
             rewrite_ok = False
@@ -310,9 +324,9 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         self.chk.ctrl(
             "DECOY-REWRITE",
             rewrite_ok,
-            words=len(decoy2),
+            words=len(wide.key_words),
             all_okay=int(rewrite_ok),
-            key_sha=word_digest(decoy2),
+            key_sha=word_digest(wide.key_words),
             **rewrite_error,
         )
 
@@ -347,19 +361,22 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         rc, _ = await self.km.engine_shred(dest=KM_DEST_HMAC)
         await self.hmac.configure_keyed_256()
         after = await self.hmac.run_keyed_mac(list(HMAC_MSG))
+        await self.hmac.configure(wide.cfg_word())
+        after_wide = await self.hmac.run_mac(wide.msg_words, sha_bits=wide.sha_bits)
         self.chk.ctrl(
             "DECOY-REWRITE-LIVE",
-            rc == 0 and after == rewrite_goldens["sw_key"],
+            rc == 0 and after == rewrite_goldens["sw_key"] and after_wide == wide_golden,
             rc_shred=rc,
             **{
                 "digest==rewrite_sw_golden": int(after == rewrite_goldens["sw_key"]),
                 "digest==decoy_sw_golden": int(after == decoy_goldens["sw_key"]),
+                "wide_digest==wide_golden": int(after_wide == wide_golden),
             },
         )
 
-        # CHK-XFER-CSR: the KEY CSRs hold the second decoy. No KEY write follows the
-        # second transfer, so after the shred the engine keys from the KEY CSRs as the
-        # transfer left them.
+        # CHK-XFER-CSR: the 32 KEY CSRs hold the second decoy and the upper words. No KEY
+        # write follows the second transfer, so after the shred the engine keys from the
+        # KEY CSRs as the transfer left them.
         rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_HMAC)
         await self.hmac.configure_keyed_256()
         again = await self.hmac.run_keyed_mac(list(HMAC_MSG))
@@ -375,17 +392,20 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         rc, _ = await self.km.engine_shred(dest=KM_DEST_HMAC)
         await self.hmac.configure_keyed_256()
         kept = await self.hmac.run_keyed_mac(list(HMAC_MSG))
+        await self.hmac.configure(wide.cfg_word())
+        kept_wide = await self.hmac.run_mac(wide.msg_words, sha_bits=wide.sha_bits)
         self.chk.ok(
             "XFER-CSR",
-            rc == 0 and kept == rewrite_goldens["sw_key"],
+            rc == 0 and kept == rewrite_goldens["sw_key"] and kept_wide == wide_golden,
             rc_shred=rc,
             **{
                 "digest==rewrite_sw_golden": int(kept == rewrite_goldens["sw_key"]),
                 "digest==golden": int(kept == golden),
+                "wide_digest==wide_golden": int(kept_wide == wide_golden),
             },
         )
 
-        # CHK-ERR: HMAC raised no error across the keyed ops.
+        # Guard: HMAC raised no error across the keyed ops.
         await self.hmac.check_status_clean("EOT")
 
         # --- EOT: entropy health + clean shutdown ------------------------------

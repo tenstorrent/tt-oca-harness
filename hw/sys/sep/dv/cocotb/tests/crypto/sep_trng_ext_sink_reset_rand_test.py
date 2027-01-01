@@ -24,10 +24,11 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, Resetting the TRNG;
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, no noise force.
 Baseline ``SW_RESET_N`` = 0x36 (TRNG, KMAC, AES and OTBN released; Key Manager,
 HMAC and ABR held) and ``EXT_TRNG_SRC_SEL`` = 0x6 (streams 1 and 2 external,
-stream 0 internal and idle). ESRC, CSRNG and EDN stay uninitialized: every word a
-client or the pool takes comes from the external stream driver
-(``env/sep_ext_trng_stream.py``). A per-clock trace of this leaf reads the external
-port taps, the client request, acknowledge and word probes and
+stream 0 internal and idle); both read back as written (``CTRL-XRST-BASELINE``).
+ESRC, CSRNG and EDN stay uninitialized: every word a client or the pool takes comes
+from the external stream driver (``env/sep_ext_trng_stream.py``). A per-clock trace
+of this leaf reads the external port taps, the client request, acknowledge and word
+probes and
 ``trng_reset_active_probe_o`` after each falling edge, the phase of the driver.
 
 Randomization (``SepSeededRng`` from the run seed, drawn before the first
@@ -83,7 +84,8 @@ Checkers:
   CHK-XRST-CLIENT  before the reset each word a client accepts and each 32-bit word of
                    each 256-bit OTBN RND value is a sent word, and the acknowledge and
                    word of the client lane read no X/Z; the AES and KMAC results equal
-                   the goldens.
+                   the goldens, and OTBN ``ERR_BITS`` reads 0 after each operation
+                   (``otbn/doc/theory_of_operation.md`` :137).
   CHK-XRST-CLIENT-CLEAR  per client: the request pending in the clear stays 1 with no
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
@@ -93,9 +95,9 @@ Checkers:
                    lane reads no X/Z request or acknowledge before the rise and no
                    X/Z acknowledge or word after the release, and no lane reads an
                    X/Z acknowledge or word from the start of the stale-word
-                   set-up on; the
-                   results equal the goldens. A trial served before the clear repeats;
-                   its operation error, timeout or golden mismatch fails the check. A
+                   set-up on; the results equal the goldens and OTBN ``ERR_BITS``
+                   reads 0. A trial served before the clear repeats; its operation
+                   error, timeout or golden mismatch fails the check. A
                    request that is low at the rise and had no acknowledge since it rose
                    fails the check too, and its trial does not repeat.
                    Controls: the same client was acknowledged in the pre-reset leg,
@@ -114,6 +116,8 @@ Checkers:
                    Control ``CTRL-XRST-URNDFIRST``: bit 3 reads 0 on every traced
                    clock up to the clock on which the ``CMD`` write is queued, so the
                    rise is the EXECUTE reseed and not an earlier request.
+  CHK-ADAPTER-CLEAR-WARMUP  the KMAC operation that starts the adapter-clear leg
+                   returns its golden digest with no error of the operation.
   CHK-ADAPTER-CLEAR-HOLD  per adapter-clear trial: on every clock with
                    ``src_req_i && src_ack_o`` of a client synchronizer, the word the
                    client takes (``crypto_edn_sync_data_o``) equals the word that
@@ -256,6 +260,11 @@ def _le_words(data: bytes) -> list[int]:
 def _golden_field(client: str, res: dict) -> int | str:
     """AES and KMAC have a golden compare; OTBN RND and URND have none (``na``)."""
     return int(res["golden_ok"]) if client in ("aes", "kmac") else "na"
+
+
+def _err_field(res: dict) -> str:
+    """OTBN ``ERR_BITS`` of a completed operation; ``na`` for AES, KMAC and an error."""
+    return f"0x{res['err_bits']:08x}" if "err_bits" in res else "na"
 
 
 def _kill(task) -> None:
@@ -689,6 +698,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         "CHK-XRST-CLIENT",
         "CHK-XRST-CLIENT-CLEAR",
         "CHK-XRST-URNDFIRST",
+        "CHK-ADAPTER-CLEAR-WARMUP",
         "CHK-ADAPTER-CLEAR-HOLD",
         "CHK-ADAPTER-CLEAR-RND",
     )
@@ -698,14 +708,20 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self.bring_up_no_cpu(park=PARKED)
         self.reg = _Reg(self)
         await self.reg._wr(SEL_ADDR, SEL_EXT_12)
-        self.logger.info(
-            "INFO-BASELINE sw_reset_n=0x%02x ext_trng_src_sel=0x%x", self.swrst.value, SEL_EXT_12
-        )
+        sel = await self.reg._rd(SEL_ADDR) & SEP_CPU_CTRL.field_mask("EXT_TRNG_SRC_SEL", "sel")
+        rst_n = await self.swrst.read_back()
+        self.logger.info("INFO-BASELINE sw_reset_n=0x%02x ext_trng_src_sel=0x%x", rst_n, sel)
         seed = self.random_seed()
         plan = draw_plan(seed)
         self.logger.info("INFO-PLAN seed=%d %s", seed, plan.describe())
         self.plan = plan
         self.chk = SepChkLog(self, TEST, seed)
+        self.chk.ctrl(
+            "XRST-BASELINE",
+            sel == SEL_EXT_12 and rst_n == self.swrst.value,
+            sw_reset_n=f"0x{rst_n:02x}",
+            ext_trng_src_sel=f"0x{sel:x}",
+        )
         self.aes = SepAes(self)
         self.kmac = SepKmac(self)
         self.otbn = SepOtbn(self)
@@ -852,7 +868,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             if entropy_req:
                 await self.kmac._wait_idle("pre-entropy-req")
                 await self.kmac._wr(KMAC_CMD, CMD_ENTROPY_REQ)
-            digest = await self.kmac.run_family(cfg, tag="xrst")
+            digest = await self.kmac.run_family(cfg, tag="xrst", check_done_low=True)
             golden = kmac_family_words(**cfg.golden_kwargs())
             return {"result": digest, "golden_ok": digest == golden}
         rnd = client == "otbn_rnd"
@@ -861,8 +877,11 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self.otbn.load_program(prog)
         self.exec_clk = self.trace.clk
         await self.otbn.execute()
+        err = await self.otbn.read_errbits()
+        if err:
+            raise AssertionError(f"OTBN ERR_BITS=0x{err:08x} after EXECUTE, expected 0")
         words = await self.otbn.read_dmem_words(0, 8 * reads) if rnd else []
-        return {"result": words, "golden_ok": True, "rnd_words": words}
+        return {"result": words, "golden_ok": True, "rnd_words": words, "err_bits": err}
 
     async def _op_caught(self, client: str, **kw) -> dict:
         """``_op`` in a forked task: a client error is returned for the check to grade."""
@@ -873,7 +892,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
 
     async def _client_leg(self) -> None:
         """CHK-XRST-CLIENT: every accepted word and every OTBN RND word is a sent word;
-        the AES ciphertext and the KMAC digest equal their goldens."""
+        the AES ciphertext and the KMAC digest equal their goldens; OTBN ``ERR_BITS``
+        reads 0."""
         open_graded_window(TEST, self.logger)
         for client in self.plan.pre_order:
             bit = CLIENT_BIT[client]
@@ -884,7 +904,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             try:
                 res = await self._op(client)
             except AssertionError as exc:
-                reason = f"timeout:{client}:{exc}"
+                reason = f"client_error:{client}:{exc}"
             rows = self.trace.end()
             await self._stop_feeders()
             words, xz = acked(rows, bit)
@@ -897,6 +917,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                 "acks": len(words),
                 "xz": xz,
                 "result==golden": _golden_field(client, res),
+                "otbn_err_bits": _err_field(res),
             }
             if reason:
                 fields["reason"] = reason
@@ -1462,6 +1483,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "post_words": len(words),
             "rnd_words": len(rnd_words),
             "result==golden": _golden_field(client, res),
+            "otbn_err_bits": _err_field(res),
             "clear_clk": len(clear),
             "ctrl_ack_before": int(ctrl >= 1),
             "attempt": attempt,
@@ -1501,7 +1523,14 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self._start_feeder(1, self.sent_s)
             warm = await self._op_caught("kmac")
             await self._silence(1)
-            self.chk.info("ADAPTER-CLEAR-WARMUP", client="kmac", golden_ok=int(warm["golden_ok"]))
+            reason = {"reason": f"client_error:{warm['error']}"} if "error" in warm else {}
+            self.chk.ok(
+                "ADAPTER-CLEAR-WARMUP",
+                warm["golden_ok"],
+                client="kmac",
+                golden_ok=int(warm["golden_ok"]),
+                **reason,
+            )
             for client in AC_CLIENTS:
                 for d in AC_DELAYS:
                     results[client].append(await self._ac_trial(client, d, sentinel))

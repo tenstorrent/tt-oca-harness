@@ -51,8 +51,9 @@ reach all eleven PREFIX registers, the last one in its low byte only.
 Checkers:
   CHK-CELL       per cell (one log line): engine digest == independent
                  Keccak/SP800-185 golden
-  CHK-DONE-RW1C  per cell (sep_kmac_seq.run_family): INTR_STATE.kmac_done set ->
-                 W1C -> reads 0; CMD DONE returns to idle
+  CHK-DONE-RW1C  per cell (sep_kmac_seq.run_family): INTR_STATE.kmac_done reads 0
+                 before CMD.process -> set -> W1C -> reads 0. A bounded idle wait
+                 after CMD DONE fails the leaf; it has no check line.
   CHK-ERR        per cell: ERR_CODE == 0 and INTR_STATE.kmac_err == 0
   CHK1..CHK4     bit-exact entropy golden (strict scoreboard report); PASS line
                  ``CHK-ENTROPY-CHAIN`` with the match/mismatch count per stage
@@ -319,8 +320,8 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             + ("/S-empty" if empty_prefix else "")
         )
 
-        # run_family also proves CHK-DONE-RW1C (kmac_done set -> W1C -> reads 0).
-        digest = await self.kmac.run_family(cfg, tag=cell)
+        # run_family also proves CHK-DONE-RW1C.
+        digest = await self.kmac.run_family(cfg, tag=cell, check_done_low=True)
         if empty_prefix:
             golden = cshake_empty_prefix_words(msg, sec, outb)
         else:
@@ -442,6 +443,9 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
         try:
             await kmac._wait_idle("keylen-undef")
         except AssertionError as exc:
+            # Only the expired idle wait ends the cell. Any other error fails the leaf.
+            if "timeout" not in str(exc):
+                raise
             self.logger.info(
                 "INFO-KMAC-KEYLEN-UNDEF-SKIP key_len=%d: no idle before the run: %s", key_len, exc
             )
