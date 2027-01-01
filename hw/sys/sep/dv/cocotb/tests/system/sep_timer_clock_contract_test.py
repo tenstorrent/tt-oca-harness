@@ -20,7 +20,7 @@ this order, over the CPU-LSU master on ``s_axi``:
   low word a drawn 1 to 32 below 0xFFFF_FFF0, is read first after the low word
   has carried, and the read is in the reload window with the high word one
   above the written high word (CHK-REFCNT-LOW-CARRY;
-  ``doc/programmer/src/sep-smc-common.adoc:522-525``). A cold reset restarts it
+  ``doc/programmer/src/sep-smc-common.adoc:526-528``). A cold reset restarts it
   (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``, ``REFERENCE_COUNTER``;
   ``hw/sys/sep/doc/clk_rst.adoc``, Clock Distribution). Of two writes with no
   poll between them, separated by 8 and by a drawn 9 to 12 ``clk_ref_i`` periods,
@@ -133,8 +133,9 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
 * CHK-WKUP-READ-SET. Paths are in ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/``.
   The wakeup timer counts up (``README.md:13-15``), by one per ``p + 1`` ``clk_wdt_i``
   ticks (``README.md:31-32``), and the ``WKUP_CTRL`` write that enables it resets the
-  prescaler count (``doc/registers.md:42``). Each hi/lo/hi count read of a wakeup run
-  (``doc/programmers_guide.md:30-46``) is at or above the read before it, the first one
+  prescaler count (``doc/registers.md:42``). Each count read of a wakeup run is high,
+  low, high word, with the low word read again when the high words differ
+  (``doc/programmers_guide.md:30-46``). It is at or above the read before it, the first one
   at or above the preload, and at or below
   ``preload + E(enable write issue, read done) // (p + 1)``. The upper bound takes
   no allowance: a lagging copy is never above the live count.
@@ -261,7 +262,7 @@ edges in (t0, t1].
   ``clk_i`` edge of the fall is logged as INFO-BITE-CLEAR-EDGE and not graded.
   The request stays 0 because ``WDOG_CTRL.enable``
   resets to 0 ("When set to 1, the watchdog timer will count.",
-  ``<aon_rdl>:80-81``) and a bite needs an enabled timer (``<aon>/README.md:56``).
+  ``<aon_rdl>:73-74``) and a bite needs an enabled timer (``<aon>/README.md:56``).
   Controls of the same pulse: ``sep_cpu_reset_n_o`` reads 0 (the pulse reaches
   the SEP, ``clk_rst.adoc:60``), and the SEP reset tap ``dbg_sep_reset_n_o``
   stays 1 ("A watchdog reset restarts the CPU without asserting the
@@ -1223,7 +1224,7 @@ class sep_timer_clock_contract_test(sep_base_test):
 
         A reload "crosses into the reference-clock domain in at most three
         reference-clock periods plus three CPU-clock periods", eight being "a
-        margin over that window" (doc/programmer/src/sep-smc-common.adoc:522-525),
+        margin over that window" (doc/programmer/src/sep-smc-common.adoc:526-528),
         and the counter then counts each clk_ref_i edge. W has low word
         0xFFFF_FFF0 - lc_below. The leaf reads nothing until
         2^32 - low(W) + SPACED_MIN_REF + EDGE_ALLOW edges have passed since the B
@@ -2529,16 +2530,21 @@ class sep_timer_clock_contract_test(sep_base_test):
 
     # -- leg W ------------------------------------------------------------------
 
-    async def _wkup_count(self) -> tuple[int, int]:
-        """One coherent 64-bit wakeup count read. Returns (value, time of the low-word read)."""
-        for _ in range(4):
-            hi = await self._rd(WKUP_COUNT_HI)
+    async def _wkup_count(self) -> tuple[int, int, bool]:
+        """One 64-bit wakeup count read by the method of ``<aon>/doc/programmers_guide.md:24-46``.
+
+        When the two high words differ, the low word is read again and the count is the
+        second high word with the new low word. Returns (value, time of the low-word read
+        that is used, low word read again).
+        """
+        hi = await self._rd(WKUP_COUNT_HI)
+        lo = await self._rd(WKUP_COUNT_LO)
+        t_lo = self._now()
+        hi2 = await self._rd(WKUP_COUNT_HI)
+        if hi != hi2:
             lo = await self._rd(WKUP_COUNT_LO)
             t_lo = self._now()
-            hi2 = await self._rd(WKUP_COUNT_HI)
-            if hi == hi2:
-                return (hi << 32) | lo, t_lo
-        raise AssertionError("wakeup count high word changed on four read sets")
+        return (hi2 << 32) | lo, t_lo, hi != hi2
 
     async def _wkup_run(self, p: int, order: str, thr: int, pre: int, tag: str) -> dict:
         ctrl = p << WKUP_PRESC_LSB
@@ -2568,6 +2574,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         await self._wr(WKUP_CTRL, ctrl | WKUP_EN)
         t_en = self._now()
         passes = []
+        rereads = 0
         gap = thr - pre
         limit = (gap + 64) * (p + 1) * P_W * 8
         start = self.pins.count["clk_i"]
@@ -2575,14 +2582,16 @@ class sep_timer_clock_contract_test(sep_base_test):
         while True:
             st = await self._rd(INTR_STATE)
             t_st = self._now()
-            cnt, t_c = await self._wkup_count()
+            cnt, t_c, reread = await self._wkup_count()
+            rereads += reread
             passes.append({"st": int(bool(st & WKUP_BIT)), "count": cnt, "t": t_st, "tc": t_c})
             edges = self._edges("clk_wdt_i", t_wr, self._now())
             low, top = wkup_count_bounds(prev, pre, edges, p)
             if not low <= cnt <= top:
                 raise AssertionError(
                     f"CHK-WKUP-READ-SET FAIL: run={tag} p={p} preload=0x{pre:x} "
-                    f"read={len(passes)} count=0x{cnt:x} bounds=[0x{low:x},0x{top:x}]"
+                    f"read={len(passes)} reread={int(reread)} count=0x{cnt:x} "
+                    f"bounds=[0x{low:x},0x{top:x}]"
                 )
             prev = cnt
             if passes[-1]["st"]:
@@ -2594,11 +2603,13 @@ class sep_timer_clock_contract_test(sep_base_test):
                 )
         watch.kill()
         self.logger.info(
-            "CHK-WKUP-READ-SET PASS: run=%s p=%d preload=0x%x reads=%d last=0x%x last_bound=0x%x",
+            "CHK-WKUP-READ-SET PASS: run=%s p=%d preload=0x%x reads=%d rereads=%d last=0x%x "
+            "last_bound=0x%x",
             tag,
             p,
             pre,
             len(passes),
+            rereads,
             prev,
             top,
         )

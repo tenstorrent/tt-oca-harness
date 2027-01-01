@@ -8,9 +8,9 @@ status, the WDOG counter advance + pet, and the WDOG_REGWEN config-lock. The WKU
 interrupt OUTPUT is unused in sep, so the expiry is proven via the polled
 INTR_STATE.wkup_expired CSR bit (full RW1C clear) -- no ISR/NMI needed. The
 test also grades the prescaler divide (CHK-WKUP-PRESCALE), the sticky
-WKUP_CAUSE status (CHK-WKUP-CAUSE), INTR_TEST (CHK-INTR-TEST), the REGWEN lock
-scope (CHK-REGWEN-SCOPE) and SEP_CPU_CTRL.REFERENCE_COUNTER (CHK-REFCNT-RUNS,
-not an aon_timer register).
+WKUP_CAUSE status (CHK-WKUP-CAUSE), INTR_TEST (CHK-INTR-TEST), two registers that
+the REGWEN lock leaves writable (CHK-REGWEN-SCOPE) and
+SEP_CPU_CTRL.REFERENCE_COUNTER (CHK-REFCNT-RUNS, not an aon_timer register).
 
 Two legs follow the lock legs, each after a wdt_rst_ni_i pulse that returns the
 aon_timer registers to their reset values. INFO-WDT-COUNT-WRAP preloads
@@ -1396,8 +1396,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
             gated == {"WDOG_CTRL", "WDOG_BARK_THOLD", "WDOG_BITE_THOLD"},
             "CHK-REGWEN-SCOPE",
             f"aon_timer.hjson gates {sorted(gated)} behind "
-            "WDOG_REGWEN; this check walks the three watchdog configuration "
-            "registers and probes WKUP_THOLD_LO / WDOG_COUNT as ungated",
+            "WDOG_REGWEN, expected WDOG_CTRL, WDOG_BARK_THOLD and WDOG_BITE_THOLD; "
+            "this check probes WKUP_THOLD_LO and WDOG_COUNT as ungated",
         )
         for ungated in ("WKUP_THOLD_LO", "WDOG_COUNT"):
             await self._grade(
@@ -1454,7 +1454,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         self.logger.info(
             "CHK-REGWEN-SCOPE PASS: with WDOG_REGWEN=0, WKUP_THOLD_LO took 0x%08x and "
             "WDOG_COUNT fell from 0x%08x to 0x%08x on a write the lock did not block "
-            "-- the lock covers the watchdog config only",
+            "(the other registers under the lock: sep_timer_clock_contract_test "
+            "CHK-REGWEN-LOCK-SCOPE)",
             thold_rb,
             pre_val,
             count_rb,

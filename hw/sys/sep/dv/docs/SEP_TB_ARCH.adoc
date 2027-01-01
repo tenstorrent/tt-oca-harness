@@ -365,7 +365,8 @@ Observation probe groups:
   CTRL-WDT-ALERT-REACH, and has no other rise, CHK-WDT-NO-SPURIOUS);
   users `sep_nmi_vector_bark_rand_test` (CTRL-NMI-NESTED: the bark clocks
   while the NMI handler runs) and `sep_wdt_aon_timer_internals_test` (the bark
-  line in INFO-WDT-COUNT-WRAP, logged only, and its set-up precondition).
+  line in INFO-WDT-COUNT-WRAP, logged only, and its set-up precondition; the
+  alert in CHK-WDT-ALERT-INTEG).
   `jtag_sep_reset_n_ovrd_probe_o`, the
   `sep_reset_n` override select on the SEP input port
   (`u_sep.jtag_sep_reset_ctrl_i.ovrd.sep_reset_n_ovrd`), the value SEP receives
@@ -765,7 +766,7 @@ Observation probe groups:
   `sep_pic_pending_map_walk_rand_test`, `sep_sec_dis_override_test`,
   `sep_spi_dma_handshake_rand_test`, `sep_spi_ot_host_csr_irq_rand_test`,
   `sep_tcm_ecc_cpu_trap_test`, `sep_timer_clock_contract_test`,
-  `sep_trng_ext_stream_handshake_rand_test`.
+  `sep_trng_ext_stream_handshake_rand_test`, `sep_wdt_aon_timer_internals_test`.
 * Security disable output (`lcc_security_disable_probe_o`): the `sep_wrapper`
   output `security_disable_o` (`hw/sys/sep/doc/port_table.adoc`), brought to a
   top-level port. A real DUT output, read only. `sep_demotion_decision_base`
