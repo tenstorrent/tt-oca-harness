@@ -121,22 +121,25 @@ Checkers:
                    with ``crypto_edn_bus_o``), and that word is a sent word; no
                    handshake without an acknowledged word. No client is acknowledged
                    from the second clock of the clear to its end. Controls per client:
-                   a trial with phase 1 to 3 exists, a trial with phase 5 to 9 passes,
-                   a trial has a request with no acknowledge and a word in the adapter
-                   at the rise, each write issues d clocks after the acknowledge, and,
-                   with the random synchronizer delay off, the trials reach every
-                   phase of one acknowledge period.
+                   a trial with phase 5 to 9 passes and each write issues d clocks
+                   after the acknowledge. With the random synchronizer delay off also:
+                   a trial with phase 1 to 3 exists, a trial has a request with no
+                   acknowledge and a word in the adapter at the rise, and the trials
+                   reach every phase of one acknowledge period. With the delay on,
+                   these three are logged only.
   CHK-ADAPTER-CLEAR-RND   per OTBN RND trial of the leg: the program ends with
                    ``ERR_BITS`` 0 and all 128 DMEM words are sent words (no
                    sentinel left). Controls: before EXECUTE of each trial, all
                    128 DMEM words read back as the sentinel, so a word kept from
-                   an earlier trial cannot pass; a trial with phase 1 to 3
-                   exists, and a trial with phase 5 to 9 passes.
+                   an earlier trial cannot pass; a trial with phase 5 to 9
+                   passes, and, with the random synchronizer delay off, a trial
+                   with phase 1 to 3 exists.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import cocotb
 import pyuvm
@@ -220,9 +223,10 @@ RISE_BEATS = 12
 RISE_HOLD = 4
 
 # Adapter-clear leg. Each client gets one trial per write delay of AC_DELAYS, one
-# acknowledge period of a client that keeps requesting, so whatever the fixed
-# write-to-clear latency is, some delay puts the clear 1 to 3 clocks after an
-# acknowledge (AC_WINDOW) and some delay puts it well away from one (AC_AWAY).
+# acknowledge period of a client that keeps requesting, so with the
+# random synchronizer delay off, whatever the fixed write-to-clear latency is, some
+# delay puts the clear 1 to 3 clocks after an acknowledge (AC_WINDOW) and some delay
+# puts it well away from one (AC_AWAY).
 AC_CLIENTS = ("kmac", "otbn_rnd", "otbn_urnd")
 AC_DELAYS = tuple(range(10))
 AC_WINDOW = (1, 2, 3)
@@ -1506,22 +1510,26 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         # after the clear, a trial with the clear well away from an acknowledge passes
         # the same check, a clear met a waiting request with a word in the adapter, and
         # the sweep reached every phase of the measured acknowledge period. A random
-        # synchronizer delay moves the clear and the acknowledges, so the phase set is
-        # required only without it.
+        # synchronizer delay moves the clear and the acknowledges, so no delay d is sure
+        # to reach a given phase, and the controls on the reached phases only log.
+        fixed = cdc_extra_cycles() == 0
+
+        def reached(name: str, cond: bool, **fields: Any) -> None:
+            if fixed:
+                self.chk.ctrl(name, cond, **fields)
+            else:
+                self.chk.info(f"{name}-REACHED", reached=int(cond), **fields)
+
         for client in AC_CLIENTS:
             res = results[client]
             window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
             away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["hold_ok"]]
-            self.chk.ctrl(
-                "ADAPTER-CLEAR-HOLD", bool(window), client=client, window_d=window or "none"
-            )
+            reached("ADAPTER-CLEAR-HOLD", bool(window), client=client, window_d=window or "none")
             self.chk.ctrl(
                 "ADAPTER-CLEAR-HOLD", bool(away), client=client, clean_away_d=away or "none"
             )
             waiting = [r["d"] for r in res if r["waiting_at_rise"]]
-            self.chk.ctrl(
-                "ADAPTER-CLEAR-HOLD", bool(waiting), client=client, waiting_d=waiting or "none"
-            )
+            reached("ADAPTER-CLEAR-HOLD", bool(waiting), client=client, waiting_d=waiting or "none")
             eff_d = [r["eff_d"] for r in res]
             phases = [r["phase"] for r in res]
             period = min((r["ack_period"] for r in res if r["ack_period"]), default=0)
@@ -1529,7 +1537,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                 "ADAPTER-CLEAR-HOLD",
                 eff_d == list(AC_DELAYS)
                 and period > 0
-                and (cdc_extra_cycles() > 0 or set(range(1, period + 1)) <= set(phases)),
+                and (not fixed or set(range(1, period + 1)) <= set(phases)),
                 client=client,
                 eff_d=[_na(v) for v in eff_d],
                 phases=[_na(v) for v in phases],
@@ -1538,7 +1546,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         res = results["otbn_rnd"]
         window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
         away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["rnd_ok"]]
-        self.chk.ctrl("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
+        reached("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
         self.chk.ctrl("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
 
     async def _ac_start_op(self, client: str, d: int, sentinel: int) -> None:
@@ -1598,8 +1606,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         mon.arm(client)
         self._start_feeder(1, self.sent_s)
         await self._ac_start_op(client, d, sentinel)
-        # No bus access from the first acknowledge to the rise of the clear, so the
-        # write-to-clear latency is the same in every trial.
+        # No bus access from the first acknowledge to the rise of the clear, so
+        # without a random synchronizer delay the write-to-clear latency is the same in
+        # every trial.
         if await self._until(lambda: mon.trig_clk is not None, AC_TRIGGER_CAP) is None:
             raise AssertionError(
                 f"adapter-clear {client} d={d}: no adapter acknowledge in {AC_TRIGGER_CAP} clocks"

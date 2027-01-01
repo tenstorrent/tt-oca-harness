@@ -332,8 +332,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       request and latches no fault).
 
 Logged only (no stated value): INFO-DMA-CHUNK1-W4 (the GO writes, the end
-state, the WSTRB and the last destination word of the CHK-DMA-CHUNK1-W4
-run), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT)
+state other than the poll bound, the WSTRB and the last destination word of
+the CHK-DMA-CHUNK1-W4 run), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT)
 and INFO-DMA-BEAT-HOLD (a DMA read whose response the outbound
 responder holds for 20000 clocks). A run with the re-GO rule (the short last
 chunk, the large copy and these logged runs) that has not ended after its GO
@@ -4082,7 +4082,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
     async def _logged_run(
         self, n_bytes: int, go_cap: int, tag: str
     ) -> tuple[DmaStatus, list[int], str]:
-        """A COPY with the re-GO rule, capped at ``go_cap`` GO writes; the caller grades.
+        """A COPY with the re-GO rule, capped at ``go_cap`` GO writes; the caller grades or logs the result.
 
         Returns the last STATUS, the tap clock of each GO write and how the run
         ended (done, error, go_cap, bound). A run that has not ended is aborted
