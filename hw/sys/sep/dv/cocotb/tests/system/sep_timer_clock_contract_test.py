@@ -559,7 +559,6 @@ COUNT_ALLOW = 4  # A: clk_wdt_i counts
 RATE_WAIT_REF = 400  # clk_ref_i periods between the two rate reads
 POLL_GAP = 2  # clk_i cycles between poll reads of a register write
 POLL_READS = 200  # bound on the poll reads of one register write
-REFCNT_ARM_REF = 200  # clk_ref_i cycles bound of the 2^40 arm poll
 REFCNT_POLL = 400  # bound on the reads of the reload poll
 WDT_WAIT = 64  # clk_wdt_i periods of the wait in the controls and leg L
 SRC13_WINDOW = 4 * P_W * 16  # clk_i cycles of the PIC source 13 sample after ALERT_TEST
@@ -595,6 +594,8 @@ CLKSTOP_MIN_E = 4
 # Spaced reload pair of leg R. SPACED_MIN_REF: "separate consecutive writes by at least
 # eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:523-525).
 SPACED_MIN_REF = 8
+# Last clk_ref_i edge since a write at which a read can still be the previous count.
+RELOAD_LAND = SPACED_MIN_REF + EDGE_ALLOW
 SPACED_MAX_REF = 12  # largest drawn spacing (environment choice)
 # clk_ref_i period of the pairs, in clk_i periods: longer than the issue-to-AW time of a
 # write, and not one of RATIOS (the pairs are not a rate pass).
@@ -1029,33 +1030,43 @@ class sep_timer_clock_contract_test(sep_base_test):
     # -- leg R ------------------------------------------------------------------
 
     async def _reload_poll(
-        self, tw: int, w: int, chk: str, *, bound_ref: int | None = None
+        self, tw: int, w: int, old: tuple[int, int], chk: str
     ) -> tuple[int, int, int, int]:
-        """Poll REFERENCE_COUNTER after a write of ``w`` (B handshake at ``tw``).
+        """Poll REFERENCE_COUNTER after a write of ``w`` (B handshake at ``tw``), grading every read.
 
-        The register description asks software to poll until the readback
-        reflects the written value: at or above ``w`` and at most the
-        ``clk_ref_i`` edges since the write (plus the allowance ``a``) above it.
-        Reads before the load crosses return the old count, which the draw keeps
-        far from ``w``; they are counted as stale. A DUT that ignores the write or
-        loads another value never enters the window and fails the bounded poll.
-        Returns (first readback in the window, polls, edges since the write, stale reads).
+        ``old`` is a count and its time from before the write. With e the
+        ``clk_ref_i`` edges since ``tw``, each read is one of two counts, and any
+        other value fails at that read:
+
+        * the written count, in [w + max(0, e - RELOAD_LAND), w + e + a] ("at or just
+          above the written value", hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:20);
+        * up to e = RELOAD_LAND, the previous count: not below the old read before it
+          and at most the edges since ``old`` plus ``a`` above ``old`` ("The readback
+          keeps the previous count until the reload lands",
+          doc/programmer/src/sep-smc-common.adoc:521-522; "never returns a mix of the
+          old and new count", doc/trm/src/clock_domains.adoc:114).
+
+        A load that is off by no more than the window width, 8 + 2 x ``a``, and that
+        shows no read below ``w``, can pass. Returns (first readback of the written
+        count, polls, edges since the write, reads of the previous count).
         """
-        stale = 0
-        v = 0
+        v_old, t_old = old
+        prev = v_old
         for polls in range(1, REFCNT_POLL + 1):
             v, t = await self._refcnt_read()
             e = self._edges("clk_ref_i", tw, t)
-            if bound_ref is not None and e > bound_ref:
-                break
-            if w <= v <= w + e + EDGE_ALLOW:
-                return v, polls, e, stale
-            stale += 1
-        self._fail(
-            f"{chk} FAIL: W=0x{w:016x} no readback in [W, W + edges + {EDGE_ALLOW}] within "
-            f"{REFCNT_POLL} reads{'' if bound_ref is None else f' or {bound_ref} clk_ref_i cycles'}"
-            f" (last 0x{v:016x}, stale reads {stale})"
-        )
+            lo, hi = w + max(0, e - RELOAD_LAND), w + e + EDGE_ALLOW
+            if lo <= v <= hi:
+                return v, polls, e, polls - 1
+            old_hi = v_old + self._edges("clk_ref_i", t_old, t) + EDGE_ALLOW
+            if e > RELOAD_LAND or not prev <= v <= old_hi:
+                self._fail(
+                    f"{chk} FAIL: W=0x{w:016x} read {polls} 0x{v:016x} E={e} not in "
+                    f"[0x{lo:016x}, 0x{hi:016x}] and not the previous count in "
+                    f"[0x{prev:016x}, 0x{old_hi:016x}] (allowed up to E={RELOAD_LAND})"
+                )
+            prev = v
+        self._fail(f"{chk} FAIL: W=0x{w:016x} not read back in {REFCNT_POLL} reads")
 
     async def _leg_r(self) -> None:
         cfg = self.tcfg
@@ -1145,8 +1156,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         reload_value = {"W_lo": cfg.w_lo, "W_hi": cfg.w_hi, "W_c48": cfg.w_c48}
         for tag in cfg.reload_order:
             w = reload_value[tag]
+            old = await self._refcnt_read()
             tw = await self._refcnt_write(w)
-            first, polls, e_w, stale = await self._reload_poll(tw, w, "CHK-REFCNT-WRITE")
+            first, polls, e_w, stale = await self._reload_poll(tw, w, old, "CHK-REFCNT-WRITE")
             prev = first
             for _ in range(16):
                 v, _t = await self._refcnt_read()
@@ -1154,8 +1166,14 @@ class sep_timer_clock_contract_test(sep_base_test):
                 prev = v
             while self._edges("clk_ref_i", tw, self._now()) < 32:
                 await RisingEdge(dut.clk_ref_i)
-            last, _t = await self._refcnt_read()
+            last, t = await self._refcnt_read()
             assert last >= prev, f"CHK-REFCNT-WRITE FAIL: read fell 0x{prev:x} -> 0x{last:x}"
+            e = self._edges("clk_ref_i", tw, t)
+            lo, hi = w + e - RELOAD_LAND, w + e + EDGE_ALLOW
+            assert lo <= last <= hi, (
+                f"CHK-REFCNT-WRITE FAIL: W=0x{w:016x} last read 0x{last:016x} E={e} not in "
+                f"[0x{lo:016x}, 0x{hi:016x}]"
+            )
             carry = int((w & M32) >= 0xFFFF_FFF0)
             want_hi = (w >> 32) + carry
             assert (last >> 32) == want_hi, (
@@ -1164,7 +1182,8 @@ class sep_timer_clock_contract_test(sep_base_test):
             )
             self.logger.info(
                 "CHK-REFCNT-WRITE PASS: W=0x%016x first_readback=0x%016x polls=%d monotone=1 "
-                "carry=%d E_w=%d stale_reads=%d last=0x%016x",
+                "carry=%d E_w=%d stale_reads=%d last=0x%016x E_last=%d "
+                "last_window=[0x%016x, 0x%016x]",
                 w,
                 first,
                 polls,
@@ -1172,6 +1191,9 @@ class sep_timer_clock_contract_test(sep_base_test):
                 e_w,
                 stale,
                 last,
+                e,
+                lo,
+                hi,
             )
 
         await self._low_carry_reload()
@@ -1184,10 +1206,9 @@ class sep_timer_clock_contract_test(sep_base_test):
             await self._spaced_pair(idx, v1, v2, d)
 
         # Cold reset with the counter armed at 2^40 or above.
+        old = await self._refcnt_read()
         tw = await self._refcnt_write(TWO40)
-        armed, polls, e_a, stale = await self._reload_poll(
-            tw, TWO40, "CHK-REFCNT-RESET", bound_ref=REFCNT_ARM_REF
-        )
+        armed, polls, e_a, stale = await self._reload_poll(tw, TWO40, old, "CHK-REFCNT-RESET")
         self.logger.info(
             "INFO-REFCNT-ARMED LOG: armed_readback=0x%016x polls=%d E_since_write=%d stale_reads=%d",
             armed,
@@ -1238,7 +1259,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         dut = cocotb.top
         chk = "CHK-REFCNT-LOW-CARRY"
         w = cfg.w_lc
-        wait = SPACED_MIN_REF + EDGE_ALLOW
+        wait = RELOAD_LAND
         if _NEG_LOW_CARRY not in cocotb.plusargs:
             wait += (1 << 32) - (w & M32)
         tw = await self._refcnt_write(w)
@@ -1246,7 +1267,7 @@ class sep_timer_clock_contract_test(sep_base_test):
             await RisingEdge(dut.clk_ref_i)
         v, t = await self._refcnt_read()
         e = self._edges("clk_ref_i", tw, t)
-        lo = w + e - SPACED_MIN_REF - EDGE_ALLOW
+        lo = w + e - RELOAD_LAND
         hi = w + e + EDGE_ALLOW
         want_hi = (w >> 32) + 1
         line = (
@@ -1286,11 +1307,12 @@ class sep_timer_clock_contract_test(sep_base_test):
         (hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:103-106). V1 is written,
         then V2 with no read between, d edges after the B handshake of V1 (counted
         to the AW handshake of V2, which is at least the separation of any other
-        reading of the rule). The bounded poll must read a value in
-        [V2, V2 + edges + a] (edges counted from the B of V2), and the next
-        SPACED_STAY_READS reads must stay monotone inside that window. A DUT that
-        loses V2 while V1 crosses the clock domain, or lets V1 land after V2, never
-        reads V2 or leaves its window: V1 and V2 are more than 2^33 apart.
+        reading of the rule). Each poll read must be the count of V1 or the count of
+        V2 (``_reload_poll``, edges counted from the B of V2), and the next
+        SPACED_STAY_READS reads must stay monotone and at most the edges plus a
+        above V2. A DUT that loses V2 while V1 crosses the clock domain, or lets V1
+        land after V2, never reads V2 or leaves its window: V1 and V2 are more than
+        2^33 apart.
         """
         dut = cocotb.top
         p = self.sys_ps
@@ -1319,7 +1341,7 @@ class sep_timer_clock_contract_test(sep_base_test):
             self._fail(f"CTRL-MISSING {chk}: {ctrl}")
         self.logger.info("CTRL-REFCNT-SPACED: %s", ctrl)
         want = v2
-        first, polls, e_2, stale = await self._reload_poll(tb2, want, chk)
+        first, polls, e_2, stale = await self._reload_poll(tb2, want, (v1, tb1), chk)
         self.logger.info(
             "INFO-REFCNT-SPACED-LAT: pair=%d polls=%d stale_reads=%d E_since_b2=%d",
             idx,
@@ -4117,14 +4139,14 @@ class sep_timer_clock_contract_test(sep_base_test):
         )
         self.logger.info(
             "INFO-TIMER-ENV: a=%d A=%d P_w=%d rate_wait_ref=%d poll_reads=%d "
-            "arm_bound_ref=%d ref_settle=%d wdt_wait=%d reset_bound=%d ovrd_cycles=%d "
+            "reload_land=%d ref_settle=%d wdt_wait=%d reset_bound=%d ovrd_cycles=%d "
             "pulse_cycles=%d bite_fall_wdt=%d bite_stay_clks=%d dbg_event=%s",
             EDGE_ALLOW,
             COUNT_ALLOW,
             P_W,
             RATE_WAIT_REF,
             POLL_READS,
-            REFCNT_ARM_REF,
+            RELOAD_LAND,
             REF_SETTLE,
             WDT_WAIT,
             RESET_BOUND,
