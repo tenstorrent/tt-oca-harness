@@ -34155,7 +34155,7 @@ module sep_fcov (
           cz_lo_lock <= 1'b1;
         end
       end
-      // A lock write of 0 has no stated B code: any response counts.
+      // A lock write of 0: any response counts here; CHK-SEL-LOCK requires OKAY.
       if (cz_wr_any && (aw_addr_q == SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_LOCK_REG_ADDR) &&
           ((wr_data & CzLockMask) == 32'h0) && cz_lo_one) begin
         cz_lo_w0 <= 1'b1;

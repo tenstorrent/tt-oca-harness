@@ -505,9 +505,10 @@ def _final_stall(rows: list[Row], i: int, min_len: int) -> int | None:
 class _Reg(SepAxiRegDriver):
     """Select and lock register access; ``bresp`` is the B response of the last write.
 
-    ``locked`` marks a select write that the lock refuses and a write of 0 to the set
-    lock. No text states the B code of either, so the scoreboard does not grade it and
-    the write does not raise; ``bresp`` is -1 when no B response came.
+    ``locked`` marks a write to the set lock or to the locked select. The scoreboard
+    does not grade its B code and the write does not raise; ``bresp`` is -1 when no B
+    response came. CHK-SEL-LOCK requires OKAY on the write of 0 to the set lock. No
+    text states the code of a select write that the lock refuses.
     """
 
     _DRIVER_TAG = "SEL"
@@ -1580,9 +1581,12 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
     async def _lock_leg(self) -> None:
         """CHK-SEL-LOCK: after the lock write of 1, a write of 0 leaves it at 1, a
         select write leaves the old value, and a TRNG reset leaves the lock at 1. The
-        write of 0 to the lock and the select write under the lock must each get a B
-        response of any code; the codes are logged (``write0_bresp``,
-        INFO-SEL-LOCK-RESP) and are not graded.
+        write of 0 to the lock must answer OKAY: ``lock`` is ``sw=rw`` with ``woset``
+        (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:336-347``), so the
+        write is a normal access with no effect (AMBA IHI 0022 Issue E, A3.4.4;
+        ``doc/trm/src/memory_map.adoc``, Responses Inside a Window). The select write
+        under the lock must get a B response of any code; the code is logged as
+        INFO-SEL-LOCK-RESP and is not graded.
         Controls: the pre-lock write of a lands and a differs from the value held
         before it (the plan draws a away from that value); the TRNG reset probe rises
         and falls (clocks logged)."""
@@ -1616,10 +1620,9 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         self.pre_global = (lock_r, sel_r)
         self._grade(
             "SEL-LOCK",
-            lock1 == LOCK_MASK and lock0 == LOCK_MASK and write0_b >= 0
+            lock1 == LOCK_MASK and lock0 == LOCK_MASK and write0_b == RESP_OKAY
             and kept == plan.a and sel_b >= 0 and lock_r == LOCK_MASK and sel_r == plan.a,
-            lock=lock1, write0_lock=lock0, write0_b_seen=int(write0_b >= 0),
-            write0_bresp=resp_name(write0_b), sel_kept=f"0x{kept:x}",
+            lock=lock1, write0_lock=lock0, write0_bresp=resp_name(write0_b), sel_kept=f"0x{kept:x}",
             tried=f"0x{plan.b:x}", sel_write_b_seen=int(sel_b >= 0),
             after_trng_reset_lock=lock_r, ctrl_sel=f"0x{sel_r:x}", pre_lock_sel=f"0x{pre:x}",
         )  # fmt: skip

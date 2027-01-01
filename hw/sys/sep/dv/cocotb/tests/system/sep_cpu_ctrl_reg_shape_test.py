@@ -15,12 +15,14 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
 * ``SEP_VERSION_ID.version_id`` (R) reads its reset value 0xDEADBEEF after
   every write.
 * After ``SEP_NMI_VEC_LOCK.lock`` (RW1S) is 1, a ``SEP_NMI_VEC`` write does not
-  change ``nmi_vec`` (bits 31:1), bit 0 (``rsvd``, "always 0") reads 0, and a write of 0 or all-ones to the lock
-  leaves it at 1.
+  change ``nmi_vec`` (bits 31:1), bit 0 (``rsvd``, "always 0") reads 0, and a
+  write of 0 or all-ones to the lock leaves it at 1 and answers OKAY: ``lock`` is ``sw=rw`` with ``woset``
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:307-319``), so the
+  lock does not refuse the write (AMBA IHI 0022 Issue E, A3.4.4;
+  ``doc/trm/src/memory_map.adoc``, Responses Inside a Window).
 * ``SEP_FUSE_SENSE_STATUS`` and ``SMC_FUSE_SENSE_STATUS`` (R) ignore a write
   of the complement of bit 0. Every access gets a response. No TT text states
-  the response code of these writes or of a write to the set
-  ``SEP_NMI_VEC_LOCK``, so the code is logged and not graded.
+  the response code of these writes, so the code is logged and not graded.
 * Each ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` write answers OKAY: software can
   write the field (``sw=w``,
   ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:100-123``), and an
@@ -65,9 +67,9 @@ Checkers:
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:364-369``).
   CHK-NMI-LOCK    ``SEP_NMI_VEC[31:0]`` after each of the 8 locked writes
                   (bits 31:1 the vector before the write, bit 0 zero), and
-                  ``lock`` after each of the 4 lock writes. At least 4 of the
-                  locked writes drive the low half and at least 4 drive
-                  non-zero bits 63:32.
+                  ``lock`` and the OKAY response after each of the 4 lock
+                  writes. At least 4 of the locked writes drive the low half
+                  and at least 4 drive non-zero bits 63:32.
   CHK-CC-INERT    bit 0 of both sense status registers after the complement
                   write; every write response arrives, each of the 16 timeout
                   writes answers OKAY, and the read of ``TIMEOUT_CLEAR`` and
@@ -143,6 +145,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_edge_timer import SepPinEdgeCounter
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import FieldCompare, field_compare
 from env.sep_seeded_rng import SepSeededRng
@@ -447,9 +450,9 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     ) -> int:
         """One full-strobe write on ``lane``. Returns the response code.
 
-        ``tolerant`` accepts any response code: no TT text states the code of
-        such a write, so only its arrival is scored and the caller logs the
-        code. A missing response fails at the AXI response timeout
+        ``tolerant`` accepts any response code: the scoreboard and this method
+        score only its arrival, and the caller grades the code, or logs it when
+        no TT text states it. A missing response fails at the AXI response timeout
         of the agent. ``check`` names the check that owns the response.
         """
         if lane == "64":
@@ -585,10 +588,9 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             resp = await self._write(NMI_LOCK, k, lane, tolerant=True)
             got = await self._read64(NMI_LOCK)
             fc = field_compare(got, LOCK_FIELD, LOCK_FIELD)
-            line = f"wdata=0x{k:x} lane={lane} resp={resp} {fc.fields()}"
-            assert fc.ok, f"CHK-NMI-LOCK FAIL: lock write: {line}"
+            line = f"wdata=0x{k:x} lane={lane} resp={resp} expect_resp={RESP_OKAY} {fc.fields()}"
+            assert fc.ok and resp == RESP_OKAY, f"CHK-NMI-LOCK FAIL: lock write: {line}"
             self.logger.info("CHK-NMI-LOCK PASS: %s", line)
-            self.logger.info("INFO-CC-WR-RESP reg=SEP_NMI_VEC_LOCK wdata=0x%x resp=%d", k, resp)
             n0 += int(k == 0)
             n1 += int(k == M64)
         close_graded_window(self.logger)
