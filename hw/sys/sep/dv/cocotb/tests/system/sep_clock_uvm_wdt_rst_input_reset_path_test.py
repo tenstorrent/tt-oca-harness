@@ -19,7 +19,8 @@ Checks (each asserts an exact value, so a stuck or X reset net fails):
   [A]     wdt_rst_ni=1 -> sep_cpu_reset_n == 1 and sep_reset_n == 1;
   [B]     wdt_rst_ni=0 -> sep_cpu_reset_n == 0;
   [B-iso] sep_reset_n == 1 on every clk_i sample and never changes value
-          from the wdt_rst_ni=0 edge to the end of the release settle;
+          from the clk_i falling edge before the wdt_rst_ni=0 edge to the
+          falling edge after the release settle;
   [C]     wdt_rst_ni=1 -> sep_cpu_reset_n == 1;
   [D]     rst_ni=0 -> sep_reset_n == 0, so the isolation observable is live.
   CHK-WDT-RST-SYNC  ``wdt_rst_ni`` rises on a ``clk_i`` falling edge
@@ -43,10 +44,10 @@ until the ``rst_ni`` pulse of [D], so a hold has one read.
 
 Logged, not graded: ``INFO-WDT-RD-IN-RST`` logs, for the register of the hold read while
 ``wdt_rst_ni`` is low, the response code and the data, or ``none`` for both when the
-read timed out (bound: 64 ``clk_wdt_i`` periods). The
-specification states the reset domains of the register path (``rst_ni``) and
-of the AON registers (the watchdog reset), not the result of such a read, so
-nothing in it is graded. Before the hold the leaf arms the three registers to
+read timed out (bound: 64 ``clk_wdt_i`` periods). The specification says that such
+a read can receive no response, and that later accesses to these registers then stall
+until the cold reset (``hw/sys/sep/doc/watchdog.adoc:25``). "Can" gives no
+exact expected value, so nothing in it is graded. Before the hold the leaf arms the three registers to
 non-reset values with a read-back (``CTRL-WDT-ARM``), so the data of a completed read
 shows whether the reset or the armed value comes back. Control: the
 ``sep_wdt_reset_n`` tap and ``wdt_rst_ni_i`` read 0 after the read
@@ -316,10 +317,14 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
 
         # [B-iso] watch the main SEP reset across the whole assert/release
         # window, so a drop of any length while the CPU reset is held, or on
-        # the release edge, fails.
+        # the release edge, fails. The window starts and ends on a clk_i falling
+        # edge, so no sampled rising edge is on a window end and the sample count
+        # does not depend on which task resumes first.
         iso = {"samples": 0, "edges": 0, "bad": None}
+        await FallingEdge(dut.clk_i)
         t_iso = _now_ps()
         iso_task = cocotb.start_soon(self._watch_held_high(dut.dbg_sep_reset_n_o, dut.clk_i, iso))
+        await RisingEdge(dut.clk_i)
 
         # [B] assert the WDT reset input -> CPU held in reset.
         dut.wdt_rst_ni_i.value = 0
@@ -352,9 +357,9 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             1,
             "CHK-RELEASE",
         )
+        await FallingEdge(dut.clk_i)
         iso_task.kill()
-        # The watcher starts and stops on a clk_i edge and samples neither, so it
-        # owes one sample per edge strictly inside the window.
+        # The watcher owes one sample per clk_i rising edge inside the window.
         t_end = _now_ps()
         clk_edges = sum(t_iso < t < t_end for t in self.edges.edge_times("clk_i"))
         if iso["bad"] is not None or iso["edges"] or not clk_edges or iso["samples"] != clk_edges:

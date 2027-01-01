@@ -4719,7 +4719,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 [arabic]
 . Read half. Write the drawn value to the scratch register and the complement of the responder word of an outbound DMA word to an SRAM word. Clear STATUS, program the enabled memory range and a 4-byte copy from the outbound word to the SRAM word (GUARD-FWD-DMA-RANGE). Hold the responder's R and B VALID, write CONTROL.GO and wait (bounded) for the DMA AR on PR-OUT.
 . Read the AR READY of the system-peripherals input, then issue an ID-0 LSU load of the scratch register and ID-1 to ID-3 LSU loads of three outbound words. Keep the hold for FWD_HOLD (400) clocks, then read AR READY again and record PR-OUT, PR-OUT-RSP and the `s_axi` responses (CTRL-FWD-ORDER-RD, OBS-FWD-ORDER-HOLD, INFO-FWD-ORDER). Release the hold.
-. Wait (bounded) for the loads; poll STATUS until DONE or ERROR within a bound, read ERROR_CODE, clear DONE with an RW1C write and read STATUS back, read the SRAM word (CHK-FWD-ORDER-RD).
+. Wait (bounded) for the loads; poll STATUS until DONE or ERROR within a bound, read ERROR_CODE, clear DONE with an RW1C write and read STATUS back, read the SRAM word, and count the PR-OUT ARs (CHK-FWD-ORDER-RD).
 . Write half. Write the complement of the drawn value under the write mask to the scratch register and the drawn DMA word to an SRAM word; program a 4-byte copy from the SRAM word to an outbound word. Hold, GO, wait for the DMA AW on PR-OUT; then an ID-0 LSU store of the drawn value to the scratch register and ID-1 to ID-3 LSU stores to three outbound words; keep the hold for FWD_HOLD clocks, then read AW READY again (CTRL-FWD-ORDER-WR, OBS-FWD-ORDER-HOLD, INFO-FWD-ORDER). Release.
 . Wait for the stores; grade STATUS as in step 3, the B responses, the PR-OUT W beats and the scratch read-back (CHK-FWD-ORDER-WR). Clear STATUS.
 
@@ -4735,7 +4735,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |In each half, the enabled memory range reads back valid and covers the DMA source and destination words.
 |`vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:121`, `:129`, `:136` (`ENABLED_MEMORY_RANGE_BASE`, `ENABLED_MEMORY_RANGE_LIMIT` inclusive, `RANGE_VALID`)
 |CHK-FWD-ORDER-RD
-|Each of IDs 0 to 3 gets one OKAY R; the ID-0 load returns the scratch value under its write mask, the ID-1 to ID-3 loads the responder word of their address; STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0, and after the RW1C write DONE 0 and BUSY 0; the SRAM word holds the responder word of the source.
+|Each of IDs 0 to 3 gets one OKAY R; the ID-0 load returns the scratch value under its write mask, the ID-1 to ID-3 loads the responder word of their address; PR-OUT shows one AR per outbound load and one for the DMA read; STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0, and after the RW1C write DONE 0 and BUSY 0; the SRAM word holds the responder word of the source.
 |IHI 0022 A5.1, A5.2.1; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`; RDL `STATUS`, `ERROR_CODE`; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control" (responder read data)
 |CHK-FWD-ORDER-WR
 |Each of IDs 0 to 3 gets one OKAY B; the scratch register reads back the stored value under its write mask; PR-OUT shows one AW and one W beat per outbound store and per DMA write, each W beat with the stored word on the 32-bit lane of its address and that lane's four strobes set; the DMA STATUS checks of CHK-FWD-ORDER-RD.

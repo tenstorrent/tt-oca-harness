@@ -161,9 +161,9 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
                     to a cold scratch register, another port of the system
                     peripherals, and ID-1 to ID-3 LSU accesses to outbound words
                     are issued while the DMA access is open:
-                    responses per ID, scratch and outbound data, the PR-OUT W
-                    beats of the stores and DMA STATUS (``_fwd_order_run``
-                    states each contract). Whether the LSU accesses wait for
+                    responses per ID, scratch and outbound data, the PR-OUT ARs
+                    of the reads, the PR-OUT W beats of the stores and DMA STATUS
+                    (``_fwd_order_run`` states each contract). Whether the LSU accesses wait for
                     the DMA response is logged only (OBS-FWD-ORDER-HOLD).
 """
 
@@ -1885,7 +1885,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         (IHI 0022 A5.1, A5.2.1); the ID-0 load returns the scratch value under its write
         mask (``hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl``), the ID-1
         to ID-3 loads the responder word of their address ({~a, a},
-        ``docs/SEP_TB_ARCH.adoc``);
+        ``docs/SEP_TB_ARCH.adoc``); PR-OUT shows one AR per outbound load and
+        one for the DMA read;
         STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0 and the RW1C write of
         DONE reads back DONE 0 and BUSY 0 (``hw/sys/sep/doc/dma.adoc``,
         Completion Reporting); the destination SRAM word holds the responder
@@ -2022,7 +2023,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 if resp != RESP_OKAY or (got & mask) != (val & mask):
                     bad.append(f"{reg.name} resp={resp} read 0x{got:08x} want 0x{val:08x}")
             else:
-                bad += self._fwd_order_rd(m, end, reg, val, outs)
+                bad += self._fwd_order_rd(m, end, mo, reg, val, outs, dma_out)
                 resp, got = await self._lsu_acc(drv, False, sram)
                 if resp != RESP_OKAY or got != word:
                     bad.append(f"dst 0x{sram:08x} resp={resp} read 0x{got:08x} want 0x{word:08x}")
@@ -2031,11 +2032,13 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             self.logger.info(
                 "%s PASS: one OKAY %s per ID 0..3 with its own data "
                 "(scratch %s, outbound words); DMA STATUS done=1 error=0, ERROR_CODE 0, cleared; "
-                "DMA word 0x%08x",
+                "DMA word 0x%08x; PR-OUT %s per outbound address=%s",
                 chk,
                 "B" if write else "R",
                 reg.name,
                 word,
+                ch,
+                [self.out.addrs(mo, ch).count(a) for a in (*outs, dma_out)],
             )
 
     async def _fwd_wait_for(self, cond) -> int | None:
@@ -2046,8 +2049,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             await RisingEdge(self.dut_clk)
         return FWD_DRAIN if cond() else None
 
-    def _fwd_order_rd(self, m, end, reg, val: int, outs: list[int]) -> list[str]:
-        """The R of each ID-order load: one OKAY per ID 0..3 with its own data."""
+    def _fwd_order_rd(self, m, end, mo, reg, val: int, outs: list[int], dma_out: int) -> list[str]:
+        """The R of each ID-order load and the PR-OUT AR of each outbound read."""
         rsp = self.pin_s.r[m[3] : end[3]]
         if sorted(x[1] for x in rsp) != [0, 1, 2, 3] or any(x[2] != RESP_OKAY for x in rsp):
             return [f"R {[(x[1], x[2]) for x in rsp]}, want IDs 0..3 OKAY"]
@@ -2059,6 +2062,10 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             got = None if x[3] is None else self._lane(x[3], addr)
             if got is None or (got & mask) != (want & mask):
                 bad.append(f"R id={x[1]} 0x{addr:08x} data {got} want 0x{want:08x}")
+        ars = self.out.addrs(mo, "ar")
+        for addr in (*outs, dma_out):
+            if ars.count(addr) != 1:
+                bad.append(f"PR-OUT ar 0x{addr:08x} seen {ars.count(addr)} times, want 1")
         return bad
 
     def _fwd_order_wr(self, m, end, mo, reg, val, outs, data, dma_out, word) -> list[str]:
