@@ -556,6 +556,14 @@ def _req_fail(chk: str, rule: str, q: Req, **more: Any) -> Fail:
     )
 
 
+def _xz_fails(bus: str, notes: Iterable[str]) -> list[Fail]:
+    """Rule XZ: one Fail per X or Z record of a watch."""
+    return [
+        Fail("MM-RESP", {"rule": "XZ", "bus": bus, "addr": "none", "id": "none", "why": x})
+        for x in notes
+    ]
+
+
 def _first_valid(stall_clks: set[int], hs: int) -> int:
     t = hs
     while t - 1 in stall_clks:
@@ -706,10 +714,7 @@ def grade_bus(bus: str, reqs: list[Req], rec: BusRec) -> BusGrade:
 
     Fills ``vld``, ``ax``, ``end`` and ``got`` of every request.
     """
-    fails = [
-        Fail("MM-RESP", {"rule": "XZ", "bus": bus, "addr": "none", "id": "none", "why": x})
-        for x in rec.xz
-    ]
+    fails = _xz_fails(bus, rec.xz)
     for q in reqs:
         q.vld = q.ax = q.end = q.got = None
         q.short = False
@@ -1467,12 +1472,7 @@ class AllMasterTraffic:
                     setattr(rec, x, [y for y in getattr(rec, x) if y[1] != 0])
             grades[bus] = grade_bus(bus, leg.reqs[bus], rec)
             fails += grades[bus].fails
-        for x in self.tap.xz:
-            fails.append(
-                Fail(
-                    "MM-RESP", {"rule": "XZ", "bus": "dma", "addr": "none", "id": "none", "why": x}
-                )
-            )
+        fails += _xz_fails("dma", self.tap.xz)
         self.tap.xz = []
         count = {
             f"{bus}_{k}": getattr(g, k)
@@ -1770,7 +1770,12 @@ class AllMasterTraffic:
             await self._debug_final()
         for idx in range(len(self.entries)):
             await self.filters.set_enabled(idx, False)
-        limits = {"access": ACCESS_CLKS, "copy": f"{COPY_CLKS_PER_WORD}/word", "dbg": DBG_CLKS}
+        limits = {
+            "access": ACCESS_CLKS,
+            "copy": f"{COPY_CLKS_PER_WORD}/word",
+            "dbg": DBG_CLKS,
+            "start": f"{2 * ACCESS_CLKS},{ACCESS_CLKS},{COPY_CLKS_PER_WORD}/word",
+        }
         self.log.info(
             "GUARD-MM-LIVE PASS: seed=%d %s",
             p.seed,
@@ -1784,6 +1789,10 @@ class AllMasterTraffic:
             pins.stop()
         await self.dma_tap.stop()
         await self.wdata.stop()
+        # The legs leave out some sampled clocks, so rule XZ is graded over the whole run.
+        fails = [f for bus, pins in self.pins.items() for f in _xz_fails(bus, pins.xz)]
+        fails += _xz_fails("dma", self.tap.xz)
+        self.report("MM-RESP", "run", fails, self.tap.clk)
 
     async def _read_all(self, bus: str) -> None:
         words = {a & ~3 for a in self.model.mem}

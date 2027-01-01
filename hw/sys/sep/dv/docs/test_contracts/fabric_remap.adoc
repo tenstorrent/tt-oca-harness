@@ -5019,11 +5019,11 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Area*: Fabric and remap
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, reseed 3. Verilator and VCS. Testlist groups `all`, `cpu_stub`, file `testlists/system.toml`. The second entry `sep_fabric_all_master_traffic_rand_test_sba` runs the same module on the full-CPU build with the core held (`target = "default"`), on VCS only, reseed 3, group `all`, with `+skip_fuse_sense` and `+sep_shadow_reg_preload` of the TEST_DEV lifecycle image `tb/efuse_preloads/sep_efuse_lc_test_dev.hex`. The preload plusarg selects the debug-module legs; the leaf fails when it is given on a CPU-stub build.
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, reseed 3. Verilator and VCS. Testlist groups `all`, `cpu_stub`, file `testlists/system.toml`. The second entry `sep_fabric_all_master_traffic_rand_test_sba` runs the same module on the full-CPU build with the core held (`target = "default"`), on VCS only, reseed 3, group `all`, with `+skip_fuse_sense` and `+sep_shadow_reg_preload` of the TEST_DEV lifecycle image `tb/efuse_preloads/sep_efuse_lc_test_dev.hex`. The preload plusarg selects the debug-module legs; the leaf fails when it is given on a CPU-stub build. The TEST_DEV decode enables SEP-scope debug, so the inbound filter is skipped in this entry (`hw/sys/sep/doc/fabric.adoc:139-140`): the leaf programs the filter entries and reads them back, but they decide no access.
 
 *Source Module*: `sep_fabric_all_master_traffic_rand_test` (plan, traffic, model and grading in `cocotb/seq_lib/sep_all_master_traffic_seq.py`)
 
-*BFM / Model*: ocah_axi_vip as the CPU-LSU master (`s_axi`) and as the SMN inbound master (`m_axi`, through the inbound filter); the Secure DMA, programmed over the CPU-LSU master; a byte model that holds the last value written to each byte, the words of a finished DMA copy included; handshake watch on the `s_axi` and `m_axi` pins (`PinWatch`); the DMA taps `dma_axi_req_probe_o`, `dma_axi_wdata_probe_o`, `dma_resp_r_hs_o` and `dma_busy_probe_o`. In the `_sba` entry also the JTAG DMI driver, the debug module of the core and the PR-DBG-SB tap.
+*BFM / Model*: ocah_axi_vip as the CPU-LSU master (`s_axi`) and as the SMN inbound master (`m_axi`, through the inbound filter in the main entry); the Secure DMA, programmed over the CPU-LSU master; a byte model that holds the last value written to each byte, the words of a finished DMA copy included; handshake watch on the `s_axi` and `m_axi` pins (`PinWatch`); the DMA taps `dma_axi_req_probe_o`, `dma_axi_wdata_probe_o`, `dma_resp_r_hs_o` and `dma_busy_probe_o`, and `dma_status_probe_o`, read for X and Z only. In the `_sba` entry also the JTAG DMI driver, the debug module of the core and the PR-DBG-SB tap.
 
 *Randomization*: `SepSeededRng` from the run seed: the order of the rounds and of the shared-word pairs, the register words of each owner, addresses, data, AXI IDs, SMN burst lengths, LSU access size and copy length (64 to 96 words); in the `_sba` entry the DMA side of each round and the TCK period and phase, with a fixed copy length of 512 words. Every round and every pair of an entry runs on every seed.
 
@@ -5068,7 +5068,7 @@ In the rounds, each traffic word has one owner master, and only the owner writes
 |CTRL-MM-DMACFG
 |(Control) The DMA range and address-space ID registers read back as written, once at bring-up, and the transfer registers read back as written before each copy. A miss logs `CTRL-MISSING MM-DMACFG` and fails the leaf.
 |CTRL-MM-FILTER
-|(Control) `START_ADDR` and `END_ADDR` of each of the five inbound filter entries read back as programmed. A miss logs `CTRL-MISSING MM-FILTER` and fails the leaf. Before it, CTRL-FILTER-READBACK of the filter driver compares the configuration fields and the range, and a mismatch there ends the leaf.
+|(Control) `START_ADDR` and `END_ADDR` of each of the five inbound filter entries read back as programmed. A miss logs `CTRL-MISSING MM-FILTER` and fails the leaf. Before it, CTRL-FILTER-READBACK of the filter driver compares the configuration fields and the range, and a mismatch there ends the leaf. In the `_sba` entry the filter is skipped, so the control shows the register content only.
 |CTRL-MM-REGWEN
 |(Control) KMAC `CFG_REGWEN` reads 1 before the first write of a `PREFIX` register. A miss logs `CTRL-MISSING MM-REGWEN` and fails the leaf.
 |CTRL-MM-DMACTIVE
@@ -5101,7 +5101,7 @@ In the rounds, each traffic word has one owner master, and only the owner writes
 |`R6` |CHK-MM-RESP |Reads of one ID return their data in request order
 |`R8` |CHK-MM-RESP |A DMA copy of N words has N handshakes on each of AR, R, AW, W and B, N RLAST, and AxLEN 0
 |`R9` |CHK-MM-RESP |Each DMA address is the one that the address mode gives
-|`XZ` |CHK-MM-RESP |No VALID, READY or handshake field sampled on `s_axi` or `m_axi` is X or Z, and no VALID, READY, RLAST or BUSY sampled on the DMA taps. In the `_sba` entry the same holds for the handshake signals of PR-DBG-SB. A FAIL from the DMA taps or from PR-DBG-SB prints `bus=dma`, and `why=` names the signal
+|`XZ` |CHK-MM-RESP |No VALID, READY or handshake field sampled on `s_axi` or `m_axi` is X or Z, and no VALID, READY, RLAST or BUSY sampled on the DMA taps, and no bit of `dma_status_probe_o`. In the `_sba` entry the same holds for VALID, READY and RLAST of PR-DBG-SB. The rule holds from the first step of the test procedure to the end of the leaf: the line with `round=run` grades the records of the whole run, and its `graded=` is the number of sampled clocks. A FAIL line gives the signal in `why=`, and `bus=dma` stands for the DMA taps and for PR-DBG-SB. For many signals another reader ends the leaf first, with its own line: `DMA-TAP-XZ FAIL` for VALID and READY of the DMA AR, AW, W and B channels and for `dma_status_probe_o`, which holds BUSY; `TAP-XZ FAIL` for VALID and READY of PR-DBG-SB; and a `ValueError` of the AXI driver for a signal that it reads in a handshake on `s_axi` or `m_axi`
 |`M1` |CHK-MM-DMA |At the end of a copy, `STATUS` reads DONE 1, BUSY 0, ERROR 0 and ABORTED 0
 |`M2` |CHK-MM-DMA |DONE reads 0 after a write of 1
 |`M3` |CHK-MM-DMA |In a round with incrementing source and destination, the destination equals the source
