@@ -506,9 +506,9 @@ class _Reg(SepAxiRegDriver):
     """Select and lock register access; ``bresp`` is the B response of the last write.
 
     ``locked`` marks a write to the set lock or to the locked select. The scoreboard
-    does not grade its B code and the write does not raise; ``bresp`` is -1 when no B
-    response came. CHK-SEL-LOCK requires OKAY on the write of 0 to the set lock. No
-    text states the code of a select write that the lock refuses.
+    does not grade its B code and no code raises; a missing response fails at the
+    response timeout of the AXI agent. CHK-SEL-LOCK requires OKAY on the write of 0 to
+    the set lock. No text states the code of a select write that the lock refuses.
     """
 
     _DRIVER_TAG = "SEL"
@@ -1583,9 +1583,9 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         select write leaves the old value, and a TRNG reset leaves the lock at 1. The
         write of 0 to the lock must answer OKAY: ``lock`` is ``sw=rw`` with ``woset``
         (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:336-347``), so the
-        write is a normal access with no effect (AMBA IHI 0022 Issue E, A3.4.4;
-        ``doc/trm/src/memory_map.adoc``, Responses Inside a Window). The select write
-        under the lock must get a B response of any code; the code is logged as
+        lock does not refuse the write (AMBA IHI 0022 Issue E, A3.4.4), and an error code
+        is a refusal of the access (``doc/trm/src/memory_map.adoc:82-93``). The select
+        write under the lock must get a B response of any code; the code is logged as
         INFO-SEL-LOCK-RESP and is not graded.
         Controls: the pre-lock write of a lands and a differs from the value held
         before it (the plan draws a away from that value); the TRNG reset probe rises

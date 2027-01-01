@@ -16,10 +16,11 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   every write.
 * After ``SEP_NMI_VEC_LOCK.lock`` (RW1S) is 1, a ``SEP_NMI_VEC`` write does not
   change ``nmi_vec`` (bits 31:1), bit 0 (``rsvd``, "always 0") reads 0, and a
-  write of 0 or all-ones to the lock leaves it at 1 and answers OKAY: ``lock`` is ``sw=rw`` with ``woset``
+  write of 0 or all-ones to the lock leaves it at 1 and answers OKAY: ``lock``
+  is ``sw=rw`` with ``woset``
   (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:307-319``), so the
-  lock does not refuse the write (AMBA IHI 0022 Issue E, A3.4.4;
-  ``doc/trm/src/memory_map.adoc``, Responses Inside a Window).
+  lock does not refuse the write (AMBA IHI 0022 Issue E, A3.4.4), and an error
+  code is a refusal of the access (``doc/trm/src/memory_map.adoc:82-93``).
 * ``SEP_FUSE_SENSE_STATUS`` and ``SMC_FUSE_SENSE_STATUS`` (R) ignore a write
   of the complement of bit 0. Every access gets a response. No TT text states
   the response code of these writes, so the code is logged and not graded.
