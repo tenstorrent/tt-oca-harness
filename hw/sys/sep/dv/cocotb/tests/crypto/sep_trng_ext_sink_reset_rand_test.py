@@ -83,7 +83,11 @@ Checkers:
   CHK-XRST-STALE   after the release fifo_level = M and the M pops return the new
                    pairs in order. Controls: pre_reset_level at least 1, and the
                    pool packer holds a half-packed word (one beat of a pair) when
-                   the reset asserts.
+                   the reset asserts. Control ``CTRL-XRST-STALE-ADAPTER``, also with
+                   the random synchronizer delay on: a stream-2 beat transfers on
+                   the last clock before the rise, so the pool adapter holds a word
+                   there, and the pool gets no acknowledge between the reset write
+                   and the rise, so the packer still holds the half-packed word.
   CHK-XRST-CLIENT  before the reset each word a client accepts and each 32-bit word of
                    each 256-bit OTBN RND value is a sent word, and the acknowledge and
                    word of the client lane read no X/Z; the AES and KMAC results equal
@@ -226,7 +230,8 @@ STALE_SETTLE = 64
 # Clocks from the rise of the probe until the held stream-1 beat shows on the port.
 HOLD_SHOW_CAP = 16
 # Stream-1 beats offered during the pool fill. With no client consuming, they stay in
-# the crypto adapter, which stages S1_STAGE_WORDS words.
+# the crypto adapter, which stages S1_STAGE_WORDS words (``hw/sys/sep/doc/trng.adoc``,
+# figure "SEP TRNG and DRBG entropy distribution": a four-entry staging FIFO).
 POOL_LEG_S1_BEATS = 1
 S1_STAGE_WORDS = 4
 # Back-to-back beats queued per stream to arrive at or just before the rise of the graded
@@ -413,6 +418,7 @@ class Row:
     ev: int | None  # ext_trng_tvalid_o[2:0]
     er: int | None  # ext_trng_tready_o[2:0]
     ed: int | None  # ext_trng_tdata_o[95:0]
+    pool_ack: int | None  # pool_edn_ack_o
     # Per client lane (index = CLIENT_BIT), so an X/Z on one lane hides no other.
     creq: tuple[int | None, ...]  # crypto_edn_req_o[3:0]
     cack: tuple[int | None, ...]  # crypto_edn_ack_o[3:0]
@@ -476,10 +482,11 @@ class _Trace:
                     self.stall[i] += 1
                 else:
                     self.stall[i] = 0
+            pool_ack = _known(d.pool_edn_ack_o)
             pool_event = (
                 (_bit(ev, 2) == 1 and _bit(er, 2) == 1)
                 or (_known(d.axis2_tvalid_o) == 1 and _known(d.axis2_tready_o) == 1)
-                or _known(d.pool_edn_ack_o) != 0
+                or pool_ack != 0
             )
             self.pool_quiet = 0 if pool_event else self.pool_quiet + 1
             if self.recording:
@@ -494,6 +501,7 @@ class _Trace:
                         ev,
                         er,
                         _known(d.ext_trng_tdata_o),
+                        pool_ack,
                         tuple(_lane(req, c, 1) for c in lanes),
                         tuple(_lane(ack, c, 1) for c in lanes),
                         tuple(_lane(bus, c, 32) for c in lanes),
@@ -1030,15 +1038,18 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         rise_s2 = [a0] + [a for a in plan.restart_pairs[1:] for _ in range(2)]
 
         async def beats_at_rise() -> None:
-            """Queue the beats so that the first one shows on the port one clock before
-            the rise with the random synchronizer delay off, 0 to 2 clocks before it
-            with the delay on: the wait takes the write-to-rise latency of the set-up
-            reset, the delay moves each of the two latencies by at most one clock, and a
-            beat queued after a falling edge shows after the next one."""
-            for _ in range(setup_latency - 2):
+            """Queue the beats so that the first one shows on the port two clocks before
+            the rise on stream 2 and one clock before it on stream 1 with the random
+            synchronizer delay off, 1 to 3 and 0 to 2 clocks before it with the delay on:
+            the wait takes the write-to-rise latency of the set-up reset, the delay moves
+            each of the two latencies by at most one clock, and a beat queued after a
+            falling edge shows after the next one. A stream-2 lead of 1 to 3 clocks puts
+            a word in the pool adapter at the rise before the pool takes one."""
+            for _ in range(setup_latency - 3):
                 await FallingEdge(dut.clk_i)
-            self.ext.send(1, rise_s1)
             self.ext.send(2, rise_s2[:RISE_BEATS])
+            await FallingEdge(dut.clk_i)
+            self.ext.send(1, rise_s1)
 
         async def at_rise() -> None:
             await self._wait_probe(1, "trng reset rise")
@@ -1177,6 +1188,15 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             pre_reset_level=pre_reset_level,
             packer_depth_at_reset=packer_depth,
         )
+        lead = [r for r in rows[: first_clear or 0] if r.clk > t_write]
+        taken_last = len(xfers(lead[-1:], 2))
+        pool_acks = sum(1 for r in lead if r.pool_ack != 0)
+        self.chk.ctrl(
+            "XRST-STALE-ADAPTER",
+            taken_last == 1 and pool_acks == 0,
+            stream=2, taken_before_rise=len(xfers(lead, 2)), taken_last_clk=taken_last,
+            pool_acks=pool_acks, write_to_rise=latency, setup_write_to_rise=setup_latency,
+        )  # fmt: skip
         self.chk.ok(
             "XRST-STALE",
             done and level_after == plan.m_new and pops == expect and bad_resp == 0,

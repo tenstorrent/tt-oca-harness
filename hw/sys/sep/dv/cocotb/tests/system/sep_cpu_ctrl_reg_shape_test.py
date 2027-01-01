@@ -724,7 +724,10 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         await self._fields_check(name, step, exp, resp)
 
     async def _write_rw_fields(self, bit: int) -> None:
-        """Write ``bit`` to every ``sw=rw`` field of the leg; the next sweep grades it."""
+        """Write ``bit`` to every ``sw=rw`` field of the leg.
+
+        The next sweep grades each value that no later write replaces.
+        """
         cfg = self.tcfg
         for name in cfg.rw_order:
             value = SEP_CPU_CTRL.mask_all(name) & M32 if bit else 0

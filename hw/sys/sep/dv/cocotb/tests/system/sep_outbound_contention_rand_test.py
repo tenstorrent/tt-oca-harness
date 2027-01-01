@@ -166,9 +166,10 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
                     data, the ID-1 response only after the release, the AW and
                     the W beat of the store at PR-OUT, and the readback.
   CTRL-FWD-COLL, CHK-FWD-COLL
-                    three held outbound responses released while one SEP SRAM
-                    access is in flight, at seeded skews around the measured
-                    latencies: data, codes and the SRAM readback.
+                    three held outbound responses released with a gap before
+                    the last one while one SEP SRAM access is in flight, at
+                    skews aimed per kind with the measured latencies, in a
+                    seeded order: data, codes and the SRAM readback.
   CTRL-FWD-DMA-CONC, CHK-FWD-DMA, CHK-FWD-DMA-LSU
                     the Secure DMA, programmed from the LSU, reads one
                     outbound word on its own master while the responder holds
@@ -270,7 +271,17 @@ FWD_LEAD = 24
 FWD_DRAIN = 20000
 FWD_OUT_N = 3
 FWD_SRAM = SRAM_BASE + 0x0003_0800
-FWD_SKEWS = tuple(range(-4, 7))
+# A collision trial releases FWD_OUT_N held responses: all but the last in
+# consecutive clocks, then FWD_GAP clocks of hold, then the last one (at
+# skew 0 all in consecutive clocks). A skew is the clock, after the first
+# outbound response at the pins, at which the SRAM response is due there.
+# FWD_SKEWS starts 2 clocks before the first outbound response and ends 2 clocks
+# after the last one.
+FWD_GAP = 4
+FWD_SKEWS = tuple(range(-2, FWD_OUT_N + FWD_GAP + 2))
+# The skews that meet the control by construction: 1 to FWD_GAP + 1
+# (``_fwd_collide``).
+FWD_COLL_MIN = FWD_GAP + 1
 # smn_outbound_ready_stall_i bits: [0] holds AW READY low, [2] AR READY.
 STALL_AW = 0b001
 STALL_AR = 0b100
@@ -1467,8 +1478,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         logged as INFO-FWD-HOL and not graded: AXI does not order different
         IDs.
         CHK-FWD-STALL: every request gets one response with its own ID
-        (IHI 0022 A5), all OKAY. The ID-1 response comes after the release: the
-        access carries AxCACHE 0b0000 (Device Non-bufferable), so its response
+        (IHI 0022E A5.1), all OKAY (A3.4.4). The ID-1 response comes after the
+        release: the access carries AxCACHE 0b0000 (Device Non-bufferable), so its response
         comes from the final destination (IHI 0022E A4.4.1), which does not
         respond before it accepts the address (A3.3.1). The ID-2 and ID-3
         responses can come in the stall. The store shows one AW and one W beat
@@ -1477,10 +1488,12 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         outbound word ({~a, a} of its address, the responder's read data) and
         the ID-2 and ID-3 reads the scratch values; each scratch word reads
         back the value written to it.
-        CTRL-FWD-COLL: three held outbound reads (writes) are released while
-        one SEP SRAM read (write) is in flight, issued at a skew around the
-        measured latencies; in at least one trial the SRAM R (B) handshake at
-        the LSU pins falls between the first and the last outbound one.
+        CTRL-FWD-COLL: three held outbound reads (writes) are released, the
+        last one after FWD_GAP more clocks of hold, while one SEP SRAM read
+        (write) is in flight, issued so that its response is due at the skew;
+        for reads and for writes, in at least FWD_COLL_MIN trials the SRAM R
+        (B) handshake at the LSU pins falls between the first and the last
+        outbound one.
         CHK-FWD-COLL: every read of the trials, the calibration trial included,
         returns its own word with OKAY and every write answers OKAY; the SRAM
         word reads back its last value.
@@ -1552,6 +1565,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 self._fwd_stall(0)
             await self._fwd_wait(evs, f"{kind} stall set")
             await ClockCycles(self.dut_clk, 4)
+            self._check_pin_xz("CHK-FWD-STALL", "CHK-FWD-STALL")
             line = (
                 f"kind={kind} PR-OUT {ch}valid clocks in the stall={waiting} outbound {ch} "
                 f"handshake in the stall={early} follow-on {ch} at s_axi before the release="
@@ -1610,17 +1624,38 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         )
 
     async def _fwd_collide(self, drv, skews, rng) -> None:
+        """The collision trials (CTRL-FWD-COLL and CHK-FWD-COLL of ``_fwd_legs``).
+
+        Per kind, a lone SRAM access gives the clocks from its issue to its
+        response at the LSU pins, and a trial without an SRAM access gives the
+        clocks from the release to each outbound response there. A skew trial
+        issues the SRAM access so that its response is due ``skew`` clocks
+        after the first outbound one. At skew 1 it can meet the second outbound
+        response: whichever goes first, the other goes in the gap. At skews 2
+        to FWD_GAP + 1 it is due in the gap. So FWD_COLL_MIN skews per kind
+        meet the control for any order of the two responders; a tie with the
+        first or the last outbound response (skews 0 and FWD_GAP + 2) can also
+        meet it and is not relied on.
+        """
         pin = self.pin_s
-        sram_val = rng.getrandbits(32)
-        ev = drv.init_write(FWD_SRAM, sram_val, awid=0, **self._lsu_kw(FWD_SRAM, write=True))
-        await self._fwd_wait([ev], "SRAM prime")
-        ev = drv.init_read(FWD_SRAM, 4, arid=0, **self._lsu_kw(FWD_SRAM))
-        sram_lat = await self._fwd_wait([ev], "lone SRAM read")
+        sram_lat = {}
+        for kind in ("b", "r"):
+            m, issue = pin.mark(), pin.cycles
+            ev, val = self._fwd_sram(drv, kind, rng)
+            await self._fwd_wait([ev], f"{kind} lone SRAM access")
+            await ClockCycles(self.dut_clk, 4)
+            rsp = pin.b[m[1] :] if kind == "b" else pin.r[m[3] :]
+            if not rsp:
+                self._fwd_missing("FWD-COLL", f"{kind}: no response of the lone SRAM access")
+            sram_lat[kind] = rsp[0][0] - issue
+            if kind == "b":
+                sram_val = val
         bad: list[str] = []
-        hits = {"r": 0, "b": 0}
+        hits = {"r": {}, "b": {}}
+        out_at = {}
+        hold_at = {0: False, FWD_OUT_N - 1: True, FWD_OUT_N - 1 + FWD_GAP: False}
         trials = 0
         for kind in ("r", "b"):
-            out_lat = None
             for skew in [None, *skews]:
                 addrs = [self.layout.alloc("lsu", 8) for _ in range(FWD_OUT_N)]
                 m = pin.mark()
@@ -1639,25 +1674,23 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                         for k, a in enumerate(addrs)
                     ]
                 await ClockCycles(self.dut_clk, FWD_LEAD * 2)
-                release = pin.cycles
+                # Clock 0 is the release; the SRAM access can go before it.
+                issue_at = 0 if skew is None else out_at[kind][0] + skew - sram_lat[kind]
+                first = min(0, issue_at)
+                release = pin.cycles - first
                 sram_ev = None
-                if skew is None:
-                    self._fwd_hold(False)
-                else:
-                    issue_at = max(0, out_lat - sram_lat + skew)
-                    lead = max(0, -(out_lat - sram_lat + skew))
-                    if lead:
+                # At skew 0 a third response is queued right behind the collision.
+                holds = {0: False} if skew == 0 else hold_at
+                for t in range(first, max(*hold_at, issue_at) + 1):
+                    if t in holds:
+                        self._fwd_hold(holds[t])
+                    if skew is not None and t == issue_at:
                         sram_ev = self._fwd_sram(drv, kind, rng)
-                        await ClockCycles(self.dut_clk, lead)
-                        release = pin.cycles
-                    self._fwd_hold(False)
-                    if not lead:
-                        if issue_at:
-                            await ClockCycles(self.dut_clk, issue_at)
-                        sram_ev = self._fwd_sram(drv, kind, rng)
+                    await RisingEdge(self.dut_clk)
                 all_evs = evs + ([sram_ev[0]] if sram_ev else [])
                 await self._fwd_wait(all_evs, f"{kind} collision trial skew={skew}")
                 await ClockCycles(self.dut_clk, 4)
+                self._check_pin_xz("CHK-FWD-COLL", "CHK-FWD-COLL")
                 rsp = pin.b[m[1] :] if kind == "b" else pin.r[m[3] :]
                 out_c = [x[0] for x in rsp if x[1] in (1, 2, 3)]
                 want_n = FWD_OUT_N + int(sram_ev is not None)
@@ -1668,12 +1701,15 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                         self._fwd_missing(
                             "FWD-COLL", f"{kind}: calibration saw no outbound response"
                         )
-                    out_lat = out_c[0] - release
+                    out_at[kind] = [c - release for c in out_c]
                 else:
                     trials += 1
                     sram_c = [x[0] for x in rsp if x[1] == 0]
-                    if len(out_c) == FWD_OUT_N and sram_c and out_c[0] < sram_c[0] < out_c[-1]:
-                        hits[kind] += 1
+                    hits[kind][skew] = int(
+                        len(out_c) == FWD_OUT_N
+                        and bool(sram_c)
+                        and out_c[0] < sram_c[0] < out_c[-1]
+                    )
                 if kind == "r":
                     for x in rsp:
                         if x[1] in (1, 2, 3):
@@ -1689,11 +1725,14 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         resp, got = await self._fwd_read(drv, FWD_SRAM)
         if resp != RESP_OKAY or got != sram_val:
             bad.append(f"SRAM 0x{FWD_SRAM:08x} resp={resp} read 0x{got:08x} want 0x{sram_val:08x}")
+        n_hit = {kind: sum(h.values()) for kind, h in hits.items()}
         line = (
-            f"trials={trials} r_interleaved={hits['r']} b_interleaved={hits['b']} "
-            f"sram_lat={sram_lat} skews={list(skews)}"
+            f"trials={trials} r_interleaved={n_hit['r']} b_interleaved={n_hit['b']} "
+            f"min={FWD_COLL_MIN} r_hits_per_skew={dict(sorted(hits['r'].items()))} "
+            f"b_hits_per_skew={dict(sorted(hits['b'].items()))} sram_lat={sram_lat} "
+            f"out_at={out_at} skews={list(skews)}"
         )
-        if hits["r"] == 0 or hits["b"] == 0:
+        if min(n_hit.values()) < FWD_COLL_MIN:
             self._fwd_missing("FWD-COLL", line)
         self.logger.info("CTRL-FWD-COLL seen: %s", line)
         if bad:
@@ -1706,7 +1745,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         )
 
     def _fwd_sram(self, drv, kind: str, rng):
-        """Issue the SRAM access of a collision trial; return (event, written value)."""
+        """Issue one ID-0 access to the SRAM word; return (event, written value)."""
         if kind == "r":
             return drv.init_read(FWD_SRAM, 4, arid=0, **self._lsu_kw(FWD_SRAM)), None
         v = rng.getrandbits(32)
@@ -1832,8 +1871,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         Reporting); the RW1C write of DONE reads back DONE 0 and BUSY 0; the
         destination SRAM word holds the responder word of the source address
         ({~a, a}, ``docs/SEP_TB_ARCH.adoc``).
-        CHK-FWD-DMA-LSU: one OKAY response per load with its own ID (IHI 0022
-        A5): the ID-1 load returns the outbound word, the ID-2 and ID-3 loads
+        CHK-FWD-DMA-LSU: one OKAY response per load with its own ID (IHI 0022E
+        A5.1): the ID-1 load returns the outbound word, the ID-2 and ID-3 loads
         their scratch values.
         GUARD-FWD-DMA-RANGE: the leg programs the enabled memory range to the
         whole 32-bit space with RANGE_VALID set, and the read-back covers the
@@ -1889,6 +1928,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         finally:
             self._fwd_stall(0)
         await self._fwd_wait(evs, "DMA leg LSU loads")
+        self._check_pin_xz("CHK-FWD-DMA-LSU", "CHK-FWD-DMA-LSU")
         st_resp, st = await self._fwd_dma_poll(drv)
         out_ar = self.out.addrs(mo, "ar")
         line = (
@@ -1977,7 +2017,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         LSU responses in the window. No specification text states whether an
         LSU access waits for an open DMA access to another port.
         CHK-FWD-ORDER-RD: each of IDs 0 to 3 gets one OKAY R
-        (IHI 0022 A5.1, A5.2.1); the ID-0 load returns the scratch value under its write
+        (IHI 0022E A5.1, A5.3.1); the ID-0 load returns the scratch value under its write
         mask (``hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl``), the ID-1
         to ID-3 loads the responder word of their address ({~a, a},
         ``docs/SEP_TB_ARCH.adoc``); PR-OUT shows one AR per outbound load and
@@ -2070,6 +2110,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 await self._fwd_wait(evs, f"ID-order {half} LSU accesses")
                 await ClockCycles(self.dut_clk, 4)
                 end = pin.mark()
+                self._check_pin_xz(f"CHK-FWD-ORDER-{half}", f"CHK-FWD-ORDER-{half}")
                 st_resp, st = await self._fwd_dma_poll(drv)
             finally:
                 watch.stop()
@@ -2207,8 +2248,9 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         LSU issues AxUSER 0xF here, so a lost ID fails and a pass-through of
         the LSU value does not; CHK-ATTR-USER shows the replacement.
         CHK-FWD-DMA-COUNT: at the DMA master one B per AW, AxLEN + 1 R beats
-        and one RLAST per AR (IHI 0022); at the port one B per DMA AW and the
-        beats of each DMA AR, and no more DMA requests than the master issued.
+        and one RLAST per AR (IHI 0022E A3.4.4, A3.4.1, A3.2.2); at the port one
+        B per DMA AW and the beats of each DMA AR, and no more DMA requests than
+        the master issued.
         """
         view = port_view(self.layout, self.out.since(marks[0]), self.rsp.since(marks[1]))
         want = {"lsu": out_prot(LSU_PROT), "dma": out_prot(DMA_PROT)}

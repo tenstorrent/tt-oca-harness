@@ -28,7 +28,7 @@ after a restore write. CTRL-CSR-CONC-OVERLAP proves at the master port
 that each pair was outstanding together and that AR rose at its offset. Before
 the lock, one single-beat LSU read of each of an AP region, a STEE region and
 the SMU aperture leaves on PR-OUT with the 56-bit address read, and one
-single-beat write and read reach the SMC aperture
+single-beat write and read reach the SMC aperture, each at its own address
 (CHK-OUT-ONEBEAT, CHK-SMC-ONEBEAT). This entry does
 not prove remap translation or outbound-filter drop.
 
@@ -145,6 +145,11 @@ SMC_FUSE_STATUS = SEP_CPU_CTRL.addr("SMC_FUSE_SENSE_STATUS")
 SMC_FUSE_DONE = SEP_CPU_CTRL.field_mask("SMC_FUSE_SENSE_STATUS", "smc_fuse_sense_done")
 _FUSE_POLL_MAX = 400
 _FUSE_POLL_GAP = 50
+
+
+def _addr_text(addrs: list[int | None]) -> str:
+    """Tap addresses as hex text; an address with an X or Z bit prints X."""
+    return ",".join("X" if a is None else f"0x{a:014x}" for a in addrs)
 
 
 @pyuvm.test()
@@ -323,13 +328,16 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             )
         conc.summary(len(lsu_blocks) + len(ext_blocks))
 
-    async def _rw_word(self, chk: str, label: str, addr: int, pattern: int, mask: int) -> str:
+    async def _rw_word(
+        self, chk: str, label: str, addr: int, pattern: int, mask: int
+    ) -> tuple[str, int]:
         """Grade one written word: exact readback and a change from the pre-write value.
 
         ``rw_changed`` reads the word before the write and writes a value that
         differs from it under ``mask``, so a register that ignores the write
         fails here on every seed, including a seed whose pattern equals the
-        reset value. Returns "pre->readback" for the caller's PASS line.
+        reset value. Returns "pre->readback" for the caller's PASS line, and the
+        value written.
         """
         pre, wrote, rb = await self.fab.rw_changed(addr, pattern, mask)
         # Whole-word compare: bits outside ``mask`` are reserved and read 0.
@@ -341,7 +349,7 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             f"0x{pre:08x} under mask 0x{mask:08x} -- the write did not change "
             f"observable state"
         )
-        return f"0x{pre:08x}->0x{rb:08x}"
+        return f"0x{pre:08x}->0x{rb:08x}", wrote
 
     async def _chk_alias_rw_and_nonvac(self) -> None:
         """CHK-ALIAS-RW + CHK-NONVAC on the seeded alias-remap region (no woset touched)."""
@@ -355,7 +363,7 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         # before the write (an observation of the DUT, not a property of the written
         # value), and the neighbour END_lo still holds its reset value (a field-bleed
         # fails the neighbour).
-        start_lo_obs = await self._rw_word(
+        start_lo_obs, _ = await self._rw_word(
             "CHK-NONVAC",
             f"alias r{c.alias_rw_region} START_lo",
             start_lo,
@@ -383,7 +391,7 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             ("END_lo", end_lo, c.end_lo, ALIAS_END_MASK),
             ("ATTRS_lo", attrs_lo, c.attrs_lo, ALIAS_ATTRS_MASK),
         ):
-            got = await self._rw_word(
+            got, _ = await self._rw_word(
                 "CHK-ALIAS-RW", f"alias r{c.alias_rw_region} {label}", addr, pattern, mask
             )
             obs.append(f"{label} {got}")
@@ -395,9 +403,19 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         )
 
     async def _chk_ap_stee_rw(self) -> None:
-        """CHK-AP-STEE-RW: AP and STEE output-remap (seeded region) attrs R/W (CSR layer)."""
+        """CHK-AP-STEE-RW: AP and STEE output-remap (seeded region) attrs R/W (CSR layer).
+
+        After the last write all four words are read again. Then each word is written
+        again with its own value and all four are read after each of these writes, so
+        a write that changes another of the four words fails. The four values are non-zero and differ in
+        the bits that both words of REGION_ATTRS implement, so a copy of one word
+        into another, or a cleared word, cannot read as the value written.
+        """
         c = self.cfg_csr
-        obs = []
+        common = REMAP_OFFSET_LO_MASK & REMAP_RW_HI_MASK
+        step = common & -common
+        used = {0}
+        obs, words = [], []
         for name, base, region, plo, phi in (
             ("AP", AP_BASE, c.ap_region, c.ap_lo, c.ap_hi),
             ("STEE", STEE_BASE, c.stee_region, c.stee_lo, c.stee_hi),
@@ -408,16 +426,41 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
                 ("ATTRS_lo", lo, plo, REMAP_OFFSET_LO_MASK),  # offset lo word
                 ("ATTRS_hi", hi, phi, REMAP_RW_HI_MASK),  # offset hi word + valid
             ):
-                got = await self._rw_word(
+                while pattern & common in used:
+                    pattern = (pattern + step) & mask
+                used.add(pattern & common)
+                got, wrote = await self._rw_word(
                     "CHK-AP-STEE-RW", f"{name} r{region} remap {label}", addr, pattern, mask
                 )
                 obs.append(f"{name} {label} {got}")
+                words.append((f"{name} r{region} remap {label}", addr, wrote))
+        line = ", ".join(f"{label}=0x{wrote:08x}" for label, _, wrote in words)
+        assert len({0, *(wrote & common for _, _, wrote in words)}) == len(words) + 1, (
+            f"CTRL-MISSING AP-STEE-DISTINCT: {line} are not non-zero and distinct "
+            f"under mask 0x{common:08x}"
+        )
+        self.logger.info("CTRL-AP-STEE-DISTINCT seen: %s under mask 0x%08x", line, common)
+        for again in (None, *words):
+            after = "the four writes"
+            if again is not None:
+                await self.fab._wr(again[1], again[2])
+                after = f"the second write of {again[0]}"
+            held = []
+            for label, addr, wrote in words:
+                rb = await self.fab.read32(addr)
+                assert rb == wrote, (
+                    f"CHK-AP-STEE-RW FAIL: {label} reads 0x{rb:08x} after {after}, "
+                    f"wrote 0x{wrote:08x}"
+                )
+                held.append(f"{label}=0x{rb:08x}")
         self.logger.info(
             "CHK-AP-STEE-RW PASS: AP r%d + STEE r%d output-remap CSRs R/W (64-bit), "
-            "each changed from its pre-write value: %s",
+            "each changed from its pre-write value: %s; all four read again after the four writes "
+            "and after a second write of each: %s",
             c.ap_region,
             c.stee_region,
             ", ".join(obs),
+            ", ".join(held),
         )
 
     async def _chk_filter_cfg_and_ro(self) -> None:
@@ -907,7 +950,7 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
                 mark = taps["PR-OUT"].mark()
                 seq, beats = await self._onebeat_lsu(SepAxiOp.READ, addr)
                 ar_addrs = taps["PR-OUT"].addrs(mark, "ar")
-                seen = ",".join("X" if a is None else f"0x{a:014x}" for a in ar_addrs)
+                seen = _addr_text(ar_addrs)
                 want = addr & ~0x7 & 0xFFFF_FFFF
                 got = seq.rdata & 0xFFFF_FFFF
                 assert seq.resp_code == RESP_OKAY and got == want and ar_addrs == [addr], (
@@ -926,7 +969,7 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             smc = taps["PR-SMC"]
             mark = smc.mark()
             wr, _ = await self._onebeat_lsu(SepAxiOp.WRITE, SMC_WORD, SMC_MARKER)
-            aws, ws = smc.since(mark, "aw"), smc.since(mark, "w")
+            aws, ws = smc.addrs(mark, "aw"), smc.since(mark, "w")
             lasts = [b.fields.get("last") for b in ws]
             assert len(ws) == 1 and lasts[0] == 1, (
                 f"CTRL-ONEBEAT-LAST FAIL: SMC write W beats={len(ws)} WLAST={lasts} on "
@@ -938,26 +981,29 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             )
             mark = smc.mark()
             rd, beats = await self._onebeat_lsu(SepAxiOp.READ, SMC_WORD)
-            ars = smc.since(mark, "ar")
+            ars = smc.addrs(mark, "ar")
             self._onebeat_rlast("SMC", beats)
             got = rd.rdata & 0xFFFF_FFFF
             ok = (
                 wr.resp_code == RESP_OKAY
                 and rd.resp_code == RESP_OKAY
-                and len(aws) == 1
-                and len(ars) == 1
+                and aws == [SMC_WORD]
+                and ars == [SMC_WORD]
                 and got == SMC_MARKER
             )
             assert ok, (
                 f"CHK-SMC-ONEBEAT FAIL: write resp={wr.resp_code} read resp={rd.resp_code} "
-                f"(want {RESP_OKAY}), PR-SMC AW={len(aws)} AR={len(ars)} (want 1 each), "
+                f"(want {RESP_OKAY}), PR-SMC AWADDR=[{_addr_text(aws)}] "
+                f"ARADDR=[{_addr_text(ars)}] (want one each, 0x{SMC_WORD:014x}), "
                 f"read 0x{got:08x} (want 0x{SMC_MARKER:08x})"
             )
             self.logger.info(
                 "CHK-SMC-ONEBEAT PASS: single-beat write and read of 0x%08x answer OKAY, "
-                "reach sep_ext_to_smc_axi once each, and the read returns the written "
-                "0x%08x",
+                "reach sep_ext_to_smc_axi once each at AWADDR=%s ARADDR=%s, and the read "
+                "returns the written 0x%08x",
                 SMC_WORD,
+                _addr_text(aws),
+                _addr_text(ars),
                 got,
             )
         finally:
