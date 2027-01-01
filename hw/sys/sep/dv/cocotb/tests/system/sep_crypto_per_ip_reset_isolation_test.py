@@ -208,8 +208,9 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-TRNG-RST-ORDER-DRAIN-<P>  the TRNG gated reset falls after that R handshake,
                     with all three TRNG paths isolated, and the request reached all
                     three. The two drain checks compare the order of one run;
-                    sep_trng_reset_recovery_test owns the proof that the reset
-                    (CHK-TRNG-RST-WAIT) and the EDN stage (CHK-TRNG-DRAIN) wait.
+                    sep_trng_reset_recovery_test owns the proof that the reset,
+                    the ESRC stage and the CSRNG stage (CHK-TRNG-RST-WAIT) and the
+                    EDN stage (CHK-TRNG-DRAIN) wait.
                     Negative control ``+sep_neg_trng_iso_drain``: the host issues the
                     read and writes SW_RESET_N 1 to 4 seeded clocks after its host
                     response, so its R handshake comes before the request and both
@@ -3939,7 +3940,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         of its paths report isolated. One host read of P is in flight at the TRNG
         isolate request. Both checks compare the order of one run. They do not prove
         that a stage or the reset waits: sep_trng_reset_recovery_test owns that
-        (CHK-TRNG-RST-WAIT for the reset, CHK-TRNG-DRAIN for the EDN stage).
+        (CHK-TRNG-RST-WAIT for the reset and for the ESRC and CSRNG stages,
+        CHK-TRNG-DRAIN for the EDN stage).
         """
         neg = _NEG_TRNG_DRAIN in cocotb.plusargs
         if neg:

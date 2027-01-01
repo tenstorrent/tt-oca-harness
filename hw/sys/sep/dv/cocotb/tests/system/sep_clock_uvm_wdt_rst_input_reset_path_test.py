@@ -130,7 +130,7 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         """
         val = self.rd(sig)
         if val != expected:
-            raise AssertionError(f"{name}: expected {expected}, got {val}")
+            raise AssertionError(f"{chk_id} FAIL: {name}: expected {expected}, got {val}")
         self.logger.info("%s PASS: %s == %d", chk_id, name, expected)
 
     async def _watch_held_high(self, sig, clk, state: dict) -> None:
@@ -386,7 +386,8 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         held = (await self.pulse_rst_ni(sram_init=False))["sep_reset_n_at_hold_end"]
         if held != 0:
             raise AssertionError(
-                f"D main reset asserted -> sep_reset_n reads: expected 0, got {held}"
+                "CHK-ISOLATION FAIL: D main reset asserted -> sep_reset_n reads: "
+                f"expected 0, got {held}"
             )
         self.logger.info(
             "CHK-ISOLATION PASS: D main reset asserted -> sep_reset_n reads == %d", held

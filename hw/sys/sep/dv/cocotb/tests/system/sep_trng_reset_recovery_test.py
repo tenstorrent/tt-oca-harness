@@ -61,7 +61,10 @@ FAIL, both printed.
 
 Reset-wait leg, last: for ESRC, CSRNG and EDN in turn, one read makes that path
 report isolated 2 or more clocks after the other two (CTRL-TRNG-RST-WAIT), and the
-TRNG reset falls only with all three isolated (CHK-TRNG-RST-WAIT).
+TRNG reset falls only with all three isolated (CHK-TRNG-RST-WAIT). The read must get
+an answer, which shows that the ESRC and CSRNG stages wait for an open read: a stage
+that ignores the read and reports isolated with the other two cuts the answer, so the
+check or the control fails. CHK-TRNG-DRAIN owns this for the EDN stage.
 
 FCOV: the graded window of this leaf opens right before the drain reads and
 closes after CHK-TRNG-FRESH; a FAIL closes it first. The cp_trng_drain answers
