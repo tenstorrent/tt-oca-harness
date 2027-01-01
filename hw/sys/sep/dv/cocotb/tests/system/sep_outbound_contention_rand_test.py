@@ -2176,7 +2176,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             self.logger.info(
                 "%s PASS: one OKAY %s per ID 0..3 with its own data "
                 "(scratch %s, outbound words); DMA STATUS resp=%d done=1 error=0, ERROR_CODE 0, "
-                "cleared; DMA word 0x%08x; PR-OUT %s per outbound address=%s",
+                "cleared; DMA word 0x%08x; PR-OUT %s per outbound address=%s beats=%s",
                 chk,
                 "B" if write else "R",
                 reg.name,
@@ -2184,6 +2184,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 word,
                 ch,
                 [self.out.addrs(mo, ch).count(a) for a in (*outs, dma_out)],
+                [b.fmt() for b in self.out.since(mo)],
             )
 
     async def _fwd_wait_for(self, cond) -> int | None:
