@@ -223,6 +223,7 @@ class SepKmacCfg:
     key_bits: int | None = None  # KMAC only (a KMAC_KEYLEN key)
     n: bytes = b""  # cSHAKE function-name (usually empty)
     s: bytes = b""  # cSHAKE/KMAC customization string
+    key_share1: list[int] | None = None  # KEY_SHARE1 words (len = key_words); None = all 0
 
     @property
     def kmac_en(self) -> bool:
@@ -407,9 +408,10 @@ class SepKmac(SepAxiRegDriver):
         await self._write_prefix(cfg.prefix_bytes())
         if cfg.kmac_en:
             assert cfg.key_words is not None, "kmac needs sw key_words"
-            for i, word in enumerate(cfg.key_words):
-                await self._wr(KMAC_KEY_SHARE0[i], word & 0xFFFF_FFFF)
-                await self._wr(KMAC_KEY_SHARE1[i], 0)
+            share1 = cfg.key_share1 or [0] * len(cfg.key_words)
+            for i, (word, mask) in enumerate(zip(cfg.key_words, share1, strict=True)):
+                await self._wr(KMAC_KEY_SHARE0[i], (word ^ mask) & 0xFFFF_FFFF)
+                await self._wr(KMAC_KEY_SHARE1[i], mask & 0xFFFF_FFFF)
         cfg_word = cfg.cfg_word()
         await self._wr(KMAC_CFG_SHADOWED, cfg_word)
         await self._wr(KMAC_CFG_SHADOWED, cfg_word)

@@ -352,7 +352,8 @@ Checkers:
                  ``MAX_NUM_REQS_BETWEEN_RESEEDS`` = 0, none of the first
                  AUTO_ZERO_HDRS (3) command headers on the EDN to CSRNG port after
                  the instantiate is a generate; a port with no handshake for 60000
-                 clocks ends the watch early. Control (``CTRL-EDN-AUTO-ZERO``): the
+                 clocks ends the watch early. A clock where an unknown valid or
+                 ready can hide a word fails. Control (``CTRL-EDN-AUTO-ZERO``): the
                  first header on the port is the software instantiate, and
                  ``HW_CMD_STS.AUTO_MODE`` reads 1 after the watch (edn.adoc:213).
   CHK-CSRNG-HW-INST-EXC  the second instantiate through EDN is a sequencing error
@@ -525,7 +526,8 @@ Reseed (flag0 False, the drawn clen), Uninstantiate, Instantiate (flag0 True,
 clen 12), K Generates, then Generate K + 1.
   CTRL-EDN-SWCMD-WORDS  the words on the EDN to CSRNG port
                  (``edn_csrng_cmd_*``, at valid and ready) are the written words,
-                 headers and additional data, in order.
+                 headers and additional data, in order, and no clock has an unknown
+                 valid or ready that can hide a word.
   ``INFO-EDN-SWCMD-STS`` logs ``CMD_STS`` at the ack of every command before
                  Generate K + 1. It is not graded beyond the "not 4" of Generates 1
                  to K in ``CHK-EDN-RESEED-LIMIT``: as for ``INFO-EDN-STS``, the
@@ -607,7 +609,7 @@ ESRC: ``CTRL-ESRC-PROT`` a write with AWPROT 0b100 on m_axi to the entropy sourc
 back to the value read before it.
 The AxPROT 0b100 accesses run on m_axi because the CPU-LSU path presents AxPROT
 0b001 only. The inbound path forwards every address below 0x4000_0000 to the SEP
-local crossbar (``hw/sys/sep/doc/memory_map.adoc``:110-111), which holds the
+local crossbar (``hw/sys/sep/doc/memory_map.adoc``:114-115), which holds the
 CSRNG, EDN and entropy source registers. The inbound filter blocks by default and
 matches AxPROT[1] by equality (``hw/ip/axi_filter/doc/index.adoc``:50-62): entries
 0 to 2, programmed from s_axi, each open one of the three registers for single-beat
@@ -1737,6 +1739,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         hdrs: list[int] = []
         reason = ""
         watch = None
+        words = EdnWordTap(self)
         try:
             await self._wait(EDN_SW_CMD_STS, rdy, rdy, FIRST_CAP, "auto_zero_rdy")
             watch = cocotb.start_soon(self._edn_cmd_watch(1 + AUTO_ZERO_HDRS, AUTO_CAP))
@@ -1752,6 +1755,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         # A quiet port after the instantiate ends the watch with no generate seen.
         quiet = reason.startswith("timeout:edn_cmd") and first is not None
         hw = await r._rd(EDN_HW_CMD_STS)
+        await words.stop()
         f = {
             "max_num_reqs": 0,
             "first_word": "na" if first is None else f"0x{first:x}",
@@ -1762,11 +1766,15 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
             "end": reason or "headers",
             "auto_mode": int(bool(hw & ED_AUTO_MODE)),
             "expected_auto_mode": 1,
+            "unknown_clocks": words.unknown_clocks,
         }
         self.chk.ctrl("EDN-AUTO-ZERO", first == CMD_INSTANTIATE and f["auto_mode"] == 1, **f)
         self.chk.ok(
             "EDN-AUTO-ZERO",
-            (not reason or quiet) and first == CMD_INSTANTIATE and f["generates"] == 0,
+            (not reason or quiet)
+            and first == CMD_INSTANTIATE
+            and f["generates"] == 0
+            and words.unknown_clocks == 0,
             **f,
         )
         self.chk.info(
@@ -3893,11 +3901,16 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
             "clen_ins": clen_ins,
             "clen_reseed": clen_rsd,
             "ins_word1": f"0x{ins_data[0]:08x}",
+            "unknown_clocks": words.unknown_clocks,
             **drain.fields(),
         }
         if reason:
             f_words["reason"] = reason
-        self.chk.ctrl("EDN-SWCMD-WORDS", not reason and words.words == sent, **f_words)
+        self.chk.ctrl(
+            "EDN-SWCMD-WORDS",
+            not reason and words.words == sent and words.unknown_clocks == 0,
+            **f_words,
+        )
         order = [s for s, _ in steps]
         f_sts: dict = {
             "commands": order,

@@ -13,7 +13,8 @@ go and not from the done and status an earlier refusal left set. After the match
 wrong token on the same channel gives Mismatch and the program of the LC_STATE bit
 returns PROGRAM_ERR (CHK-TOKEN-REHASH-REVOKE, ``token_processing.adoc``: a new start
 clears validity); the legal token is then presented again before the program that
-lands. A mismatch does not
+lands. That program ends with ``program_status`` 0 on its first go (CHK-MATCH,
+``efuse_interface_ctrl.rdl``, ``program_status``). A mismatch does not
 match, the program is rejected, and LC/FEAT_CTRL stay at the pre-attempt
 golden. Each refused program reads ``program_done`` 1 and ``program_status`` 1,
 issues no program command at ``efuse_shim_command_req_o`` and leaves the bit 0 at
@@ -425,6 +426,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
         assert rematch.matched is True, f"{name} legal token did not match after the re-hash"
         landed = kind == TOKEN_RMA_CHIPLET and await self._sip_sigint_leg(image, bit)
+        retries: int | str = "skipped"
         if landed:
             self.logger.info(
                 "INFO-SIP-SIGINT-LANDED %s: LC_STATE bit %d already set, program skipped",
@@ -432,16 +434,23 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
                 bit,
             )
         else:
-            await self.start_seq(sep_efuse_otp_program_seq(bit))
+            prog = sep_efuse_otp_program_seq(bit)
+            await self.start_seq(prog)
+            retries = prog.retry_count
+            assert retries == 0, (
+                f"CHK-MATCH FAIL: {name} authorized program of LC_STATE bit {bit} ended with "
+                f"program_status 1 before it landed (program_retries={retries})"
+            )
         image.set_lc_state(after)
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         await self._check_lc(image, after, f"{name}-match")
         self.logger.info(
-            "CHK-MATCH PASS: %s legal token updated LC %s -> %s",
+            "CHK-MATCH PASS: %s legal token updated LC %s -> %s program_retries=%s",
             name,
             lc_state_name(before),
             lc_state_name(after),
+            retries,
         )
 
     async def _refused_program(self, bit: int, name: str, site: str) -> _Refusal:

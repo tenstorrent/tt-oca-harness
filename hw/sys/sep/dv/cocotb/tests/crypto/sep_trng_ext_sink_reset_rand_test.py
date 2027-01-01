@@ -77,10 +77,10 @@ Checkers:
                    pairs in order. Controls: pre_reset_level at least 1, and the
                    pool packer holds a half-packed word (one beat of a pair) when
                    the reset asserts.
-  CHK-XRST-CLIENT  before the reset each word a client accepts and each OTBN RND
-                   word is a sent word, and the acknowledge and word of the
-                   client lane read no X/Z; the AES and KMAC results equal the
-                   goldens.
+  CHK-XRST-CLIENT  before the reset each word a client accepts and each 32-bit word of
+                   each 256-bit OTBN RND value is a sent word, and the acknowledge and
+                   word of the client lane read no X/Z; the AES and KMAC results equal
+                   the goldens.
   CHK-XRST-CLIENT-CLEAR  per client: the request pending in the clear stays 1 with no
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
@@ -92,7 +92,9 @@ Checkers:
                    X/Z acknowledge or word from the start of the stale-word
                    set-up on; the
                    results equal the goldens. A trial served before the clear repeats;
-                   its operation error, timeout or golden mismatch fails the check.
+                   its operation error, timeout or golden mismatch fails the check. A
+                   request that is low at the rise and had no acknowledge since it rose
+                   fails the check too, and its trial does not repeat.
                    Controls: the same client was acknowledged in the pre-reset leg,
                    the held beat shows on at least one clock of the clear, and at
                    least one stale word is buffered at the set-up clear.
@@ -104,11 +106,11 @@ Checkers:
                    (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md``
                    :80, :132-134; ``otbn.hjson`` ``SecSkipUrndReseedAtStart``
                    default 0), and RND asks the EDN only on a read or a prefetch
-                   (ToO:66, :70-71); the program reads RND first at its second
+                   (ToO:66, :70-71); the program reads RND first at its third
                    instruction. Client numbers: ``hw/sys/sep/doc/trng.adoc`` :95.
-                   Control ``CTRL-XRST-URNDFIRST``: bit 3 reads 0 on the first
-                   traced clock, so the rise is the EXECUTE reseed and not a
-                   request still high from an earlier one.
+                   Control ``CTRL-XRST-URNDFIRST``: bit 3 reads 0 on every traced
+                   clock up to the clock on which the ``CMD`` write is queued, so the
+                   rise is the EXECUTE reseed and not an earlier request.
   CHK-ADAPTER-CLEAR-HOLD  per adapter-clear trial: on every clock with
                    ``src_req_i && src_ack_o`` of a client synchronizer, the word the
                    client takes (``crypto_edn_sync_data_o``) equals the word that
@@ -180,8 +182,7 @@ CMD_ENTROPY_REQ = KMAC.field_mask("CMD", "entropy_req")
 
 CLIENTS = ("aes", "kmac", "otbn_rnd", "otbn_urnd")
 CLIENT_BIT = {"aes": 0, "kmac": 1, "otbn_rnd": 2, "otbn_urnd": 3}
-# OTBN entropy CSRs (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/csr.yml``).
-CSR_RND = 0xFC0
+# OTBN URND CSR (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/csr.yml``).
 CSR_URND = 0xFC1
 
 TRNG_RESET_CAP = 4_000
@@ -810,9 +811,11 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             return {"result": digest, "golden_ok": digest == golden}
         rnd = client == "otbn_rnd"
         reads = plan.rnd_reads if rnd else plan.urnd_reads
-        await self.otbn.load_program(otbn_csr_prog(CSR_RND if rnd else CSR_URND, reads))
+        prog = otbn_rnd_wsr_prog(reads) if rnd else otbn_csr_prog(CSR_URND, reads)
+        await self.otbn.load_program(prog)
+        self.exec_clk = self.trace.clk
         await self.otbn.execute()
-        words = await self.otbn.read_dmem_words(0, reads) if rnd else []
+        words = await self.otbn.read_dmem_words(0, 8 * reads) if rnd else []
         return {"result": words, "golden_ok": True, "rnd_words": words}
 
     async def _op_caught(self, client: str, **kw) -> dict:
@@ -1191,6 +1194,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self._start_feeder(1, s_trial, pace.allow)
             self._feeders.append(pace.start())
         self.trace.begin()
+        # Last traced clock before the OTBN EXECUTE write is queued; ``_op`` sets it.
+        self.exec_clk: int | None = None
         task = cocotb.start_soon(self._op_caught(client, entropy_req=client == "kmac"))
         n = await self._until(
             lambda: self.rd(dut.crypto_edn_req_o, allow_unknown=True) >> bit & 1, SETTLE_CAP
@@ -1198,9 +1203,18 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         if client == "otbn_rnd":
             rows = self.trace.snapshot()
             urnd_at_begin = rows[0].creq[3] if rows else None
-            r3 = next((r.clk for r in rows if r.creq[3] == 1), None)
+            x = self.exec_clk
+            early = None if x is None else sum(r.creq[3] != 0 for r in rows if r.clk <= x)
+            r3 = next((r.clk for r in rows if x is not None and r.clk > x and r.creq[3] == 1), None)
             r2 = next((r.clk for r in rows if r.creq[2] == 1), None)
-            self.chk.ctrl("XRST-URNDFIRST", urnd_at_begin == 0, urnd_at_begin=urnd_at_begin)
+            self.chk.ctrl(
+                "XRST-URNDFIRST",
+                urnd_at_begin == 0 and early == 0,
+                urnd_at_begin=_na(urnd_at_begin),
+                urnd_clks_before_execute=_na(early),
+                exec_clk=_na(x),
+                attempt=attempt,
+            )
             self.chk.ok(
                 "XRST-URNDFIRST",
                 r3 is not None and (r2 is None or r3 < r2),
@@ -1313,6 +1327,14 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     "XRST-CLIENT-CLEAR", False, client=client, unoffered_served=unoffered_served,
                     attempt=attempt, reason="unoffered_word_served",
                 )  # fmt: skip
+            # A request stays asserted until its acknowledge, so a request that is low at
+            # the rise was acknowledged since it rose.
+            dropped = not any(r.cack[bit] == 1 for r in rows_pre[req_k:])
+            if dropped:
+                self.chk.ok(
+                    "XRST-CLIENT-CLEAR", False, client=client, attempt=attempt,
+                    reason="request_dropped_without_ack",
+                )  # fmt: skip
             res = {"golden_ok": False} if t_end is None else task.result()
             if not res["golden_ok"]:
                 why = (
@@ -1323,7 +1345,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     reason=f"served_trial:{why}",
                 )  # fmt: skip
                 return False
-            return not unoffered_served
+            return not (unoffered_served or dropped)
         reason = ""
         res: dict = {"result": [], "golden_ok": False}
         if t_end is None:

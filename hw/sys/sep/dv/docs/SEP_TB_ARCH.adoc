@@ -1078,7 +1078,7 @@ Observation probe groups:
   INFO-DMA-CLR-BUSERR-AR, and the clear-word AW and AR counts before the reset
   fall of CTRL-DMA-CLR-WALK-RST), `sep_dma_zero_fill_continuation_test` (the AW
   addresses and WSTRB of each continuation beat of CHK-DMA-ZERO-CONT-LIMIT,
-  CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
+  CHK-DMA-ZERO-CONT-RANGE, CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
   `sep_outbound_contention_rand_test` (the AW and B handshakes of each DMA
   job, of each phase and of the run for CHK-B-COUNT, and `b_to_dma` of
   CHK-RESP-ROUTE), `sep_dma_no_bytes_left_start_test` (no AR or AW of a
@@ -1497,8 +1497,9 @@ Observation probe groups:
    `sep_fabric_alias_remap_attr_rand_test`; `sep_fabric_outbound_route_attr_test`
    reads the output address (CHK-OUT-GAP-ALIAS); `sep_fabric_local_alias_offset_walk_test`
    reads the output AR address (CHK-ALIAS-CARRY); `sep_outbound_contention_rand_test`
-   reads the input AR and AW VALID and READY (CTRL-FWD-ORDER-RD and
-   CTRL-FWD-ORDER-WR).
+   reads the input AR and AW VALID and READY (the handshake count and the X or
+   Z guard of CTRL-FWD-ORDER-RD and CTRL-FWD-ORDER-WR, and the READY level of
+   OBS-FWD-ORDER-HOLD).
 * Fabric FCOV sampler taps (`cov/sv/sep_fcov.sv`, Phase 2 fabric and remap
   groups): the full request and response structs of the SMN-inbound port, the
   local crossbar `ext` initiator, the CPU LSU before and after its alias remap
@@ -2241,9 +2242,10 @@ Exceptions (a closed set):
   the clock on which AW, W and AR handshake together (CTRL-CONCURRENT-HELD-REACH,
   CHK-CONCURRENT-READ-FIRST); `drbg_csrng_fwd_o` / `drbg_edn_fwd_o` at each DUT lane adapter's
   AXI-Lite-32 request — no CSR shows a request the bridge answered without
-  error; users: `sep_drbg_axil_adapter_refusal_test` and
-  `sep_fabric_deadspace_decode_test` (CHK-CI-WSTRB), which require 0b00 on
-  every cycle of a refused access). The TB-owned `u_tbadp_vehicle` instance
+  error; users: `sep_drbg_axil_adapter_refusal_test`,
+  `sep_fabric_deadspace_decode_test` (CHK-CI-WSTRB) and the lane bus leg of
+  `sep_drbg_cmd_sequence_rand_test`, which require 0b00 on every cycle of a
+  refused access). The TB-owned `u_tbadp_vehicle` instance
   is idle and held in reset unless a vehicle leaf
   (`sep_drbg_axil_adapter_port_arbitration_test`,
   `sep_drbg_axil_adapter_refusal_test`) releases it; it and its
@@ -2385,7 +2387,9 @@ Exceptions (a closed set):
   CHK-R-COUNT, CHK-RESP-ROUTE, CHK-ATTR-USER, CHK-ATTR-PROT,
   CHK-LSU-DMA-OVERLAP, GUARD-NONVAC, GUARD-TIMEOUT-PATHS; its forward legs drive
   the stall and the hold directly: CHK-FWD-STALL, CHK-FWD-COLL, CHK-FWD-DMA,
-  CHK-FWD-DMA-LSU, and CHK-FWD-ORDER-RD and CHK-FWD-ORDER-WR, which hold the
+  CHK-FWD-DMA-LSU, GUARD-FWD-LIVE for all of these legs, and CHK-FWD-ORDER-RD
+  and CHK-FWD-ORDER-WR (with CTRL-FWD-ORDER-RD, CTRL-FWD-ORDER-WR and
+  OBS-FWD-ORDER-HOLD), which hold the
   responses for the hold window and grade the read data against the
   `{~a, a}` responder word),
   `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,

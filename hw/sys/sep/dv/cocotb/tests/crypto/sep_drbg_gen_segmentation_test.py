@@ -15,10 +15,12 @@ both needed to close it:
   * Even after the boot generate is shortened, the length must be short enough
     that a command completes inside the block budget.
 
-This test sets ``SepEntropyCfg(glen=4, program_boot_generate=True)``. That one
-object programs ``BOOT_GEN_CMD``, ``GENERATE_CMD``, and the golden, so DUT and
-model stay in lockstep. ``program_boot_generate`` defaults to False, which keeps
-the one-open-command CHK4 budget of a test that does not set it.
+This test sets ``SepEntropyCfg(glen=4, program_boot_generate=True,
+generate_cmd_glen=8)``. That one object programs ``BOOT_GEN_CMD`` and the golden with
+glen 4 and ``GENERATE_CMD`` with glen 8, so a Generate that EDN takes from
+``GENERATE_CMD`` has another word and another length. ``program_boot_generate``
+defaults to False, which keeps the one-open-command CHK4 budget of a test that does
+not set it.
 
 What this proves:
   * ``gen_last`` is observed asserted at the end of a Generate command;
@@ -26,7 +28,9 @@ What this proves:
     any other length fails (the generate repeats until the ``glen`` count is
     matched, ``vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/
     theory_of_operation.md``:44-46);
-  * EDN hands CSRNG exactly one Generate, the programmed ``BOOT_GEN_CMD``, from before
+  * EDN hands CSRNG exactly one Generate, the programmed ``BOOT_GEN_CMD`` ("used as the
+    value for the `generate` command at boot time",
+    ``vendor/lowRISC/opentitan/upstream/hw/ip/edn/data/edn.hjson``:285), from before
     the EDN enable until ``SECOND_GEN_WINDOW`` clocks after the poll loop sees the
     command complete. Boot-time request mode has "a single `generate` command"
     (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/data/edn.hjson``:107), and another one
@@ -52,6 +56,9 @@ from seq_lib.sep_km_mem_smoke_seq import sep_km_release_seq
 # so a command still spans multiple beats (glen=1 would make every beat a
 # boundary and hide an off-by-one in the countdown).
 SEGMENTATION_GLEN = 4
+# GENERATE_CMD holds another legal length, so the port word and the block count name
+# BOOT_GEN_CMD as the source of the Generate.
+GENERATE_CMD_GLEN = 2 * SEGMENTATION_GLEN
 # Poll window for the completed Generate command, sized with margin; the loop exits
 # once the command retires.
 POLL_ITERATIONS = 400
@@ -75,12 +82,12 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
     async def run_scenario(self) -> None:
         await self.bring_up_no_cpu()
 
-        # glen feeds GENERATE_CMD and the golden;
-        # program_boot_generate also writes BOOT_GEN_CMD, which is the command
-        # BOOT_REQ actually issues (reset glen=4095). SepEntropyCfg is frozen.
+        # glen feeds the golden and, with program_boot_generate, BOOT_GEN_CMD, which is
+        # the command BOOT_REQ issues (reset glen=4095). GENERATE_CMD gets another glen.
         cfg = SepEntropyCfg(
             glen=SEGMENTATION_GLEN,
             program_boot_generate=True,
+            generate_cmd_glen=GENERATE_CMD_GLEN,
             chk2_source=self.esrc_chk2_source(),
         )
 
@@ -128,7 +135,7 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # clen is 0 in both boot commands, so every word on the port is a header; acmd is
         # bits 3:0. A second Generate that stalls gives no genbits beat, so the commands
         # are counted on the port and not from the scoreboard.
-        generate = cfg.edn_generate_cmd
+        generate = cfg.edn_boot_generate_cmd
         gens = [w for w in tap.words if w & 0xF == generate & 0xF]
         segments = dict(sb.completed_generate_lengths())
         open_blocks = sb.open_generate_remaining()
@@ -138,7 +145,7 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             f"port_words={[f'0x{w:08x}' for w in tap.words]} "
             f"expected_generate=0x{generate:08x} unknown_clocks={tap.unknown_clocks} "
             f"blocks_per_command={segments} open_blocks={open_blocks} genbits={genbits} "
-            f"glen={SEGMENTATION_GLEN}"
+            f"glen={SEGMENTATION_GLEN} generate_cmd_glen={GENERATE_CMD_GLEN}"
         )
         assert (
             gens == [generate]

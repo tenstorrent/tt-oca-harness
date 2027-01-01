@@ -91,9 +91,10 @@ class SepHtWatermarkCfg:
     """RANDCFG: every supported selector through MODULE_ENABLE every seed.
 
     Continuous knob from the seed: which illegal HT_WATERMARK_NUM value is used
-    for the unsupported->REPCNT_HI proof. Both low modes take the fall path on
-    every seed -- APT_LO and MARKOV_LO drive separate event counters in
-    entropy_source.sv, so picking one per seed would leave the other permanently unproven.
+    for the unsupported leg, which grades the high arm value only. Both low modes take
+    the fall path on every seed: APT_LO tracks the lowest APT count and MARKOV_LO the
+    lowest Markov count (entropy_source.rdl:793, :795), so one mode does not stand for
+    the other.
     """
 
     def __init__(self, seed: int) -> None:

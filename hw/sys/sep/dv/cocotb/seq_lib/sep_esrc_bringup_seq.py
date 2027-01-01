@@ -192,6 +192,9 @@ class SepEntropyCfg:
     # command for the whole run; True is for a test that needs completed
     # Generates (the segmentation contract).
     program_boot_generate: bool = False
+    # GENERATE_CMD length in blocks; None uses ``glen``. Another length than ``glen``
+    # makes the word on the EDN command port name the register it came from.
+    generate_cmd_glen: int | None = None
     reseed_interval: int = 8  # EDN MAX_NUM_REQS_BETWEEN_RESEEDS
     # Golden seed-accumulation skip: post-whitener words the DUT swallows before
     # the CSRNG seed packer starts. Zero for this DRBG:
@@ -272,8 +275,15 @@ class SepEntropyCfg:
         return 0 if self.internal_drbg else EXT_TRNG_ALL_EXTERNAL
 
     @property
-    def edn_generate_cmd(self) -> int:
+    def edn_boot_generate_cmd(self) -> int:
+        """BOOT_GEN_CMD word; its length is the ``glen`` of the golden."""
         return csrng_generate_cmd(self.glen)
+
+    @property
+    def edn_generate_cmd(self) -> int:
+        """GENERATE_CMD word."""
+        glen = self.glen if self.generate_cmd_glen is None else self.generate_cmd_glen
+        return csrng_generate_cmd(glen)
 
     # ---- golden-model derivation (SepEntropyGolden kwargs) -----------------
     def golden_kwargs(self) -> dict:
@@ -364,7 +374,7 @@ class SepEsrcConfigSeq(uvm_sequence):
         await _wr(self, CSRNG_CTRL, CSRNG_CTRL_ENABLE)
         await _wr(self, EDN_BOOT_INS_CMD, CMD_INSTANTIATE)
         if cfg.program_boot_generate:
-            await _wr(self, EDN_BOOT_GEN_CMD, cfg.edn_generate_cmd)
+            await _wr(self, EDN_BOOT_GEN_CMD, cfg.edn_boot_generate_cmd)
         await _wr(self, EDN_RESEED_CMD, CMD_RESEED)
         await _wr(self, EDN_GENERATE_CMD, cfg.edn_generate_cmd)
         await _wr(self, EDN_MAX_REQS, cfg.reseed_interval)

@@ -67,6 +67,9 @@ ALIAS_START_HI_MASK = (
     SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.mask("REGION_REGION_START") >> 32
 )
 ALIAS_END_MASK = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.mask32("REGION_REGION_END")
+ALIAS_END_HI_MASK = (
+    SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.mask("REGION_REGION_END") >> 32
+)
 ALIAS_ATTRS_MASK = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.mask32(
     "REGION_REGION_ATTRS"
 )
@@ -117,6 +120,9 @@ FILTER_STRIDE = sym("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__REG_MAP_BASE_ADDR")
 FILTER_START_ADDR = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.offset("START_ADDR")
 FILTER_END_ADDR = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.offset("END_ADDR")
 FILTER_CONFIG = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.offset("FILTER_CONFIG")
+# start_addr[55:0] and end_addr[55:0] continue into the hi word as bits [23:0].
+FILTER_START_HI_MASK = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.mask("START_ADDR") >> 32
+FILTER_END_HI_MASK = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.mask("END_ADDR") >> 32
 _OUTBOUND_FILTER_CTRL_0 = RegBlock("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0_")
 OUTFILT_STRIDE = sym("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_1__REG_MAP_BASE_ADDR") - OUTFILT_BASE
 _out_layout = (
@@ -385,6 +391,7 @@ class SepFabricCsrBank(SepAxiRegDriver):
                     (ALIAS_START, ALIAS_START_MASK),
                     (ALIAS_START + 4, hi_mask),
                     (ALIAS_END, ALIAS_END_MASK),
+                    (ALIAS_END + 4, ALIAS_END_HI_MASK),
                     (ALIAS_ATTRS, ALIAS_ATTRS_MASK),
                     (ALIAS_ATTRS + 4, hi_mask),
                 ),
@@ -400,7 +407,9 @@ class SepFabricCsrBank(SepAxiRegDriver):
                 (
                     (FILTER_CONFIG, FILTER_RW_MASK),
                     (FILTER_START_ADDR, filter_addr_walk),
+                    (FILTER_START_ADDR + 4, FILTER_START_HI_MASK),
                     (FILTER_END_ADDR, filter_addr_walk),
+                    (FILTER_END_ADDR + 4, FILTER_END_HI_MASK),
                 ),
             ),
             (
@@ -411,7 +420,9 @@ class SepFabricCsrBank(SepAxiRegDriver):
                 (
                     (FILTER_CONFIG, FILTER_RW_MASK),
                     (FILTER_START_ADDR, filter_addr_walk),
+                    (FILTER_START_ADDR + 4, FILTER_START_HI_MASK),
                     (FILTER_END_ADDR, filter_addr_walk),
+                    (FILTER_END_ADDR + 4, FILTER_END_HI_MASK),
                 ),
             ),
         )

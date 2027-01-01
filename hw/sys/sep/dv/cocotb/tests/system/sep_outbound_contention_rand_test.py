@@ -25,9 +25,11 @@ its own address. The seed draws the delay profile, the two AxUSER values of the
 LSU (12 bits, ``[11:4]`` non-zero, ``[3:0]`` distinct and neither 0 nor SEP's
 ID 0xF; the LSU alternates them), the AxUSER of the System Interface, the transaction counts, the start offsets, the read and
 write mix and the burst length. Each concurrent phase opens with the hold up
-for a bounded lead (the start-offset range plus the DMA programming latency),
-so the requests of that phase are outstanding at the port together; the
-responder queues 64 of each, so every stop in a lead is the DUT's.
+for a bounded lead (the start-offset range plus the DMA programming latency).
+In a phase with both the LSU and the DMA the hold stays up after the lead until
+the port has accepted a request of each, at most ``OVERLAP_HOLD`` clocks, so
+the two are outstanding at the port together whatever READY stall the seed
+draws; the responder queues 64 of each, so every stop in a lead is the DUT's.
 
 The SMN inbound master has no route to the outbound port:
 ``hw/sys/sep/doc/fabric.adoc`` (Fabric Topology) states that the peripheral crossbar
@@ -116,9 +118,12 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
   CHK-ATTR-PROT     AxPROT of every LSU and DMA request at PR-OUT: bits 0
                     and 2 as issued, NS 1 (the inverse of address bit 55).
   CHK-LSU-DMA-OVERLAP
-                    at least one LSU request and one DMA request outstanding
-                    at the port at once (the reach of the concurrent phases);
-                    whether such a pair shares an AxID is logged only.
+                    in the write, read, mixed and LSU+DMA pair phases, each, at
+                    least one LSU request and one DMA request outstanding at
+                    the port at once (one line per phase, and the run total);
+                    whether such a pair shares an AxID is logged only. The two
+                    pairs with the SMN inbound master have one initiator at
+                    the port.
 
 Bench guards, not counted as checks (a failed guard fails the leaf):
   GUARD-NONVAC      the ordered fence of the phases (bench sequencing, no
@@ -128,6 +133,9 @@ Bench guards, not counted as checks (a failed guard fails the leaf):
                     its bound and raises on expiry; every one has a measured
                     use and each use is within its bound. Fixed windows
                     cannot expire and are logged as INFO-WAIT only.
+  GUARD-FWD-LIVE    each wait for the accesses of the forward legs ends within
+                    FWD_DRAIN clocks; one line gives the number of waits and
+                    the longest.
 
 Forward legs, after the idle window, with the delay stream stopped and the
 responder READY stall and response hold driven directly (``_fwd_legs`` states
@@ -150,14 +158,13 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
   CTRL-FWD-ORDER-RD, CHK-FWD-ORDER-RD, CTRL-FWD-ORDER-WR, CHK-FWD-ORDER-WR
                     the Secure DMA (AxID 0) reads (writes) one outbound word
                     while the responder holds R (B) VALID; an ID-0 LSU access
-                    to a cold scratch register (the demultiplexer of the system
-                    peripherals compares ID bits [2:0] only) and ID-1 to ID-3
-                    LSU accesses to outbound words follow it and queue at the
-                    request input of the system peripherals until the DMA
-                    response returns:
+                    to a cold scratch register, another port of the system
+                    peripherals, and ID-1 to ID-3 LSU accesses to outbound words
+                    are issued while the DMA access is open:
                     responses per ID, scratch and outbound data, the PR-OUT W
                     beats of the stores and DMA STATUS (``_fwd_order_run``
-                    states each contract).
+                    states each contract). Whether the LSU accesses wait for
+                    the DMA response is logged only (OBS-FWD-ORDER-HOLD).
 """
 
 from __future__ import annotations
@@ -226,6 +233,9 @@ DMA_STAGE_BYTES = 0x100
 # Clocks from a GO write to the DMA request at the port, with margin; the hold
 # lead of a concurrent phase is the start-offset range plus this.
 DMA_GO_LEAD = 40
+# Most clocks the hold waits for the first LSU and the first DMA request of a
+# phase at the port; below the bounds of the transaction and DMA DONE waits.
+OVERLAP_HOLD = 2000
 
 # The forward legs after the attribute and idle phase. The LSU keeps its own
 # issue shape (``lsu_kw``): IDs 0..3, distinct while in flight, at most four in
@@ -283,7 +293,7 @@ CHECKS = (
     "CHK-LSU-DMA-OVERLAP",
 )
 # Guards on the bench's own sequencing and wait bounds, with no DUT claim.
-GUARDS = ("GUARD-NONVAC", "GUARD-TIMEOUT-PATHS")
+GUARDS = ("GUARD-NONVAC", "GUARD-TIMEOUT-PATHS", "GUARD-FWD-LIVE")
 
 
 class _Cfg:
@@ -466,7 +476,14 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             if init == "dma":
                 plan[init] = [self._job(op == "wr") for op in self._ops(kind, self.c.n_dma_jobs)]
             else:
-                plan[init] = [self._txn(init, op) for op in self._ops(kind, self.c.n_conc)]
+                txns = [self._txn(init, op) for op in self._ops(kind, self.c.n_conc)]
+                if init == "lsu" and kind == "w" and "dma" in inits:
+                    # The LSU port takes four writes of one AxID in flight, then holds every
+                    # later AW until a response. The DMA GO is such an AW, and the phase holds
+                    # the responses until the DMA request is at the port.
+                    if len(txns) >= 4 and len({t.axi_id for t in txns}) == 1:
+                        txns[-1].axi_id = txns[-1].axi_id % 7 + 1
+                plan[init] = txns
         return plan
 
     # ---- observation helpers ---------------------------------------------------------
@@ -525,6 +542,18 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         ]
         await run_all(coros)
 
+    async def _hold_to_overlap(self, mark) -> None:
+        """Keep the response hold up until the port has accepted an LSU and a DMA request.
+
+        After ``OVERLAP_HOLD`` clocks the hold falls anyway, and CHK-LSU-DMA-OVERLAP
+        fails the phase.
+        """
+        for _ in range(OVERLAP_HOLD):
+            self.delay.hold_for(2)
+            await RisingEdge(self.dut_clk)
+            if {"lsu", "dma"} <= {self.layout.owner(a) for a in self.out.addrs(mark)}:
+                return
+
     async def _run_phase(
         self, name: str, plan: dict, *, serial: bool = False, spread=None, hold_lead: int = 0
     ):
@@ -548,6 +577,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             coros.append(
                 self._init_task(init, plan[init], serial=serial, spread=spread, watch=watch)
             )
+        if hold_lead and "lsu" in plan and "dma" in plan:
+            coros.append(self._hold_to_overlap(marks[0]))
         try:
             await run_all(coros)
         except AssertionError:
@@ -947,6 +978,15 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         st = self._account("CHK-CONC-ALL", f"conc_{phase}", plan, view, marks)
         self._tally(st)
         pairs, _, _ = id_overlap(view, "CHK-CONC-ALL")
+        if "lsu" in inits and "dma" in inits:
+            chk = "CHK-LSU-DMA-OVERLAP"
+            line = (
+                f"phase={phase} lsu_dma_outstanding_pairs={pairs} "
+                f"hold_lead_clocks={self.c.hold_lead}"
+            )
+            if pairs == 0:
+                self._fail(chk, f"{line}: no LSU and DMA request overlapped at the port")
+            self._line(chk, line)
         self._conc_line(phase, plan, st, pairs, extra)
         return plan, st
 
@@ -1310,9 +1350,11 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
     async def _fwd_wait(self, evs, what: str) -> int:
         for n in range(FWD_DRAIN):
             if all(ev.is_set() for ev in evs):
+                self.fwd_used.append(n)
                 return n
             await RisingEdge(self.dut_clk)
         if all(ev.is_set() for ev in evs):
+            self.fwd_used.append(FWD_DRAIN)
             return FWD_DRAIN
         done = sum(1 for ev in evs if ev.is_set())
         msg = f"{what}: {done}/{len(evs)} completed in {FWD_DRAIN} clocks"
@@ -1817,29 +1859,30 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             "(outbound word, scratch values)"
         )
 
-    # ---- forward leg: an LSU access held by the ID of a DMA access in flight ----
+    # ---- forward leg: LSU accesses while a DMA access with the same AxID is open ----
     async def _fwd_order_run(self, seed: int) -> None:
-        """LSU accesses queued in the system peripherals behind a DMA access whose low ID bits match.
+        """LSU accesses issued while a DMA access with the same AxID to another port is open.
 
         The DMA issues AxID 0. With the responder holding R (B) VALID, the DMA
         reads (writes) one outbound word; once its request is past PR-OUT, the
         LSU issues an ID-0 access to a cold scratch register, a different port
         of the system peripherals, and ID-1 to ID-3 accesses to three outbound
-        words. The local crossbar puts its slave-port index above the ID, so the
-        two masters' IDs differ, but the demultiplexer of the system
-        peripherals compares only ID bits [2:0] (``sep_system_peripherals.sv``
-        ``u_axi_demux``, AxiLookBits 3): the ID-0 access waits for the DMA
-        response, and the others queue behind it. The responder hold stays on
-        for FWD_HOLD clocks after the LSU accesses. The read half runs first,
-        then the write half.
+        words. The responder hold stays on for FWD_HOLD clocks after the LSU
+        accesses. The read half runs first, then the write half.
 
-        CTRL-FWD-ORDER-RD (-WR): the request input of the system peripherals
-        (``pr_alias_in_*``) reads AR (AW) READY 1 before the LSU accesses, drops
-        after them and reads 0 at the end of the FWD_HOLD window; at that point
-        PR-OUT shows only the DMA request, PR-OUT-RSP no beat, and the LSU pins
-        no response.
-        CHK-FWD-ORDER-RD: after the release each of IDs 0 to 3 gets one OKAY R
-        (IHI 0022 A5); the ID-0 load returns the scratch value under its write
+        CTRL-FWD-ORDER-RD (-WR): PR-OUT shows the DMA request once and no
+        request outside this leg, and PR-OUT-RSP no beat up to the end of the
+        FWD_HOLD window, so the DMA access is open for the whole window; in the
+        window the ID-0 LSU access handshakes at
+        ``s_axi`` and at least one LSU request handshakes at the request input
+        of the system peripherals (``pr_alias_in_*``); no watched bit reads X or
+        Z.
+        OBS-FWD-ORDER-HOLD: the READY level of that input before the LSU
+        accesses and at the window end, and the LSU requests at PR-OUT and the
+        LSU responses in the window. No specification text states whether an
+        LSU access waits for an open DMA access to another port.
+        CHK-FWD-ORDER-RD: each of IDs 0 to 3 gets one OKAY R
+        (IHI 0022 A5.1, A5.2.1); the ID-0 load returns the scratch value under its write
         mask (``hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl``), the ID-1
         to ID-3 loads the responder word of their address ({~a, a},
         ``docs/SEP_TB_ARCH.adoc``);
@@ -1847,7 +1890,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         DONE reads back DONE 0 and BUSY 0 (``hw/sys/sep/doc/dma.adoc``,
         Completion Reporting); the destination SRAM word holds the responder
         word of the source.
-        CHK-FWD-ORDER-WR: after the release each of IDs 0 to 3 gets one OKAY B;
+        CHK-FWD-ORDER-WR: each of IDs 0 to 3 gets one OKAY B;
         the scratch register reads back the stored value under its write mask;
         on PR-OUT the W beat of each LSU store and of the DMA write carries
         the stored word on the lanes of its address, all four strobes set; the
@@ -1922,6 +1965,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 out_ax = self.out.addrs(mo, ch)
                 out_rsp = self.rsp.count(mr, "b" if write else "r")
                 pin_rsp = len(pin.b[m[1] :] if write else pin.r[m[3] :])
+                lsu_ax = pin.aw[m[0] :] if write else pin.ar[m[2] :]
+                id0_taken = any(x[1] == 0 and x[2] == reg.addr for x in lsu_ax)
             finally:
                 self._fwd_hold(False)
             try:
@@ -1934,24 +1979,36 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             line = (
                 f"half={half} PR-OUT {ch} of the DMA after GO={n_go is not None} "
                 f"{ch}ready before={pre} at the window end={end_ready} "
-                f"lsu {ch} at the input={held} "
+                f"ID-0 {ch} taken at s_axi={id0_taken} lsu {ch} at the input={held} "
                 f"PR-OUT {ch} before the release={[hex(a) for a in out_ax]} PR-OUT-RSP="
                 f"{out_rsp} pin responses={pin_rsp} unknown={watch.unknown} window={FWD_HOLD}"
             )
             if (
                 n_go is None
-                or pre != "1"
-                or end_ready != "0"
-                or low_clk is None
-                or out_ax != [dma_out]
+                or pre not in ("0", "1")
+                or out_ax.count(dma_out) != 1
+                or not set(out_ax) <= {dma_out, *outs}
                 or out_rsp
-                or pin_rsp
+                or not id0_taken
+                or not held
                 or watch.unknown
             ):
                 self._fwd_missing(f"FWD-ORDER-{half}", line)
             self.logger.info("CTRL-FWD-ORDER-%s seen: %s", half, line)
             self.logger.info(
-                "INFO-FWD-ORDER half=%s clocks from the LSU accesses to READY low=%d "
+                "OBS-FWD-ORDER-HOLD half=%s %sready before=%s at the window end=%s "
+                "LSU requests at PR-OUT in the window=%d LSU responses in the window=%d: no "
+                "specification text states whether an LSU access waits for an open DMA access "
+                "to another port",
+                half,
+                ch,
+                pre,
+                end_ready,
+                sum(a in outs for a in out_ax),
+                pin_rsp,
+            )
+            self.logger.info(
+                "INFO-FWD-ORDER half=%s clocks from the LSU accesses to READY low=%s "
                 "READY-low clocks in the window=%d",
                 half,
                 low_clk,
@@ -1972,7 +2029,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             if bad:
                 self._fwd_fail(chk, "; ".join(bad[:6]))
             self.logger.info(
-                "%s PASS: one OKAY %s per ID 0..3 after the release with its own data "
+                "%s PASS: one OKAY %s per ID 0..3 with its own data "
                 "(scratch %s, outbound words); DMA STATUS done=1 error=0, ERROR_CODE 0, cleared; "
                 "DMA word 0x%08x",
                 chk,
@@ -2033,6 +2090,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         self.n_made = self.n_jobs = 0
         self.lsu_issued: dict[int, int] = {}
         self.max_lat = 0.0
+        self.fwd_used: list[int] = []
         self.sys_neg = {"issued": 0, "decerr": 0, "writes": 0, "reads": 0, "beats": 0}
         self.tot = {i: {} for i in INITS}
         self.logger.info("SEED seed=%d", seed)
@@ -2095,6 +2153,10 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         await self._fwd_legs(seed)
         await self._fwd_dma_leg(self._fwd_dma_run(seed))
         await self._fwd_dma_leg(self._fwd_order_run(seed))
+        self._guard_seen(
+            "GUARD-FWD-LIVE",
+            f"waits={len(self.fwd_used)} closest_use={max(self.fwd_used)}/limit={FWD_DRAIN}",
+        )
 
         self.logger.info(
             "INFO-DELAYS-MEASURED port_stall=%s resp_stall_clocks=%s hold_clocks=%d",

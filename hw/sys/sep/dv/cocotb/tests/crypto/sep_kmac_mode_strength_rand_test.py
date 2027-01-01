@@ -33,8 +33,17 @@ CHK5_kmac is per-sink ROUTING golden. KM is unused.
 
 One SepKmacCfg object drives both the DUT programming (CFG, KEY_LEN, PREFIX, key,
 message tail) and the golden. The (mode, strength, key length) cells are walked on
-every seed. The seed sets only the message and key content. The digest is read
-from STATE share0 ^ share1 (masking on).
+every seed. The seed sets only the message, the key and the key share split. The
+digest is read from STATE share0 ^ share1 (masking on).
+
+Each KMAC cell writes a drawn non-zero word to every ``KEY_SHARE1`` register of its
+key length and the key word XOR that word to ``KEY_SHARE0``: the two shares
+"represent the secret key value when they are XORed together"
+(``programmers_guide.md`` lines 22-23). The golden takes the key. The
+KMAC-256/key512 cell has the longest S that the IP documents with N = "KMAC"
+(``vendor/lowRISC/opentitan/upstream/hw/ip/kmac/README.md``: S and N "up to 36
+bytes total"; ``kmac.hjson`` PREFIX: "up to 256-bit of S"), so its 41 prefix bytes
+reach all eleven PREFIX registers, the last one in its low byte only.
 
 Checkers:
   CHK-CELL       per cell (one log line): engine digest == independent
@@ -120,6 +129,7 @@ from seq_lib.sep_kmac_seq import (
     KMAC_KEY_LEN,
     KMAC_KEY_SHARE0,
     KMAC_KEY_SHARE1,
+    KMAC_PREFIX,
     KMAC_STATUS,
     KMAC_STATUS_SQUEEZE,
     SepKmac,
@@ -144,11 +154,17 @@ CELLS = (
         ("kmac", 256, 64, 256, b"My Tagged Application"),
         ("kmac", 256, 32, 192, b""),
         ("kmac", 256, 32, 384, b"Key384"),
-        ("kmac", 256, 32, 512, b"Key512"),
+        ("kmac", 256, 32, 512, b"SEP KMAC-256 key512 PREFIX 0..10"),
         ("cshake", 256, 32, None, b""),
     ]
 )
 assert {c[3] for c in CELLS if c[0] == "kmac"} == set(KMAC_KEY_LENGTHS)
+# One cell writes a non-zero word to every PREFIX register.
+_PREFIXES = [SepKmacCfg(m, sec, [], o, s=s).prefix_bytes() for m, sec, o, _, s in CELLS]
+assert any(
+    len(p) > 4 * (len(KMAC_PREFIX) - 1) and all(any(p[i : i + 4]) for i in range(0, len(p), 4))
+    for p in _PREFIXES
+)
 
 # KEY_LEN.len codes 5 to 7: "Other values are reserved."
 # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/registers.md lines 695-703).
@@ -278,6 +294,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
     ) -> tuple[int, ...]:
         msg = self._rand_words(self.rng.randrange(1, 9))
         key = self._rand_words(key_bits // 32) if mode == "kmac" else None
+        share1 = [self.rng.randrange(1, 1 << 32) for _ in key] if key else None
         cfg = SepKmacCfg(
             mode=mode,
             sec=sec,
@@ -286,6 +303,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             key_words=key,
             key_bits=key_bits,
             s=s,
+            key_share1=share1,
         )
         empty_prefix = mode == "cshake" and not s
         cell = (
@@ -310,10 +328,12 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
         await self.kmac.check_status_clean(cell)  # CHK-ERR
         self.logger.info(
             "CHK-CELL PASS %s: digest==golden, DONE-RW1C, ERR clean, "
-            "non-vacuous (out=%dB, msg=%d words)",
+            "non-vacuous (out=%dB, msg=%d words) prefix_bytes=%d share1_nonzero=%d",
             cell,
             outb,
             len(msg),
+            len(cfg.prefix_bytes()),
+            sum(w != 0 for w in share1 or ()),
         )
         set_kmac_mode_pass(True, self.logger)
         await ClockCycles(cocotb.top.clk_i, _LABEL_EDGES)

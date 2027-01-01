@@ -44,7 +44,10 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   byte of the stored word.
 
 Expected values come from the register description (the generated register
-metadata) and from a write model, never from a DUT read.
+metadata) and from a write model. Three compares are relations to an earlier
+read: the sense status bits are unchanged from their baseline read, the scratch
+neighbours start from a snapshot read, and a ``REFERENCE_COUNTER`` read before
+the load crosses follows the count read before the write.
 
 Checkers:
   CHK-CC-RO       ``SEP_VERSION_ID[31:0]`` after each of the 8 writes.
@@ -82,8 +85,9 @@ Checkers:
                   AW and W, then two writes issued back to back: every
                   response OKAY, the concurrent read returns the last write of
                   ``TIMEOUT_COUNT_DMA``, and each register reads back its last
-                  write under its RDL R/W mask. Both return to their RDL reset
-                  afterwards. CTRL-CSR-CONC-OVERLAP proves at the master port
+                  write under its RDL R/W mask. Both read their RDL reset
+                  after a restore write that changes them.
+                  CTRL-CSR-CONC-OVERLAP proves at the master port
                   that each pair was outstanding together and that AR rose
                   at its offset.
   CHK-SCR-RESET   both banks after each reset event, against the write model:
@@ -91,9 +95,14 @@ Checkers:
                   bank retains its data; a cold reset clears both
                   (``cpu.adoc``, Dual Scratch Register Banks). Both banks hold
                   non-reset words before each event.
-  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write: a poll read lands in
-                  [W, W + E + 2], E the ``clk_ref_i`` edges from the write
-                  issue to the read completion, within 400 reads.
+  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write, E the ``clk_ref_i`` edges
+                  from the write response to the read completion: a poll read
+                  returns the loaded count, in
+                  [W + max(0, E - 10), W + E + 2]. Up to E = 10 a read may
+                  return the previous count instead: not below the read
+                  before it, and at most the ``clk_ref_i`` edges since the
+                  read before the write plus 2 above that read. Any other
+                  value fails at that read.
   CHK-SCR-BYTE    each 1-byte read of a warm scratch register at offsets 1
                   and 3 against that byte of the written word, and the
                   64-bit readback after them against the written word.
@@ -201,7 +210,10 @@ MIN_CLASS_WRITES = 4  # SEP_NMI_VEC writes that carry each drawn class of data b
 RESET_BOUND = 2_000  # clk_i cycles for a reset tap to read 1 after a pulse
 PULSE_CYCLES = 16  # low width of a wdt_rst_ni or rst_ni pulse
 STATUS_GAP = 64  # idle gap between the two baseline status reads
-REFCNT_ALLOW = 2  # clk_ref_i edges above W + E a poll read may show
+REFCNT_ALLOW = 2  # clk_ref_i edges a read may differ from the edge count
+# clk_ref_i edges after the write response within which a reload lands: the eight
+# periods of doc/programmer/src/sep-smc-common.adoc:526-529, plus the allowance.
+REFCNT_LAND = 8 + REFCNT_ALLOW
 REFCNT_POLL = 400  # bound on the poll reads of one REFERENCE_COUNTER write
 BYTE_OFFSETS = (1, 3)  # byte offsets of the scratch byte reads
 
@@ -878,24 +890,36 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         pins = SepPinEdgeCounter(("clk_ref_i",)).start()
         open_graded_window(TEST, self.logger)
         for i, w in enumerate(cfg.refcnt):
-            mark = pins.mark()
+            old = await self._read64(REFCNT) & REFCNT_FIELD
+            mark0 = pins.mark()
             await self._write(REFCNT, w, "64", tolerant=False)
-            v = 0
+            mark = pins.mark()
+            v = prev = old
             for polls in range(1, REFCNT_POLL + 1):
                 v = await self._read64(REFCNT) & REFCNT_FIELD
                 e = pins.since(mark, "clk_ref_i")
-                if w <= v <= w + e + REFCNT_ALLOW:
+                lo, hi = w + max(0, e - REFCNT_LAND), w + e + REFCNT_ALLOW
+                if lo <= v <= hi:
                     break
+                old_max = old + pins.since(mark0, "clk_ref_i") + REFCNT_ALLOW
+                assert e <= REFCNT_LAND and prev <= v <= old_max, (
+                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} read 0x{v:016x} edges={e} "
+                    f"polls={polls} is not in [0x{lo:016x}, 0x{hi:016x}] and not the previous "
+                    f"count in [0x{prev:016x}, 0x{old_max:016x}] (allowed up to "
+                    f"edges={REFCNT_LAND})"
+                )
+                prev = v
             else:
                 raise AssertionError(
-                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} no readback in "
-                    f"[W, W + edges + {REFCNT_ALLOW}] within {REFCNT_POLL} reads "
-                    f"(last 0x{v:016x})"
+                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} not read back in "
+                    f"{REFCNT_POLL} reads (last 0x{v:016x})"
                 )
             self.logger.info(
-                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x readback=0x%016x edges=%d polls=%d",
+                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x old=0x%016x readback=0x%016x edges=%d "
+                "polls=%d",
                 i,
                 w,
+                old,
                 v,
                 e,
                 polls,
@@ -975,11 +999,12 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
                 )
         self.logger.info(
             "INFO-CC-SHAPE env: reset_bound=%d clk_i pulse=%d status_gap=%d "
-            "refcnt_allow=%d refcnt_poll=%d",
+            "refcnt_allow=%d refcnt_land=%d refcnt_poll=%d",
             RESET_BOUND,
             PULSE_CYCLES,
             STATUS_GAP,
             REFCNT_ALLOW,
+            REFCNT_LAND,
             REFCNT_POLL,
         )
 

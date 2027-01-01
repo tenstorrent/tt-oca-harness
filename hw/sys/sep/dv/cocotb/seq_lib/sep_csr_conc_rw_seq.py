@@ -14,8 +14,12 @@ contract only:
 * every response is OKAY;
 * a concurrent read of a register that no access in flight writes returns the
   last value written to it;
+* a concurrent read of the register that the write in flight writes returns the
+  value before that write or the value of that write;
 * after the traffic, a serial read of each written register returns the last
-  value written to it, compared under its RDL R/W mask.
+  value written to it, compared under its RDL R/W mask;
+* ``restore`` writes the RDL reset to a register that holds another value, and
+  the register then reads its RDL reset.
 
 Shapes per block. Every access is single beat, AxSIZE 2 (4 bytes), AxCACHE 0,
 ID 0, and BREADY and RREADY are never held low.
@@ -35,8 +39,8 @@ On ``s_axi`` the CPU LSU holds a second access to an 8-byte word while one is
 outstanding to it, so A and B are registers in different 8-byte words there.
 A block that is one 8-byte word (each AP and STEE output-remap region) runs on
 ``m_axi`` instead, through an inbound filter window, with A, B and the read on
-the same word. That read can return the value before or after the write in
-flight, so it is logged as INFO-CSR-CONC-RD and not graded.
+the same word. No text orders that read against the write in flight, so which of
+the two legal values it returned is logged as INFO-CSR-CONC-RD and not graded.
 
 CTRL-CSR-CONC-OVERLAP is a reach control at the master port. For each pair the
 AR handshake comes before the B handshake and the AW handshake comes before
@@ -46,10 +50,11 @@ of each pair rises exactly the pair's offset after AWVALID and after WVALID;
 another distance fails.
 
 Values come from ``SepSeededRng`` inside each register's R/W mask, and each
-write differs from the value the register holds, so a write that does not land
-fails the serial readback on every seed. Before the first write of B, a serial
-read of B gives the value it holds, and a serial readback of B follows that
-write, so the concurrent reads of B are graded against a write that landed.
+write differs from the value the register holds. A serial read, a write and a
+serial readback of B and of A come first, so the held value is known and the
+concurrent reads of B are graded against a write that landed. The lone write
+before pair a, and the first back-to-back write on a one-word block, are
+overwritten before a readback, so no readback grades their loss.
 """
 
 from __future__ import annotations
@@ -149,7 +154,7 @@ class CsrBlock:
     rd: CsrReg
 
     @property
-    def read_graded(self) -> bool:
+    def separate_read(self) -> bool:
         return self.rd.addr != self.wr_a.addr
 
 
@@ -270,7 +275,7 @@ class SepCsrConcRw:
         self.blocks = 0
         self.pairs = 0
         self.b2b = 0
-        self.obs_reads = 0
+        self.same_word_reads = 0
 
     # -- bus access ------------------------------------------------------------
 
@@ -340,8 +345,9 @@ class SepCsrConcRw:
 
     async def _pair(self, blk: CsrBlock, kind: str, ar_offset: int) -> tuple[str, str]:
         a, rd = blk.wr_a, blk.rd
-        value = a.draw(self.rng, self.model[a.addr])
-        rd_exp = self.model[rd.addr] if blk.read_graded else None
+        held = self.model[a.addr]
+        value = a.draw(self.rng, held)
+        rd_exp = self.model[rd.addr] if blk.separate_read else None
         mst, drv = self._master(blk.bus)
         tag = f"{blk.label} pair {kind} ar+{ar_offset}"
         ports = _PortHandshakes(blk.bus)
@@ -417,12 +423,22 @@ class SepCsrConcRw:
         self.model[a.addr] = value
         rdata = int.from_bytes(bytes(rres.data_bytes)[:4], "little")
         if rd_exp is None:
-            self.obs_reads += 1
+            m = rd.cmp_mask
+            if rdata & m not in (held & m, value & m):
+                raise AssertionError(
+                    f"CHK-CSR-CONC-RW FAIL: {tag}: concurrent read of {rd.name} "
+                    f"@0x{rd.addr:08x} returned 0x{rdata:08x}, neither the value before the "
+                    f"write in flight 0x{held:08x} nor its value 0x{value:08x}"
+                )
+            self.same_word_reads += 1
             self.test.logger.info(
-                "INFO-CSR-CONC-RD %s: read of %s returned 0x%08x with a write of 0x%08x in flight",
+                "INFO-CSR-CONC-RD %s: read of %s returned 0x%08x, the value %s the write in "
+                "flight (before 0x%08x, written 0x%08x)",
                 tag,
                 rd.name,
                 rdata,
+                "before" if rdata & m == held & m else "of",
+                held,
                 value,
             )
         elif rdata & rd.cmp_mask != rd_exp & rd.cmp_mask:
@@ -492,9 +508,10 @@ class SepCsrConcRw:
 
     async def run_block(self, blk: CsrBlock) -> None:
         """Pairs a and b at each AR offset, then the back-to-back writes, on one block."""
-        self.model[blk.wr_b.addr] = await self._serial(blk.bus, blk.label, "rd", blk.wr_b)
-        await self._write(blk, blk.wr_b)
-        await self._readback(blk, blk.wr_b, "setup")
+        for reg in dict.fromkeys((blk.wr_b, blk.wr_a)):
+            self.model[reg.addr] = await self._serial(blk.bus, blk.label, "rd", reg)
+            await self._write(blk, reg)
+            await self._readback(blk, reg, "setup")
         gaps = []
         overlaps = []
         for ar_offset in AR_OFFSETS:
@@ -507,8 +524,8 @@ class SepCsrConcRw:
         self.blocks += 1
         read = (
             f"concurrent reads of {blk.rd.name} returned its last write"
-            if blk.read_graded
-            else "same-word concurrent reads logged"
+            if blk.separate_read
+            else "same-word concurrent reads returned the value before or of the write in flight"
         )
         written = " ".join(
             f"{reg.name}=0x{self.model[reg.addr]:08x}"
@@ -535,16 +552,34 @@ class SepCsrConcRw:
         )
 
     async def restore(self, blocks: list[CsrBlock]) -> None:
-        """Write each driven register back to its RDL reset on ``s_axi`` and read it."""
+        """Write each driven register back to its RDL reset on ``s_axi`` and read it.
+
+        A register that already reads its reset value takes another value first,
+        so a restore write that does not land fails.
+        """
         for blk in blocks:
             for reg in dict.fromkeys((blk.wr_a, blk.wr_b)):
+                m = reg.cmp_mask
+                where = f"{blk.label} restore of {reg.name} @0x{reg.addr:08x}"
+                pre = await self._serial(LSU, blk.label, "rd", reg)
+                if pre & m == reg.reset & m:
+                    await self._serial(LSU, blk.label, "wr", reg, reg.reset ^ reg.mask)
+                    pre = await self._serial(LSU, blk.label, "rd", reg)
+                    if pre & m == reg.reset & m:
+                        raise AssertionError(
+                            f"CHK-CSR-CONC-RW FAIL: {where}: still reads 0x{pre:08x}, its RDL "
+                            f"reset, after a write of 0x{reg.reset ^ reg.mask:08x}"
+                        )
                 await self._serial(LSU, blk.label, "wr", reg, reg.reset)
                 got = await self._serial(LSU, blk.label, "rd", reg)
-                if got & reg.cmp_mask != reg.reset & reg.cmp_mask:
+                if got & m != reg.reset & m:
                     raise AssertionError(
-                        f"CHK-CSR-CONC-RW FAIL: {blk.label} {reg.name} @0x{reg.addr:08x} "
-                        f"reads 0x{got:08x} after a write of its RDL reset 0x{reg.reset:08x}"
+                        f"CHK-CSR-CONC-RW FAIL: {where}: reads 0x{got:08x} after a write of its "
+                        f"RDL reset 0x{reg.reset:08x} (before 0x{pre:08x})"
                     )
+                self.test.logger.info(
+                    "CHK-CSR-CONC-RW PASS: %s: 0x%08x -> 0x%08x (RDL reset)", where, pre, got
+                )
 
     def summary(self, expected_blocks: int) -> None:
         """One count line; a run that graded fewer blocks than planned fails."""
@@ -558,12 +593,12 @@ class SepCsrConcRw:
         self.test.logger.info(
             "CHK-CSR-CONC-RW PASS: %d register blocks, %d concurrent write/read pairs "
             "(ar offsets %s) and %d back-to-back write pairs graded; %d same-word "
-            "concurrent reads logged",
+            "concurrent reads returned the value before or of the write in flight",
             self.blocks,
             self.pairs,
             ",".join(str(d) for d in AR_OFFSETS),
             self.b2b,
-            self.obs_reads,
+            self.same_word_reads,
         )
         self.test.logger.info(
             "CTRL-CSR-CONC-OVERLAP PASS: %d overlap gates held (%d concurrent pairs, "

@@ -261,7 +261,7 @@ INCR bursts of more than two beats are not driven.
 
 *Area*: Fabric and remap
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, 1 seed per regression
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+axi_sva_need_smn`, `+axi_sva_need_smc`, 1 seed per regression
 
 *Source Module*: `sep_fabric_remap_filter_csr_bank_test`
 
@@ -294,7 +294,7 @@ INCR bursts of more than two beats are not driven.
 |CHK-INFILT-CFG / CHK-OUTFILT-CFG
 |Filter-configuration read/write fields (`rd`, `wr`, `ns`, `burst`, `src_id`, `group_id`) read back exactly on both the inbound and the outbound bank, and differ from the word's *observed* pre-write value.
 |CHK-BANK-INDEP
-|Every R/W word of every bank entry holds its own distinct pattern: 224 words across 16 alias regions (`REGION_START` lo+hi, `REGION_END`, `REGION_ATTRS` lo+hi) and 48 filter entries (`FILTER_CONFIG`, `START_ADDR`, `END_ADDR`) are each written a value carrying their bank number, entry index and word number, then all are read back and required to match through the same mask the write used. The bank term matters because the two filter banks are instances of one RDL array type and share stride and word list: without it, inbound entry *k* and outbound entry *k* would carry the same pattern and a decode that aliased one onto the other would still read back what it wrote. A bank that decodes two entries to one storage, or that implements fewer entries than the address map declares, fails here and the message names the entry and word; the walked word count is asserted against 224 so a short walk cannot pass on whatever it reached, and every entry count comes from the register export rather than a sequence literal. The per-group field sweep above picks one random entry per seed, so this is the only leg that shows the other entries exist and are distinct. Deterministic: the same words are covered on every seed. `FILTER_CONFIG`'s hi word is not walked -- its only field above bit 31 is `locked[63]`, which `CHK-WOSET` owns; the read-only `data_bus_width` is masked out here and graded by `CHK-RO`.
+|Every R/W word of every bank entry holds its own distinct pattern: 336 words across 16 alias regions (`REGION_START` lo+hi, `REGION_END` lo+hi, `REGION_ATTRS` lo+hi) and 48 filter entries (`FILTER_CONFIG` lo, `START_ADDR` lo+hi, `END_ADDR` lo+hi) are each written a value carrying their bank number, entry index and word number, then all are read back and required to match through the same mask the write used. The bank term matters because the two filter banks are instances of one RDL array type and share stride and word list: without it, inbound entry *k* and outbound entry *k* would carry the same pattern and a decode that aliased one onto the other would still read back what it wrote. A bank that decodes two entries to one storage, or that implements fewer entries than the address map declares, fails here and the message names the entry and word; the walked word count is asserted against 336 so a short walk cannot pass on whatever it reached, and every entry count comes from the register export rather than a sequence literal. The per-group field sweep above picks one random entry per seed, so this is the only leg that shows the other entries exist and are distinct. Deterministic: the same words are covered on every seed. Bits 11:0 of the filter address words are not walked. `FILTER_CONFIG`'s hi word is not walked -- its only field above bit 31 is `locked[63]`, which `CHK-WOSET` owns; the read-only `data_bus_width` is masked out here and graded by `CHK-RO`.
 |CHK-RO
 |The data-bus-width field reads its fixed value and ignores writes of the inverse pattern, on both filters. On each filter the field reads 3 (`hw/ip/axi_filter/regs/filter_ctrl.rdl:48`, `data_bus_width` R 0x3) before and after a write of the inverted field (4). The same write inverts every bit of `group_id` (read-write, no effect in SEP, `filter_ctrl.rdl:65`), and the R/W fields must read back as written, so the line shows that this write reached the register; a DUT that answers OKAY and drops the write fails (`CTRL-RO-WRITE-LANDED seen: <filter> e<n> pass=<p> group_id wrote <g> read <g> ...`; a `group_id` mismatch logs `CTRL-MISSING RO-WRITE-LANDED` and fails the leaf). `FILTER_CONFIG` is then written back to its value before the write and must read it. The write is made twice: first with the coverage window closed, then, after that instance passed, inside owner window 762 (`sep_filter_range_granule_cg.cp_dbw_ro`). Evidence: `CHK-RO PASS: <bank> e<n> pass=<first\|graded> data_bus_width 3 before, wrote 4 (FILTER_CONFIG 0x<v>), read 3 (FILTER_CONFIG 0x<v>); group_id <a> -> <b> read <b>, R/W fields read back as written`.
 |CHK-VALID-RW
@@ -3521,11 +3521,11 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 
 *BFM / Model*: ocah_axi_vip as the CPU-LSU master (`s_axi`) and as the SMN inbound master (`m_axi`, through the inbound filter); the Secure DMA, programmed over the CPU-LSU master; the outbound responder `tb/sep_outbound_mbx.sv`, which stalls AW, W and AR READY and holds B and R VALID from a seeded stream and returns `{~a, a}` as read data; the DMA master tap `dma_axi_req_probe_o` (read-only, `env/sep_dma_tap.py`) and the DMA master R handshake tap `dma_resp_r_hs_o` (read-only); the PR-OUT, PR-OUT-RSP and PR-INFLT fabric taps (read-only).
 
-*Randomization*: `SepSeededRng` from the run seed: the two LSU AxUSER values (12 bits, `[11:4]` non-zero, `[3:0]` distinct and neither 0 nor SEP's ID 0xF) and the System Interface AxUSER, the READY stall percent of AW, W and AR, the response hold percent and its maximum, the single, burst and concurrent transaction counts, the burst length, the number of DMA jobs, the start-offset range, the same-ID AxID and its outstanding count, and the read and write mix. Every phase runs on every seed.
+*Randomization*: `SepSeededRng` from the run seed: the two LSU AxUSER values (12 bits, `[11:4]` non-zero, `[3:0]` distinct and neither 0 nor SEP's ID 0xF) and the System Interface AxUSER, the READY stall percent of AW, W and AR, the response hold percent and its maximum, the single, burst and concurrent transaction counts, the burst length, the number of DMA jobs, the start-offset range, the same-ID AxID and its outstanding count, and the read and write mix. In the all-write phase, when four concurrent LSU writes are drawn, they do not all have the same AxID: with four writes of one AxID in flight the LSU port holds the DMA GO write until a response. Every phase runs on every seed.
 
 *Objective*: The CPU LSU and the Secure DMA each reach one outbound window, singly and at the same time, under seeded target delays: one request per access, exactly one B per write and its beats per read, every response routed to its initiator, same-ID reads returned in port order, and AxUSER and AxPROT at the port as the specification states. The SMN inbound master has no route to the outbound port (`hw/sys/sep/doc/fabric.adoc`, Fabric Topology: the peripheral crossbar answers an inbound address at or above `0x4000_0000` with DECERR). Sources: `hw/sys/sep/doc/fabric.adoc` ("Fabric Topology", "Transaction Routing", "Filtering and Protection"); `hw/sys/sep/doc/cpu.adoc` (LSU master, AxPROT table); `hw/sys/sep/doc/dma.adoc` (master path).
 
-*Test Coverage*: The LSU, the DMA and the SMN inbound master alone; three-way write, read and mixed phases and the three pairs, each opened with the responder hold up for a bounded lead so the requests of the phase are outstanding at the port together; same-ID reads and writes from the LSU alone and beside the SMN inbound master; attribute and idle accounting at the end.
+*Test Coverage*: The LSU, the DMA and the SMN inbound master alone; three-way write, read and mixed phases and the three pairs, each opened with the responder hold up for a bounded lead; in a phase with both the LSU and the DMA the hold stays up until the port has accepted a request of each, at most 2000 clocks, so the two are outstanding at the port together (CHK-LSU-DMA-OVERLAP); same-ID reads and writes from the LSU alone and beside the SMN inbound master; attribute and idle accounting at the end.
 
 *Test Procedure*:
 
@@ -3533,7 +3533,7 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 . Print `SEED seed=<S>` and one `DRAW` line per drawn value. Bring up with the LSU splice. Program inbound filter entry 0 to admit the SMN inbound accesses (window, AxUSER source ID, NS).
 . Singles. The LSU, the DMA and the SMN inbound master each issue single accesses to their own slot of the outbound page (CHK-LSU-PATH, CHK-DMA-PATH, CHK-SYSIF-NO-OUTBOUND-PATH).
 . Bursts. The SMN inbound master issues the drawn number of write and read INCR bursts of 2 to the drawn maximum beats; the CPU masters and the DMA issue single-beat transactions only (`hw/sys/sep/doc/fabric.adoc:38-39`). Each read burst returns its beats with RLAST on the last beat only (CHK-SYSIF-NO-OUTBOUND-PATH); the burst lengths, the B and R counts and the responses are logged (INFO-SYSIF-BURST).
-. Concurrent phases. Write, read and mixed phases with all three masters, then each pair, under the drawn READY stalls and response holds (CHK-CONC-ALL, CHK-RESP-ROUTE).
+. Concurrent phases. Write, read and mixed phases with all three masters, then each pair, under the drawn READY stalls and response holds (CHK-CONC-ALL, CHK-RESP-ROUTE); each phase with both the LSU and the DMA has a request of each outstanding at the port at once (CHK-LSU-DMA-OVERLAP).
 . Same-ID phases. The LSU issues the drawn number of same-ID reads and writes, alone and beside the SMN inbound master; at least two same-ID reads are outstanding at the port at once (CHK-ID-ORDER).
 . Attributes and idle. Check that each LSU request carried its drawn AxUSER at the `s_axi` handshake (CTRL-ATTR-LSU-USER). Grade AxUSER (CHK-ATTR-USER, CHK-ATTR-SRC-ID) and AxPROT of every LSU and DMA request at PR-OUT, the LSU/DMA overlap, and the B and R counts after the idle window.
 
@@ -3563,7 +3563,7 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 |CHK-ATTR-PROT
 |AxPROT of every LSU and DMA request at PR-OUT: bits 0 and 2 as issued, NS 1 (the inverse of address bit 55).
 |CHK-LSU-DMA-OVERLAP
-|At least one LSU request and one DMA request are outstanding at the port at once.
+|In the write, read, mixed and LSU+DMA pair phases, each, at least one LSU request and one DMA request are outstanding at the port at once. The two pairs with the SMN inbound master have one initiator at the port and are not graded here. Evidence: `CHK-LSU-DMA-OVERLAP: phase=<w\|r\|mix\|pair> lsu_dma_outstanding_pairs=<n> hold_lead_clocks=<c>`, one line per phase, before the total and the PASS line of the run.
 |GUARD-NONVAC
 |Bench guard, not a counted check, and no DUT claim: the ordered fence of the phases. It fails the leaf on its FAIL line. Evidence: `GUARD-NONVAC seen: fence=<term><<term>... terms=<n> seed=<s>`; a run without that line logs `GUARD-MISSING GUARD-NONVAC` and fails the leaf.
 |GUARD-TIMEOUT-PATHS
@@ -3748,7 +3748,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 [arabic]
 . Before reset release, drive the SMC aperture (BH-SMC). After the legs of the open test, check the AP and STEE `REGION_ATTRS`, the SMU base and size at their RDL reset values, SMC fuse sense done and `smn_outbound_rd_addr_data_i` at 1 (GUARD-ONEBEAT).
 . Program an outbound filter pair over the full address range. Read one word of the AP region, of the STEE region and of the SMU aperture with AxLEN 0 (CHK-OUT-ONEBEAT, CTRL-ONEBEAT-LAST). Write a marker to the SMC aperture and read it back, both with AxLEN 0 (CHK-SMC-ONEBEAT, CTRL-ONEBEAT-LAST).
-. Before the woset leg of the open test, for each of the 96 register blocks (16 alias-remap, 16 AP and 16 STEE output-remap regions, 32 outbound and 16 inbound filter entries): read register B, write B with a drawn value that differs from the read and read B back; a lone write to register A, then a write to A and a read of register B issued together (pair a); a lone read of A, then a write to A and a read of B issued together (pair b); pairs a and b with AR held 0, 1, 2 and 3 cycles after AW and W; then a write to A and a write to B issued back to back. Every access is single beat, AxSIZE 2, AxCACHE 0, ID 0, with BREADY and RREADY never held low, and every written value is drawn inside the register's R/W mask and differs from the value it holds. The alias-remap and filter blocks run on the LSU master with A and B in different 8-byte words (`REGION_START`/`REGION_END`, `START_ADDR`/`END_ADDR` low words, with START and END in different 4 KiB granules). Each AP and STEE region is one 8-byte word, so it runs on the SMN inbound master through an inbound filter window with A, B and the read on one word. Read each written register back, and write each AP and STEE `REGION_ATTRS` low word back to its RDL reset (CHK-CSR-CONC-RW, CTRL-CSR-CONC-OVERLAP, INFO-CSR-CONC-RD).
+. Before the woset leg of the open test, for each of the 96 register blocks (16 alias-remap, 16 AP and 16 STEE output-remap regions, 32 outbound and 16 inbound filter entries): read register B, write B with a drawn value that differs from the read and read B back, then the same for register A when it is another word; a lone write to register A, then a write to A and a read of register B issued together (pair a); a lone read of A, then a write to A and a read of B issued together (pair b); pairs a and b with AR held 0, 1, 2 and 3 cycles after AW and W; then a write to A and a write to B issued back to back. Every access is single beat, AxSIZE 2, AxCACHE 0, ID 0, with BREADY and RREADY never held low, and every written value is drawn inside the register's R/W mask and differs from the value it holds. The alias-remap and filter blocks run on the LSU master with A and B in different 8-byte words (`REGION_START`/`REGION_END`, `START_ADDR`/`END_ADDR` low words, with START and END in different 4 KiB granules). Each AP and STEE region is one 8-byte word, so it runs on the SMN inbound master through an inbound filter window with A, B and the read on one word. Read each written register back, and write each AP and STEE `REGION_ATTRS` low word, which holds another value, back to its RDL reset and read it (CHK-CSR-CONC-RW, CTRL-CSR-CONC-OVERLAP, INFO-CSR-CONC-RD).
 . Set `FILTER_CONFIG.locked` on every entry not yet locked and read every entry back (CHK-LOCK-ALL).
 . Pulse `rst_ni`; check `dbg_sep_reset_n_o` at the end of the hold; wait for release, fuse sense done and the SRAM zeroing (CHK-LOCK-RESET).
 . Read the `FILTER_CONFIG` lo and hi words of every entry (CHK-LOCK-RESET).
@@ -3763,7 +3763,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |The AP and STEE `REGION_ATTRS` and the SMU base and size read their RDL reset values, SMC fuse sense completes within a bounded poll, and `smn_outbound_rd_addr_data_i` reads 1.
 |`output_remap.rdl` (`REGION_ATTRS` reset); `sep_cpu_ctrl` RDL resets
 |CHK-OUT-ONEBEAT
-|Each single-beat read of the AP, STEE and SMU words answers OKAY with the outbound responder word for the unchanged address, and shows exactly one AR on PR-OUT.
+|Each single-beat read of the AP, STEE and SMU words answers OKAY with the outbound responder word for the unchanged address, and shows exactly one AR on PR-OUT, whose 56-bit address equals the address read.
 |`hw/sys/sep/doc/fabric.adoc` ("Transaction Routing"); `output_remap.rdl` (`valid` 0 passes the address unchanged); `hw/sys/sep/dv/tb/sep_outbound_mbx.sv` (responder data)
 |CHK-SMC-ONEBEAT
 |The single-beat write and read of the SMC aperture both answer OKAY, show one AW and one AR on PR-SMC, and the read returns the written marker.
@@ -3778,13 +3778,13 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |The cold reset holds `dbg_sep_reset_n_o` at 0 at the end of the `rst_ni` hold. After release every entry's `FILTER_CONFIG` lo and hi words read the RDL reset value of that bank, `locked` 0 included. A write to the lo word of each formerly locked entry answers OKAY and reads back as written, changed from its pre-write value.
 |`hw/sys/sep/doc/clk_rst.adoc:57-58` (cold reset asserts `sep_reset_n`, which feeds the system peripherals); `filter_ctrl.rdl:15-86` (field resets); `hw/ip/axi_filter/doc/index.adoc:155-162` (writes refused only while locked)
 |CHK-CSR-CONC-RW
-|Every access of the concurrent and back-to-back shapes answers OKAY; a concurrent read of a register that no access in flight writes returns the last value written to it; each written register then reads back its last write under its RDL R/W mask, so a write that does not land fails on every seed. A DUT that drops, reorders or corrupts the second access held while the first is in flight fails.
+|Every access of the concurrent and back-to-back shapes answers OKAY. A concurrent read of a register that no access in flight writes returns the last value written to it. A same-word concurrent read of an AP or STEE region returns the value before the write in flight or the value of that write (`hw/ip/output_remap/regs/output_remap.rdl`, `offset`: `sw = rw`, `hw = r`, so only a software write changes it). Each written register then reads back its last write under its RDL R/W mask, and each AP and STEE `REGION_ATTRS` low word reads its RDL reset after the restore write. A DUT that drops or corrupts the second access held while the first is in flight fails. On the AP and STEE blocks, a DUT that performs the two back-to-back writes in the other order fails too. Not graded: the order of two accesses to different registers (alias-remap and filter blocks), and by a readback the loss of a write that the next write to the same word overwrites first (the lone write before pair a, and the first back-to-back write on the AP and STEE blocks). Restore evidence: `CHK-CSR-CONC-RW PASS: <block> restore of REGION_ATTRS_lo @0x<a>: 0x<before> -> 0x<after> (RDL reset)`.
 |AMBA IHI 0022 (AXI-Lite OKAY response; A6, ordering); `hw/ip/axi_alias_remap/regs/alias_remap.rdl`, `hw/ip/output_remap/regs/output_remap.rdl`, `hw/ip/axi_filter/regs/filter_ctrl.rdl` (fields, access and reset)
 |CTRL-CSR-CONC-OVERLAP
 |(Control of CHK-CSR-CONC-RW) At the master port, the AR handshake of each pair comes before its B handshake and the AW handshake before its R handshake, and the second AW of the back-to-back writes comes before the first B. A master that serializes the accesses fails it. ARVALID rises exactly 0, 1, 2 or 3 cycles, the offset of the pair, after AWVALID and WVALID; another offset fails. Evidence: `CTRL-CSR-CONC-OVERLAP PASS: <block> on <bus>: each pair had AR before B and AW before R, and the second back-to-back AW came before the first B (master handshake cycles <kind><ar_offset>:aw=<c>,ar=<c>,b=<c>,r=<c> ... b2b:aw2=<c>,b1=<c>)` per block, and `CTRL-CSR-CONC-OVERLAP PASS: <n> overlap gates held (<p> concurrent pairs, <q> back-to-back pairs)` at the end. Each pair also logs `CTRL-CSR-CONC-OVERLAP PASS: <tag> aw=<c> ar=<c> b=<c> r=<c> (ar<b and aw<r) first VALID aw=<c> w=<c> ar=<c>` and each back-to-back write pair logs `CTRL-CSR-CONC-OVERLAP PASS: <tag> aw2=<c> b1=<c> (second AW before first B)`.
 |AMBA IHI 0022 A3.2 (handshake)
 |INFO-CSR-CONC-RD
-|Logged only. The value returned by the same-word concurrent read of an AP or STEE region, which can be the value before or after the write in flight; no text orders a read against a write in flight to the same word.
+|Logged only: which of the two legal values the same-word concurrent read of an AP or STEE region returned. CHK-CSR-CONC-RW requires one of them. No text orders a read against a write in flight to the same word.
 |None
 |===
 
@@ -4195,7 +4195,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |Each load gets one response with its own ID, all OKAY: the ID-1 load returns the outbound word, the ID-2 and ID-3 loads their scratch values.
 |IHI 0022 A5; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control", request-side hooks (responder read data)
 |GUARD-FWD-LIVE
-|Every access of the legs completes within its bound.
+|Every access of the legs completes within its bound. Evidence: `GUARD-FWD-LIVE seen: waits=<n> closest_use=<u>/limit=20000 seed=<s>`, one line for all forward legs of `sep_outbound_contention_rand_test`.
 |IHI 0022 A3.2.1
 |===
 
@@ -4379,7 +4379,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Area*: Fabric and remap
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, 1 seed per regression, as the entry of the open test (<<sep_fabric_remap_filter_csr_bank_test>>).
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, `+axi_sva_need_smn`, `+axi_sva_need_smc`, 1 seed per regression, as the entry of the open test (<<sep_fabric_remap_filter_csr_bank_test>>).
 
 *Source Module*: `sep_fabric_remap_filter_csr_bank_test`
 
@@ -4694,7 +4694,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 '''''
 
 [[sep_outbound_contention_rand_test_id_order]]
-===== 2.53 `sep_outbound_contention_rand_test`, extension leg: LSU accesses held by the ID of a DMA access in flight
+===== 2.53 `sep_outbound_contention_rand_test`, extension leg: LSU accesses issued while a DMA access with the same AxID is in flight
 
 *Phase*: 4
 
@@ -4708,9 +4708,9 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 *Randomization*: RANDCFG, from a salted stream of the run seed, so no draw of the open legs moves. Per half the seed draws the cold scratch register and its value, the SRAM word of the DMA, and, for the write half, the store data and the DMA word.
 
-*Objective*: An LSU access to one port of the system peripherals, issued while a Secure DMA access to another port waits for its response, waits behind it because the demultiplexer of the system peripherals compares only ID bits [2:0] (`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv`, `u_axi_demux`, AxiLookBits 3) and the two IDs share those bits, although the local crossbar puts a different slave-port index above each. The LSU accesses behind it queue, and after the release every access completes with its own ID, code and data, and the DMA completes.
+*Objective*: LSU accesses with IDs 0 to 3, issued while a Secure DMA access with AxID 0 to another port of the system peripherals waits for its response, each complete with their own ID, code and data, and the DMA completes. Whether the LSU accesses wait for the DMA response is not specified; it is logged (OBS-FWD-ORDER-HOLD).
 
-*Test Coverage*: the AR and AW READY drop of the request input of the system peripherals (`sep_system_peripheral_56_axi_resp.ar_ready`, `.aw_ready`), which needs the remap cut and the demultiplexer's spill register full while the demultiplexer holds an ID-0 request.
+*Test Coverage*: LSU reads and writes at the request input of the system peripherals while a DMA access to another port is open. The READY level of that input is logged, not required.
 
 *Closes*: No condition hole: the baseline merge covers every condition this leg reaches.
 
@@ -4718,9 +4718,9 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 [arabic]
 . Read half. Write the drawn value to the scratch register and the complement of the responder word of an outbound DMA word to an SRAM word. Clear STATUS, program the enabled memory range and a 4-byte copy from the outbound word to the SRAM word (GUARD-FWD-DMA-RANGE). Hold the responder's R and B VALID, write CONTROL.GO and wait (bounded) for the DMA AR on PR-OUT.
-. Read the AR READY of the system-peripherals input, then issue an ID-0 LSU load of the scratch register and ID-1 to ID-3 LSU loads of three outbound words. Keep the hold for FWD_HOLD (400) clocks, then read AR READY again and record PR-OUT, PR-OUT-RSP and the `s_axi` responses (CTRL-FWD-ORDER-RD, INFO-FWD-ORDER). Release the hold.
+. Read the AR READY of the system-peripherals input, then issue an ID-0 LSU load of the scratch register and ID-1 to ID-3 LSU loads of three outbound words. Keep the hold for FWD_HOLD (400) clocks, then read AR READY again and record PR-OUT, PR-OUT-RSP and the `s_axi` responses (CTRL-FWD-ORDER-RD, OBS-FWD-ORDER-HOLD, INFO-FWD-ORDER). Release the hold.
 . Wait (bounded) for the loads; poll STATUS until DONE or ERROR within a bound, read ERROR_CODE, clear DONE with an RW1C write and read STATUS back, read the SRAM word (CHK-FWD-ORDER-RD).
-. Write half. Write the complement of the drawn value under the write mask to the scratch register and the drawn DMA word to an SRAM word; program a 4-byte copy from the SRAM word to an outbound word. Hold, GO, wait for the DMA AW on PR-OUT; then an ID-0 LSU store of the drawn value to the scratch register and ID-1 to ID-3 LSU stores to three outbound words; keep the hold for FWD_HOLD clocks, then read AW READY again (CTRL-FWD-ORDER-WR, INFO-FWD-ORDER). Release.
+. Write half. Write the complement of the drawn value under the write mask to the scratch register and the drawn DMA word to an SRAM word; program a 4-byte copy from the SRAM word to an outbound word. Hold, GO, wait for the DMA AW on PR-OUT; then an ID-0 LSU store of the drawn value to the scratch register and ID-1 to ID-3 LSU stores to three outbound words; keep the hold for FWD_HOLD clocks, then read AW READY again (CTRL-FWD-ORDER-WR, OBS-FWD-ORDER-HOLD, INFO-FWD-ORDER). Release.
 . Wait for the stores; grade STATUS as in step 3, the B responses, the PR-OUT W beats and the scratch read-back (CHK-FWD-ORDER-WR). Clear STATUS.
 
 *Checkers*:
@@ -4729,23 +4729,23 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |===
 |Checker |Contract |Source
 |CTRL-FWD-ORDER-RD, CTRL-FWD-ORDER-WR
-|Key step. After GO PR-OUT shows the DMA AR (AW); the system-peripherals input reads AR (AW) READY 1 before the LSU accesses, drops after them, and reads 0 at the end of the FWD_HOLD window; at that point PR-OUT shows only the DMA request, PR-OUT-RSP no beat and the `s_axi` pins no response; no watched bit reads X or Z. Evidence: `CTRL-FWD-ORDER-RD seen: half=RD ... arready before=1 at the window end=0 ... PR-OUT ar before the release=['0x<dma>'] PR-OUT-RSP=0 pin responses=0 unknown=0 window=400`.
+|Key step. After GO PR-OUT shows the DMA AR (AW), once up to the window end, and no request outside the leg. While the responder holds the DMA response, the ID-0 LSU access handshakes at `s_axi` and at least one LSU request handshakes at the system-peripherals input. PR-OUT-RSP shows no beat up to the end of the FWD_HOLD window. No watched bit reads X or Z. Evidence: `CTRL-FWD-ORDER-RD seen: half=RD PR-OUT ar of the DMA after GO=True ... ID-0 ar taken at s_axi=True lsu ar at the input=<n> PR-OUT ar before the release=['0x<dma>', ...] PR-OUT-RSP=0 ... unknown=0 window=400`, with `<n>` at least 1.
 |reach control
 |GUARD-FWD-DMA-RANGE
 |In each half, the enabled memory range reads back valid and covers the DMA source and destination words.
 |`vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:121`, `:129`, `:136` (`ENABLED_MEMORY_RANGE_BASE`, `ENABLED_MEMORY_RANGE_LIMIT` inclusive, `RANGE_VALID`)
 |CHK-FWD-ORDER-RD
 |Each of IDs 0 to 3 gets one OKAY R; the ID-0 load returns the scratch value under its write mask, the ID-1 to ID-3 loads the responder word of their address; STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0, and after the RW1C write DONE 0 and BUSY 0; the SRAM word holds the responder word of the source.
-|IHI 0022 A5; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`; RDL `STATUS`, `ERROR_CODE`; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control" (responder read data)
+|IHI 0022 A5.1, A5.2.1; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`; RDL `STATUS`, `ERROR_CODE`; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control" (responder read data)
 |CHK-FWD-ORDER-WR
 |Each of IDs 0 to 3 gets one OKAY B; the scratch register reads back the stored value under its write mask; PR-OUT shows one AW and one W beat per outbound store and per DMA write, each W beat with the stored word on the 32-bit lane of its address and that lane's four strobes set; the DMA STATUS checks of CHK-FWD-ORDER-RD.
-|IHI 0022 A3.4.3, A5; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`
+|IHI 0022 A3.4.3, A5.1, A5.2.1; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`
 |GUARD-FWD-LIVE
-|Every access of the leg completes within its bound.
+|Every access of the leg completes within its bound. Evidence: `GUARD-FWD-LIVE seen: waits=<n> closest_use=<u>/limit=20000 seed=<s>`, one line for all forward legs of `sep_outbound_contention_rand_test`.
 |IHI 0022 A3.2.1
 |===
 
-*Logged, not graded*: INFO-FWD-ORDER (clocks from the LSU accesses to the READY drop, and the READY-low clocks in the window).
+*Logged, not graded*: OBS-FWD-ORDER-HOLD, per half: the READY of the system-peripherals input before the LSU accesses and at the window end, and the LSU requests at PR-OUT and the LSU responses in the window. Open question: can an open Secure DMA access to one port of the system peripherals hold an LSU access to another port until the DMA access completes? INFO-FWD-ORDER: the clocks from the LSU accesses to the READY drop (`None` without a drop), and the READY-low clocks in the window.
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 

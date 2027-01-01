@@ -56,13 +56,15 @@ interface register, the shadow word and the token word and its value come from t
     for the pairs (the eight token words, the two timeout registers) and every restore write
     of a timeout register answers OKAY.
   * CHK-REGSEL-READ: every read of every pair returns OKAY and its stated value: an interface
-    register the value the leaf wrote to it, a drawn cycle count with the enable bit 0, distinct
-    from the other timeout register and from the RDL reset
+    register the value the leaf wrote to it, a drawn cycle count with the enable bit 0
     (``sw = rw``, ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-193``), a token word the value
     the leaf wrote to it (``sw = rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``), and a shadow
     word the sensed image word (``hw/sys/sep/doc/otp_fuse_controller.adoc:77-79``). The
-    shadow draw takes only non-zero words whose value no other staged word holds, so a read
-    that reaches another register reads a different value.
+    shadow draw takes only non-zero words whose value no other staged, token or timeout word
+    holds. Each token word differs from 0, from ``0xBADCAB1E``, from every staged word and from
+    every other token word. Each timeout value differs, under the register mask, from all of
+    these, from the other timeout value and from the RDL reset. So a read that returns the
+    value of another of these registers fails the compare.
 """
 
 from __future__ import annotations
@@ -138,6 +140,8 @@ _REGSEL_MAX_ROUNDS = 8
 # clock behind the first is waiting at the bridge when the first transfer ends.
 _REGSEL_MAX_GAP = 1
 _REGSEL_PAIR_TIMEOUT_CYCLES = 2_000
+# Separates this stream from the image stream, which takes the same run seed.
+_REGSEL_SALT = 0x5245_4753
 
 
 @pyuvm.test()
@@ -290,13 +294,19 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
     async def _regsel_pairs(self, image) -> None:
         """Pipelined JTAG read pairs, each pair across two eFuse windows, graded per read."""
         dut = cocotb.top
-        rng = SepSeededRng(self.random_seed())
+        rng = SepSeededRng(self.random_seed() ^ _REGSEL_SALT)
 
+        staged = [w for name in image.check_fields() for w in image.expected_field(name)]
+        values = [v for _, v in staged]
+        shadow_words = [(a, v) for a, v in staged if v != 0 and values.count(v) == 1]
+        assert shadow_words, "SETUP FAIL reason=no_unique_shadow_word"
+        used = {0, _DENY_RDATA, *values}
         tokens = {}
         for name in _REGSEL_TOKEN_REGS:
             value = rng.getrandbits(32)
-            while value in (0, 0xBADCAB1E):
+            while value in used:
                 value = rng.getrandbits(32)
+            used.add(value)
             await self._regsel_write("CTRL-REGSEL-TOKEN-WRITE", name, _MMR.addr(name), value)
             tokens[name] = value
         self.logger.info(
@@ -305,9 +315,11 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         iface = {}
         for name in _REGSEL_IFACE_REGS:
             bits = _REGSEL_IFACE_CYCLES_BITS[name]
+            taken = {_IFACE.reset(name), *(v & _IFACE.mask(name) for v in used)}
             value = rng.getrandbits(bits)
-            while value in (0, _IFACE.reset(name), *iface.values()):
+            while value in taken:
                 value = rng.getrandbits(bits)
+            used.add(value)
             await self._regsel_write("CTRL-REGSEL-IFACE-WRITE", name, _IFACE.addr(name), value)
             iface[name] = value
         self.logger.info(
@@ -316,10 +328,6 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
             len(_REGSEL_IFACE_REGS),
             " ".join(f"{n}=0x{v:08x}" for n, v in iface.items()),
         )
-        staged = [w for name in image.check_fields() for w in image.expected_field(name)]
-        values = [v for _, v in staged]
-        shadow_words = [(a, v) for a, v in staged if v != 0 and values.count(v) == 1]
-        assert shadow_words, "SETUP FAIL reason=no_unique_shadow_word"
 
         def draw(window: str) -> tuple[str, int, int, int]:
             """(label, address, expected, mask) of one read of ``window``."""

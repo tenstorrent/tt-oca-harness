@@ -62,8 +62,8 @@ args = ["+esrc_noise_force", "+km_rom_hex=km_rom_entropy.parhex", "+esrc_fifo_cl
 
 [[tests]]
 # Health-test watermark arming (not the ESRC->DRBG datapath).
-# HEALTH_TEST_CTRL.ENABLE stays 0 on arming legs; +esrc_noise_force drives only the
-# low-mode fall window.
+# HEALTH_TEST_CTRL.ENABLE stays 0 on arming legs; +esrc_noise_force drives the
+# low-mode fall window and the logged source legs.
 name = "sep_esrc_ht_watermark_arming_test"
 module = "crypto.sep_esrc_ht_watermark_arming_test"
 seed = 1

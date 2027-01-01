@@ -22,10 +22,13 @@ write, and each written register reads back its last write. Alias-remap and
 filter blocks run on the LSU master with the two accesses on different 8-byte
 words; each AP and STEE region is one 8-byte word and runs on the SMN-inbound
 master through an inbound filter window, where the same-word concurrent read
-is logged (INFO-CSR-CONC-RD). CTRL-CSR-CONC-OVERLAP proves at the master port
+returns the value before the write in flight or the value of that write (which
+one is logged, INFO-CSR-CONC-RD). Each AP and STEE word then reads its RDL reset
+after a restore write. CTRL-CSR-CONC-OVERLAP proves at the master port
 that each pair was outstanding together and that AR rose at its offset. Before
-the lock, one single-beat LSU read reaches each of an AP region, a STEE region
-and the SMU aperture, and one single-beat write and read reach the SMC aperture
+the lock, one single-beat LSU read of each of an AP region, a STEE region and
+the SMU aperture leaves on PR-OUT with the 56-bit address read, and one
+single-beat write and read reach the SMC aperture
 (CHK-OUT-ONEBEAT, CHK-SMC-ONEBEAT). This entry does
 not prove remap translation or outbound-filter drop.
 
@@ -42,7 +45,7 @@ decode reachability -- no field R/W, no 64-bit upper word, no woset, no filter
 banks) and from sep_fabric_inbound_filter_rule_matrix_test (real PROD fuse +
 external master; this is +skip_fuse_sense, CSR only).
 
-Run mode: no_cpu with +skip_fuse_sense.
+Run mode: no_cpu with +skip_fuse_sense, +axi_sva_need_smn and +axi_sva_need_smc.
 """
 
 from __future__ import annotations
@@ -259,11 +262,12 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         # covered fewer words would otherwise pass on whatever it reached. The
         # entry counts (16 alias, 16 + 32 filter) come from the register export;
         # the words per entry are the walk's own choice of R/W words, not an RDL
-        # count: REGION_START lo/hi, REGION_END lo, REGION_ATTRS lo/hi per alias
-        # region, and FILTER_CONFIG lo, START_ADDR lo, END_ADDR lo per filter.
-        assert count == 224, (
-            f"CHK-BANK-INDEP FAIL: the walk covered {count} words, not the 224 "
-            f"it plans (16 alias x 5 words + 48 filter entries x 3 words)"
+        # count: REGION_START lo/hi, REGION_END lo/hi, REGION_ATTRS lo/hi per
+        # alias region, and FILTER_CONFIG lo, START_ADDR lo/hi, END_ADDR lo/hi per
+        # filter entry.
+        assert count == 336, (
+            f"CHK-BANK-INDEP FAIL: the walk covered {count} words, not the 336 "
+            f"it plans (16 alias x 6 words + 48 filter entries x 5 words)"
         )
         assert not mismatches, (
             f"CHK-BANK-INDEP FAIL: {len(mismatches)} of {count} bank words did not "
@@ -813,8 +817,8 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         the SMU path does not translate. With smn_outbound_rd_addr_data_i = 1
         the outbound responder returns {~a, a} for the 8-byte-aligned address a
         (tb/sep_outbound_mbx.sv header), so a 4-byte read of an 8-byte-aligned
-        word returns a[31:0]. BH-SMC returns the bytes written
-        (tb/sep_smc_route_mem.sv header).
+        word returns a[31:0]. The PR-OUT tap shows all 56 address bits. BH-SMC
+        returns the bytes written (tb/sep_smc_route_mem.sv header).
         """
         cfg = self.cfg_csr
         dut = cocotb.top
@@ -876,19 +880,20 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             ):
                 mark = taps["PR-OUT"].mark()
                 seq, beats = await self._onebeat_lsu(SepAxiOp.READ, addr)
-                ars = taps["PR-OUT"].since(mark, "ar")
+                ar_addrs = taps["PR-OUT"].addrs(mark, "ar")
+                seen = ",".join("X" if a is None else f"0x{a:014x}" for a in ar_addrs)
                 want = addr & ~0x7 & 0xFFFF_FFFF
                 got = seq.rdata & 0xFFFF_FFFF
-                assert seq.resp_code == RESP_OKAY and got == want and len(ars) == 1, (
+                assert seq.resp_code == RESP_OKAY and got == want and ar_addrs == [addr], (
                     f"CHK-OUT-ONEBEAT FAIL: {name} read 0x{addr:08x} resp={seq.resp_code} "
-                    f"(want {RESP_OKAY}) rdata=0x{got:08x} (want 0x{want:08x}) PR-OUT AR "
-                    f"beats={len(ars)} (want 1)"
+                    f"(want {RESP_OKAY}) rdata=0x{got:08x} (want 0x{want:08x}) PR-OUT "
+                    f"ARADDR=[{seen}] (want one, 0x{addr:014x})"
                 )
                 self._onebeat_rlast(name, beats)
-                obs.append(f"{name} 0x{addr:08x}->0x{got:08x}")
+                obs.append(f"{name} 0x{addr:08x}->0x{got:08x} ARADDR={seen}")
             self.logger.info(
                 "CHK-OUT-ONEBEAT PASS: single-beat reads answer OKAY with the responder's "
-                "address word and leave once on the SMN outbound port: %s",
+                "address word and leave once on the SMN outbound port at the address read: %s",
                 ", ".join(obs),
             )
 

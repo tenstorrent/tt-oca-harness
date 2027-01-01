@@ -154,7 +154,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 
 *BFM / Model*: ocah_axi_vip, KM path / golden
 
-*Objective*: Proves that a known key loaded over the Key Manager mailbox and sideloaded to HMAC produces the independent HMAC-SHA256 golden, and that the digest differs from the golden of the decoy software key, which a keyed MAC before the transfer proves is live in the software key registers.
+*Objective*: Proves that a known key loaded over the Key Manager mailbox and sideloaded to HMAC produces the independent HMAC-SHA256 golden, and that the digest differs from the goldens of two decoy software keys. A keyed MAC before the transfer proves the first decoy live in the software key registers, and a keyed MAC after an engine shred proves that the second decoy, written while the delivered key was valid, landed there.
 
 *Test Coverage*: Known-key Key Manager to HMAC sideload known-answer.
 
@@ -167,10 +167,11 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 . Before the transfer `KEY_CTRL.KEY_VALID` is clear (`hw/ip/key_manager/regs/hmac_wrapper_key.rdl`, `KEY_VALID` reset 0), so the engine keys from the software key registers (`hw/sys/sep/doc/hmac.adoc`, OCAH Modifications). Configure keyed SHA-256; start; feed the message; process; read the digest. Require the digest to equal the decoy golden under the software-key convention (`CTRL-DECOY-LIVE`).
 . Transfer the key.
 . Read the public key registers, and read `STATUS` in the same window as a read-path control. Log the reads as the bench record `INFO-PUB-OBSERVATION`. The leaf stops if a key word reads non-zero or `STATUS` reads 0, but the key registers are write-only, so this read is not a graded check (see *Bench record*).
-. Write the same decoy to the public key registers again; each write must answer `OKAY`.
+. Write a second seeded decoy to the public key registers; each write must answer `OKAY`. Each of its words differs from the Key Manager key word and from the first decoy word at the same index.
 . Configure keyed SHA-256; start; feed the message; process; read the digest.
-. Require the digest to differ from the decoy golden, then to equal the golden of the Key Manager key under the pinned convention.
+. Require the digest to differ from the goldens of both decoys, then to equal the golden of the Key Manager key under the pinned convention.
 . Clear the done event and confirm it reads back clear.
+. Send `CMD_ENGINE_SHRED` for HMAC, which clears `KEY_VALID`. Write no key register. Configure keyed SHA-256 and run the MAC again; require the digest to equal the golden of the second decoy (`CTRL-DECOY-REWRITE-LIVE`).
 
 *Checkers*:
 
@@ -182,13 +183,15 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |CHK-B
 |The transfer to HMAC succeeds, and the return argument echoes the key handle in bits 7:0 and the HMAC destination bit in bits 15:8 (`hw/ip/key_manager/doc/firmware.adoc:504-506`, figure at `:513`).
 |CHK-ISO
-|Only the Key Manager and HMAC are released during the transfer. AES, KMAC and OTBN are parked. The check is a mask over those bits, not an equality on the whole register. Adams Bridge stays released: the Key Manager firmware does not reach ready with that domain held, and the Adams Bridge sideload leaf is the isolation claim for that engine.
+|Of the engines AES, HMAC, KMAC and OTBN, only HMAC is released during the transfer; AES, KMAC and OTBN are parked. The check is a mask over those bits, not an equality on the whole register. TRNG is not parked. Adams Bridge stays released: the Key Manager firmware does not reach ready with that domain held, and the Adams Bridge sideload leaf is the isolation claim for that engine.
 |CTRL-DECOY-LIVE
 |Before the transfer, with `KEY_CTRL.KEY_VALID` clear, the keyed digest equals the independent HMAC-SHA256 golden of the decoy key under the software-key convention: `KEY_0` first, big-endian per word (`vendor/lowRISC/opentitan/upstream/hw/ip/hmac/data/hmac.hjson`, `KEY` and `CFG.key_swap` = 0). A decoy write that does not reach the key registers, or an engine that ignores them, fails the control. Evidence: `CTRL-DECOY-LIVE seen: seed=<n> digest==decoy_sw_golden=1`.
 |CTRL-DECOY-REWRITE
-|After the transfer, with `KEY_CTRL.KEY_VALID` set, each write of the decoy to the software key registers answers `OKAY`. A write that does not logs `CTRL-MISSING DECOY-REWRITE` and fails the leaf. Evidence: `CTRL-DECOY-REWRITE seen: seed=<n> words=8 all_okay=1 key_sha=<h>`, where `<h>` is the first 8 hex digits of SHA-256 over the decoy words (the words are not logged).
+|After the transfer, with `KEY_CTRL.KEY_VALID` set, each write of the second decoy to the software key registers answers `OKAY`. A write that does not logs `CTRL-MISSING DECOY-REWRITE` and fails the leaf. Evidence: `CTRL-DECOY-REWRITE seen: seed=<n> words=8 all_okay=1 key_sha=<h>`, where `<h>` is the first 8 hex digits of SHA-256 over the decoy words (the words are not logged).
+|CTRL-DECOY-REWRITE-LIVE
+|After the graded MAC, `CMD_ENGINE_SHRED` of HMAC succeeds and clears `KEY_VALID`, so the engine keys from the software key registers again (`hw/sys/sep/doc/hmac.adoc`, OCAH Modifications). With no further key write, the keyed digest equals the HMAC-SHA256 golden of the second decoy under the software-key convention. So the writes made while `KEY_VALID` was set landed in the key registers, and CHK-DECOY and CHK-MAC graded a MAC with that decoy in place. A DUT that answers `OKAY` and drops those writes logs `CTRL-MISSING DECOY-REWRITE-LIVE` and fails the leaf. Evidence: `CTRL-DECOY-REWRITE-LIVE seen: seed=<n> rc_shred=0 digest==rewrite_sw_golden=1 digest==decoy_sw_golden=0`.
 |CHK-DECOY
-|The digest after the transfer differs from the independent HMAC-SHA256 golden of the software decoy key, under both the software-key and the sideload key byte conventions. `CTRL-DECOY-LIVE` proved the decoy live in the public key registers. After the transfer, with `KEY_CTRL.KEY_VALID` set, the leaf writes the same decoy to those registers again, each write answering `OKAY`, and before the graded MAC it neither writes `WIPE_SECRET` (the register that clears the secret key, `hmac.hjson`) nor resets the HMAC domain. The sideloaded key is used in preference to the software key registers whenever `KEY_VALID` is set (`hw/sys/sep/doc/hmac.adoc`, OCAH Modifications), so the check fails if the engine uses the register key in place of the sideloaded key, if the transfer lands in the register storage, or if a register write displaces the sideloaded key. Evidence: `CHK-DECOY PASS: seed=<n> digest!=decoy_sw_golden=1 digest!=decoy_sideload_golden=1`.
+|The digest after the transfer differs from the independent HMAC-SHA256 golden of each of the two software decoy keys, under both the software-key and the sideload key byte conventions. `CTRL-DECOY-LIVE` proves the first decoy live in the public key registers. After the transfer, with `KEY_CTRL.KEY_VALID` set, the leaf writes the second decoy to those registers, each write answering `OKAY` (`CTRL-DECOY-REWRITE-LIVE` proves that they land), and before the graded MAC it neither writes `WIPE_SECRET` (the register that clears the secret key, `hmac.hjson`) nor resets the HMAC domain. The sideloaded key is used in preference to the software key registers whenever `KEY_VALID` is set (`hw/sys/sep/doc/hmac.adoc`, OCAH Modifications), so the check fails if the engine uses the register key in place of the sideloaded key, if the transfer lands in the register storage, or if a register write displaces the sideloaded key. Evidence: `CHK-DECOY PASS: seed=<n> digest!=decoy_sw_golden=1 digest!=decoy_sideload_golden=1 digest!=rewrite_sw_golden=1 digest!=rewrite_sideload_golden=1`.
 |CHK-MAC
 |The digest equals the independent HMAC-SHA256 golden for the known key. The golden takes key word index 0 as the least-significant word and the highest index as the most-significant (`hw/sys/sep/doc/crypto.adoc`, "Key Manager Key Delivery"), with the key most-significant-bit justified in the engine key field (`hw/sys/sep/doc/hmac.adoc`). Evidence: `CHK-MAC PASS: seed=<n> digest==golden=1`.
 |CHK-RW1C

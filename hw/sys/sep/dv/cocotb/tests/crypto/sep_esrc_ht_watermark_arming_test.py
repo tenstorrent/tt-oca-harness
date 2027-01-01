@@ -39,6 +39,9 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
                    selector write that leaves another low mode selected fails.
                    Control: HEALTH_TEST_CTRL.ENABLE reads back as written after the
                    enable write (CTRL-LOW-FALL-ENABLE).
+  CTRL-HT-OFF      HEALTH_TEST_CTRL.ENABLE reads back 0 after the hold-off before the
+                   arm legs and after the hold-off of each low-mode fall (rdl:311-316,
+                   sw = rw); its reset value is 0x7.
   CHK-RANDCFG      every encoding of enum WATERMARK_TEST (rdl:790-796) armed to its value.
   INFO-HT-WM-SOURCE for each of the five selectors and the unsupported value: the
                    selector readback, the arm value, the noise pattern, the word
@@ -159,6 +162,17 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             return
         close_graded_window(self.logger)
         raise AssertionError(f"{chk} FAIL: {text}")
+
+    async def _hold_off(self, ht: SepHtWatermark, leg: str) -> None:
+        """Write HEALTH_TEST_CTRL.ENABLE = 0 and read it back (CTRL-HT-OFF)."""
+        await ht.hold_health_tests_off()
+        mask = ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]["bm"]
+        got = await ht.read_health_test_ctrl() & mask
+        if not self.chk.ctrl("HT-OFF", got == 0, leg=leg, enable_rb=f"0x{got:x}", expected="0x0"):
+            raise AssertionError(
+                f"CTRL-MISSING HT-OFF: HEALTH_TEST_CTRL.ENABLE reads 0x{got:x} at {leg}, "
+                "written 0x0"
+            )
 
     async def _force_polarity(self, ht: SepHtWatermark, *, high: bool) -> int:
         """Arm the opposite polarity so the next leg's expected value can fail.
@@ -281,7 +295,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         )
         await ht.enable_sample_path()
         await ht.enable_health_tests()
-        # The leg runs from ENABLE = 0 (hold_health_tests_off), so a lost enable write is
+        # The leg runs from ENABLE = 0 (CTRL-HT-OFF), so a lost enable write is
         # shown here and not left to the watermark.
         meta = ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]
         want_en = (ENTROPY_SOURCE.value("HEALTH_TEST_CTRL") & meta["bm"]) >> meta["bp"]
@@ -376,7 +390,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         ht = SepHtWatermark(self)
         self.logger.info("esrc ht watermark arming: %s", cfg.summary())
 
-        await ht.hold_health_tests_off()
+        await self._hold_off(ht, "arm")
         try:
             open_graded_window(TEST, self.logger)
             # Count only the selectors whose DUT readback matched the documented arm
@@ -398,7 +412,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             for fall_sel in cfg.fall_sels:
                 await self._check_low_fall(ht, fall_sel)
                 close_graded_window(self.logger)
-                await ht.hold_health_tests_off()
+                await self._hold_off(ht, f"after_{sel_name(fall_sel)}")
                 if fall_sel != cfg.fall_sels[-1]:
                     open_graded_window(TEST, self.logger)
             for sel in (*SUPPORTED, cfg.unsupported):
