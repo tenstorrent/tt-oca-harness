@@ -759,7 +759,7 @@ class SepKeyPathLegs:
         self.ctrl("W-ALONE", d, [], f"{ATTEMPTS} attempts; {self.state(d)}")
 
     async def shard_keypath(self, dests: list[KmDest]) -> None:
-        """Shard 2: :96, :107, :109 and :140 of each key CSR block."""
+        """Shard 2: the STRAND-R, STRAND-B, AW-WAIT and W-ALONE rows of each key CSR block."""
         first = dests[0]
         self.log.info(
             "INFO-KOV calibration: KM override and %s override with the ROM idle", first.name
@@ -801,7 +801,7 @@ class SepKeyPathLegs:
         return done
 
     async def _three_reset(self, d: KmDest, read_first: bool) -> None:
-        """:85 (read_first) or :100: three KM warm resets, each while a key CSR access waits."""
+        """AR-WAIT (read_first) or W-WAIT: three KM warm resets, each while a key access waits."""
         a, b = (SINGLE_LOAD, SINGLE_STORE) if read_first else (SINGLE_STORE, SINGLE_LOAD)
         row = "AR-WAIT" if read_first else "W-WAIT"
         want = "strand_r" if read_first else "strand_b"
@@ -855,7 +855,7 @@ class SepKeyPathLegs:
         await self.cold_restart(f"{d.name} after {row}")
 
     async def shard_three_reset(self, dests: list[KmDest]) -> None:
-        """Shard 3: :85 and :100 of each key CSR block."""
+        """Shard 3: the AR-WAIT and W-WAIT rows of each key CSR block."""
         await self.km_pulse(None, "calibration")
         self.log.info(
             "ENV-KOV KM override latency: scan start->KM warm reset fall=%d clocks", self.l_km
