@@ -5123,7 +5123,7 @@ In the rounds, each traffic word has one owner master, and only the owner writes
 |Check |Planted fault
 |CHK-MM-DATA |One bit of one SMN word per target is flipped in every write; the reads of the round, at the SRAM and at the registers, and the final reads fail
 |CHK-MM-SHARED-WORD |The SMN write follows the LSU write and restores the old LSU half; after a copy, the SMN write puts the first word of the copy back into the DMA half; the record of one read shows the word before the one that the ended read before it returned, with the B of that later word recorded after the start of the read
-|CHK-MM-RESP |One change each: an R beat dropped, RLAST cleared, an ID bit of a B flipped, two same-ID reads exchanged, a write to a read-only filter range (DECERR), a DMA RLAST cleared, a DMA B dropped, a DMA AW address moved by 4
+|CHK-MM-RESP |One change each: an R beat dropped, RLAST cleared, an ID bit of a B flipped, two same-ID reads exchanged, a write to a read-only filter range (DECERR), a DMA RLAST cleared, a DMA B dropped, a DMA AW address moved by 4; and together in the `_sba` entry, an X on RLAST of PR-DBG-SB in the final debug reads and an X record of `m_axi` taken between two legs
 |CHK-MM-DMA |One source word inverted, for each address mode; the write of 1 to DONE left out; ERROR set in the status value read; one register write in the middle of a copy carries the data of the write before it, so the register keeps its old word (planted in the RTL between the DMA master and the crossbar)
 |CHK-MM-DBG |The debug write carries a flipped bit; the staged word carries a flipped bit; `sberror` read as 2; an R beat of PR-DBG-SB dropped
 |GUARD-MM-LIVE |RREADY of `m_axi` held low; GO not written
