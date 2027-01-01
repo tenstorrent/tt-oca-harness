@@ -144,9 +144,9 @@ shape by the `SEP_TB_*` macros; see <<sep-uvm-realization>>.
 |External TRNG interrupt |Added hook (top-port drive). The integration wrapper ties the `sep` input `ext_trng_irq_i` (PIC source 17) to zero. While `ext_trng_irq_drive_i` is 1, `tb_top` forces the wrapper net `ext_trng_irq` to 1; at 0 the force is released. Users: the external stream entries of the crypto and entropy area of `docs/SEP_VPLAN.adoc`, and `sep_pic_pending_map_walk_rand_test` (CHK-SRC17-EDGE, CHK-SRC17-LEVEL).
 |DFT pins |Added hook (top-port drive). `tb_top` drives the `sep` inputs `test_en_i` and `scan_rst_ni` from the TB inputs `test_en_i` and `scan_rst_ni_i`. A value of `test_en_i` other than 1 drives 0 and a value of `scan_rst_ni_i` other than 0 drives 1, so a leaf that does not drive them keeps the functional mode. Owners: `sep_scan_reset_override_test`, `sep_scan_mode_state_hold_test`.
 |CPU lockstep control |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` input `lockstep_ctrl_i` (`err_injection_en`, `disable_corruption_detection`) from the `tb_top` variable `lockstep_ctrl_i`, 0 from time 0, and observes `lockstep_status_o` in the variable of the same name. A leaf writes the variable through the `tb_top` handle. Owner: `sep_cpu_isa_pmp_csr_test`.
-|DMI enables |Added hook (top-port drive). `tb_top` drives the `sep` inputs `dmi_core_enable_i` and `dmi_uncore_enable_i` (wrapper ports `dmi_core_enable`, `dmi_uncore_enable`) from the TB inputs of the same name; a value other than 1 drives 0. `tb_top` drives the wrapper input `dmi_uncore_rdata` from the TB input `tb_dmi_uncore_rdata`; a bit other than 1 drives 0, and `sep_base_test` drives it to 0; `sep_cpu_isa_pmp_csr_test` walks it and logs the walk on INFO-DMI-UNCORE-RDATA, not graded. Owners of the DMI enables: `sep_debug_master_target_matrix_test`, `sep_cpu_reset_entry_test` (`dmi_core_enable_i`), `sep_rom_sha_kat_timeout_test` (`dmi_core_enable_i`, for the system-bus reads of HMAC `INTR_STATE` after the halt window).
+|DMI enables |Added hook (top-port drive). `tb_top` drives the `sep` inputs `dmi_core_enable_i` and `dmi_uncore_enable_i` (wrapper ports `dmi_core_enable`, `dmi_uncore_enable`) from the TB inputs of the same name; a value other than 1 drives 0. `tb_top` drives the wrapper input `dmi_uncore_rdata` from the TB input `tb_dmi_uncore_rdata`; a bit other than 1 drives 0, and `sep_base_test` drives it to 0; `sep_cpu_isa_pmp_csr_test` walks it and logs the walk on INFO-DMI-UNCORE-RDATA, not graded. Owners of the DMI enables: `sep_debug_master_target_matrix_test`, `sep_cpu_reset_entry_test` (`dmi_core_enable_i`), `sep_fabric_all_master_traffic_rand_test_sba` (`dmi_core_enable_i`), `sep_rom_sha_kat_timeout_test` (`dmi_core_enable_i`, for the system-bus reads of HMAC `INTR_STATE` after the halt window).
 |CPU halt and MPC debug requests |Added hook (top-port drive). `tb_top` drives the `sep_wrapper` inputs `mpc_debug_halt_req_i`, `mpc_debug_run_req_i` and `cpu_halt_req_i` from the TB inputs `tb_mpc_debug_halt_req`, `tb_mpc_debug_run_req` and `tb_cpu_halt_req`. A value other than 1 drives 0, and `sep_base_test` drives each to 0. Owner: `sep_cpu_isa_pmp_csr_test`.
-|Core JTAG TAP pins |Added hook (top-port drive). With `jtag_bench_own_i` = 1 the TB inputs `jtag_tck_i`, `jtag_tms_i`, `jtag_tdi_i` and `jtag_trst_n_i` drive the core TAP, and cocotb shifts it (`env/sep_jtag_dmi.py` on `OcahJtagMasterDriver`). Any other value keeps the pins on the `tb_top` registers that the `+cpu_boot` reset-vector TDR task drives. TRST of those registers starts high and falls at 1 ps, so the TAP and its reset-vector TDR take their reset values on a four-state simulator, and stays low until that task first runs; the task pulses it low for 1 ps and leaves it high, so the TDR keeps the shifted vector. With `jtag_bench_own_i` = 1 the task does not run and `tb_top` logs `Reset-vector TDR not programmed`. Owners: `sep_cpu_reset_entry_test`, `sep_cpu_rstvec_dbg_closed_test`, `sep_boot_rom_parity_test`, `sep_boot_rom_aperture_sweep_test`, `sep_cpu_demux_unmapped_fetch_test`, `sep_cpu_ndmreset_quiesce_test`, `sep_cpu_reset_retention_test`, `sep_debug_master_target_matrix_test`, `sep_rom_rsa_key_direct_otbn_test`, `sep_rom_entropy_lock_order_test`, `sep_rom_entropy_health_fail_terminal_test`, `sep_rom_sha_kat_timeout_test` (the system-bus reads of HMAC `INTR_STATE` after the halt window).
+|Core JTAG TAP pins |Added hook (top-port drive). With `jtag_bench_own_i` = 1 the TB inputs `jtag_tck_i`, `jtag_tms_i`, `jtag_tdi_i` and `jtag_trst_n_i` drive the core TAP, and cocotb shifts it (`env/sep_jtag_dmi.py` on `OcahJtagMasterDriver`). Any other value keeps the pins on the `tb_top` registers that the `+cpu_boot` reset-vector TDR task drives. TRST of those registers starts high and falls at 1 ps, so the TAP and its reset-vector TDR take their reset values on a four-state simulator, and stays low until that task first runs; the task pulses it low for 1 ps and leaves it high, so the TDR keeps the shifted vector. With `jtag_bench_own_i` = 1 the task does not run and `tb_top` logs `Reset-vector TDR not programmed`. Owners: `sep_cpu_reset_entry_test`, `sep_cpu_rstvec_dbg_closed_test`, `sep_boot_rom_parity_test`, `sep_boot_rom_aperture_sweep_test`, `sep_cpu_demux_unmapped_fetch_test`, `sep_cpu_ndmreset_quiesce_test`, `sep_cpu_reset_retention_test`, `sep_debug_master_target_matrix_test`, `sep_fabric_all_master_traffic_rand_test_sba`, `sep_rom_rsa_key_direct_otbn_test`, `sep_rom_entropy_lock_order_test`, `sep_rom_entropy_health_fail_terminal_test`, `sep_rom_sha_kat_timeout_test` (the system-bus reads of HMAC `INTR_STATE` after the halt window).
 |JTAG reset overrides and IC_RESET TDR |Existing bench hook. The TB inputs `jtag_<ip>_rst_hold_i` (OTBN, AES, HMAC, KMAC, TRNG, Adams Bridge), `jtag_sep_reset_n_ovrd_i` and `jtag_sep_reset_n_val_i` drive the override and value fields of `jtag_sep_reset_ctrl_i` while `jtag_ic_reset_tdr_en_i` is 0. With `jtag_ic_reset_tdr_en_i` = 1 the IC_RESET TDR `jtag_ic_reset_reg` of `tb_top` drives every field, shifted through the `jtag_ic_reset_*` inputs by `env/sep_ic_reset_tdr.py`. Users: `sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test`, `sep_timer_clock_contract_test`, `sep_sec_dis_timing_rand_test`, `sep_crypto_per_ip_reset_isolation_test`, `sep_trng_reset_recovery_test`, `sep_efuse_transient_rma_rand_test`, `sep_km_ic_reset_release_test`, `sep_sec_dis_reset_reach_test`, `sep_sec_dis_override_test`.
 |Reset vector |Existing bench hook. `rst_vec_i` drives the wrapper input `rst_vec`, which `sep_wrapper` does not connect further. At a non-zero value under `+cpu_boot`, after each `rst_ni` assertion `tb_top` shifts the value into the reset-vector TDR (IR 0x18) on the first `clk_i` edge where `dbg_disable_o.stap_sep` reads 0 and `sep_cpu_reset_n` still reads 0, before the CPU reset releases, because a SEP cold reset clears the TDR. While SEP core debug is disabled the TAP is held in reset and the CPU starts at the Boot ROM base (`hw/sys/sep/doc/cpu.adoc`, Reset Vector); if `sep_cpu_reset_n` rises first, `tb_top` logs `Reset-vector TDR not programmed` and shifts nothing. Users: every CPU firmware boot test that passes a non-zero `rst_vec` to `boot_firmware`, and `sep_cpu_reset_entry_test`.
 |SEP core debug disable |Monitor-only tap (DUT output, frontdoor). `dbg_disable_stap_sep_o` carries `dbg_disable_o.stap_sep` of the `sep_wrapper` output (`hw/sys/sep/dv/tb/tb_top.sv:381`, `:709`): 1 while SEP core debug is disabled, 0 while it is permitted. The Life Cycle Controller drives it from the case-3 disable (`hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:273`) through a `clk_i` flop that resets to 1 (`:283-289`, `:294`), so it reads 1 through a SEP cold reset and until fuse sensing completes (`hw/sys/sep/doc/lifecycle_controller.adoc:865-866`). While it is 1 the CPU starts at the Boot ROM base whatever the reset-vector TDR holds and the TAP is held in reset (`hw/sys/sep/doc/cpu.adoc:262-264`, `:254-256`). It is one of the per-bit `dbg_disable_*_o` taps that `sep_tb_signal_list.svh` declares so checkers read each bit by name. Users: the reset-vector task of `tb_top` (`tb_top.sv:496`, `:501`: it shifts the TDR only while the tap reads 0), `sep_cpu_reset_entry_test`, `sep_cpu_rstvec_dbg_closed_test` and `sep_debug_master_target_matrix_test`, and the FCOV debug-disable sampler (`.dbg_dis_i` of `u_sep_fcov`, `tb_top.sv:8494-8499`).
@@ -1015,6 +1015,10 @@ Observation probe groups:
   reads 1 before the handshake fill of CHK-DMA-ZERO-HS),
   `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
   level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT),
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry
+  (`dma_busy_probe_o`: the BUSY rise and fall that bound each copy for
+  GUARD-MM-LIVE and, in the `_sba` entry, the BUSY window of the debug
+  accesses for CTRL-MM-OVERLAP),
   `sep_dma_zero_fill_continuation_test` (`spi_lsio_trigger_probe_o`: the trigger
   reads 1 at the GO write of CHK-DMA-ZERO-CONT-HS, control
   CTRL-DMA-ZERO-CONT-H.trigger_at_go) and the FCOV
@@ -1047,7 +1051,10 @@ Observation probe groups:
   (`dma_axi_req.w.data`), valid on a W handshake of `dma_axi_req_probe_o`;
   with WSTRB it shows the byte-lane placement of each beat
   (`sep_dma_transfer_matrix_rand_test`, CHK-DMA-WDATA-LANE;
-  `sep_dma_irq_error_lock_rand_test`, the W data of CHK-DMA-HASH-SLOW-B). Owners:
+  `sep_dma_irq_error_lock_rand_test`, the W data of CHK-DMA-HASH-SLOW-B;
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry, the W data of
+  each copy to a fixed address, a register or in the main entry one half of a
+  shared SRAM word, for CHK-MM-DMA). Owners:
   `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the AW address and
   B code of CHK-HOSTFABRIC-BRESP and INFO-DMA-PAST-EXTENT-RESP, and the AR, AW
@@ -1083,7 +1090,11 @@ Observation probe groups:
   job, of each phase and of the run for CHK-B-COUNT, and `b_to_dma` of
   CHK-RESP-ROUTE), `sep_dma_no_bytes_left_start_test` (no AR or AW of a
   refused start, and the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
-  CHK-DMA-NBL-HASH-CONT).
+  CHK-DMA-NBL-HASH-CONT), `sep_fabric_all_master_traffic_rand_test` and its
+  `_sba` entry (the AR, AW, W and B handshakes, addresses and AxLEN of each
+  copy for CHK-MM-RESP, the W beats of CHK-MM-DMA and the word range of its
+  register reads, the open DMA requests of CTRL-MM-OVERLAP, and in the main
+  entry the DMA word range of CHK-MM-SHARED-WORD).
 * Secure DMA status tap (`dma_status_probe_o`): the stored level of each
   STATUS bit (BUSY, DONE, ABORTED, ERROR, SHA2_DIGEST_VALID, CHUNK_DONE) on
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
@@ -1095,7 +1106,8 @@ Observation probe groups:
   ERROR rise that ends each run of CHK-DMA-HASH-SLOW-B),
   `sep_spi_dma_handshake_rand_test` (the BUSY rise of CTRL-DMA-CLR-BUS0),
   `sep_dma_no_bytes_left_start_test` (no ERROR rise in the wait of
-  CHK-DMA-NBL-HS-WAIT).
+  CHK-DMA-NBL-HS-WAIT), `sep_fabric_all_master_traffic_rand_test` and its
+  `_sba` entry (read for X/Z only).
 * Crypto alert receiver probe (`crypto_alert_pulse_probe_o`): bit i is the
   alert pulse of receiver index i (`u_sep_crypto.crypto_alert_pulse`). Owners:
   `sep_pic_pending_map_walk_rand_test` (CHK-ALERT-IDX, CTRL-HOLD-WINDOW),
@@ -1428,7 +1440,9 @@ Observation probe groups:
    the `prot` field of each AR and AW record). Owners:
    `sep_debug_master_target_matrix_test` (CHK-DBG-SBA and the other system-bus
    checks; the AxPROT field: CHK-DBG-AXPROT), `sep_cpu_reset_entry_test`
-   (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ).
+   (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ),
+   `sep_fabric_all_master_traffic_rand_test_sba` (the beat count of CHK-MM-DBG,
+   the debug windows of CTRL-MM-OVERLAP, and INFO-MM-DBG-RRESP).
 ** PR-DBG-IN (`pr_dbg_in_*`) and PR-DBG-OUT (`pr_dbg_out_*`): the
    debug-module system-bus request at the input and at the output of the
    debug local alias remap (`sep_cpu.sv` `u_dbg_local_alias_remap`, nets
@@ -2279,6 +2293,10 @@ Exceptions (a closed set):
   GO or re-GO, which bounds the chunk stops of CHK-DMA-ZERO-CHUNK-STOP, the
   abort point of CHK-DMA-ZERO-ABORT and the re-GO of each multi-chunk window;
   `spi_lsio_trigger_probe_o` for CHK-DMA-ZERO-HS),
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry
+  (`dma_busy_probe_o`: the BUSY rise and fall of each copy for GUARD-MM-LIVE
+  and, in the `_sba` entry, for CTRL-MM-OVERLAP; a STATUS read would add
+  LSU traffic to the round),
   `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
   level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT),
   `sep_dma_zero_fill_continuation_test` (`spi_lsio_trigger_probe_o`: the trigger
@@ -2302,7 +2320,10 @@ Exceptions (a closed set):
   beats of each fill and copy window for CHK-DMA-ZERO-BEAT, the
   CHK-DMA-ZERO-WIN checks, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
   CHK-DMA-ZERO-ABORT, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and
-  CHK-DMA-ZF-BASELIM; status tap read for X/Z only).
+  CHK-DMA-ZF-BASELIM; status tap read for X/Z only),
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry (the DMA master
+  handshakes of each copy for CHK-MM-RESP, CHK-MM-DMA, CHK-MM-SHARED-WORD and
+  CTRL-MM-OVERLAP; status tap read for X/Z only).
 * *Secure DMA response USER tap* — `b.user` and `r.user` of the DMA master
   response after the DMA local-alias remap (`dma_resp_buser_o`,
   `dma_resp_ruser_o`) and the R handshake with RLAST (`dma_resp_r_hs_o`:
@@ -2311,7 +2332,10 @@ Exceptions (a closed set):
   of `dma_resp_r_hs_o` high. No CSR shows the USER field of a response beat.
   Read-only; no force. Users: `sep_fabric_dma_endpoint_matrix_test`,
   `sep_outbound_contention_rand_test` (`dma_resp_r_hs_o`: the R handshakes
-  and RLASTs at the DMA master for CHK-R-COUNT and CHK-RESP-ROUTE).
+  and RLASTs at the DMA master for CHK-R-COUNT and CHK-RESP-ROUTE),
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry
+  (`dma_resp_r_hs_o`: the R handshakes and RLASTs of each copy for CHK-MM-RESP
+  and the end of each DMA read for CTRL-MM-OVERLAP).
 * *Adams Bridge AHB counters* — on the AHB-lite bus from the Adams Bridge
   wrapper into `abr_top` (single slave, HREADY is HREADYOUT):
   `abr_ahb_xfer_count_o` counts the accepted address phases (HTRANS bit 1
@@ -2628,7 +2652,8 @@ direct register reads or SEP top inputs that the testbench drives
 leaves in place.
 
 A leaf that starts the CPU through the reset-vector TDR, or that drives the
-core debug TAP (`sep_debug_master_target_matrix_test` and its `_sba` entry),
+core debug TAP (`sep_debug_master_target_matrix_test` and its `_sba` entry,
+`sep_fabric_all_master_traffic_rand_test_sba`),
 also carries
 `+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex`.
 The CPU uses the TDR value only while SEP core debug is permitted,
