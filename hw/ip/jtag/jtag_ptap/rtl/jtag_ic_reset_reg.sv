@@ -22,8 +22,8 @@
 // Downstream jtag_ptap forwards ic_reset_ovrd_o into the .ovrd member of per-slice reset
 // structs that select a reset multiplexer for SMC, SEP, or external consumers.
 //
-// Program reset_control and reset_enable for a port in separate Update-DR operations,
-// reset_control first.
+// Program reset_control and reset_enable for a port in separate Update-DR operations:
+// reset_control first to assert an override, reset_enable first to release it.
 // Consumers mux with prim_rst_mux2_hf_n, which is hazard-free only while the select moves
 // alone; both fields moving in one update can pulse a reset neither source is asserting.
 

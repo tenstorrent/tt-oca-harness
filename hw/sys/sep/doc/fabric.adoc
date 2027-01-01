@@ -104,7 +104,7 @@ network (EDN).
 
 [[sep-axi-connectivity]]
 .SEP AXI4 connectivity. Filled circles indicate connections; dashes indicate no connection.
-image::sep_axi_connectivity.svg[SEP AXI4 connectivity matrix with five initiators and ten crossbar targets plus a separate Boot ROM path,width=920,pdfwidth=88%]
+image::sep_axi_connectivity.svg[SEP AXI4 connectivity matrix with five initiators and eleven crossbar targets plus a separate Boot ROM path,width=920,pdfwidth=88%]
 
 [[sep-fabric-topology]]
 === Fabric Topology

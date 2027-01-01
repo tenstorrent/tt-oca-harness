@@ -37,6 +37,13 @@ class SepAxiRegDriver:
         self.test = test
         self.log = logger if logger is not None else test.logger
 
+    def _resp_text(self, access: str, addr: int, seq: SepAxiAccessSeq, data: int) -> str:
+        """Failure text of an access whose response is not OKAY."""
+        return (
+            f"FAIL-REG-RESP {self._DRIVER_TAG} {access} @0x{addr:08x} "
+            f"resp={seq.resp_code}, expected OKAY (0), data=0x{data:x}"
+        )
+
     async def _write_access(self, addr: int, data: int, *, size: int | None, length: int) -> None:
         seq = SepAxiAccessSeq(
             f"{self._DRIVER_TAG.lower()}_wr",
@@ -48,7 +55,7 @@ class SepAxiRegDriver:
         )
         await self.test.start_seq(seq)
         if not seq.resp_ok:
-            raise AssertionError(f"{self._DRIVER_TAG} write @0x{addr:08x} not OKAY")
+            raise AssertionError(self._resp_text("write", addr, seq, data))
 
     async def _read_access(self, addr: int, *, size: int | None, length: int) -> int:
         seq = SepAxiAccessSeq(
@@ -60,7 +67,7 @@ class SepAxiRegDriver:
         )
         await self.test.start_seq(seq)
         if not seq.resp_ok:
-            raise AssertionError(f"{self._DRIVER_TAG} read @0x{addr:08x} not OKAY")
+            raise AssertionError(self._resp_text("read", addr, seq, seq.rdata))
         return seq.rdata
 
     async def _wr(self, addr: int, data: int) -> None:
@@ -85,5 +92,5 @@ class SepAxiRegDriver:
         )
         await self.test.start_seq(seq)
         if not seq.resp_ok:
-            raise AssertionError(f"{self._DRIVER_TAG} 1-byte read @0x{addr:08x} not OKAY")
+            raise AssertionError(self._resp_text("1-byte read", addr, seq, seq.rdata))
         return seq.rdata & 0xFF

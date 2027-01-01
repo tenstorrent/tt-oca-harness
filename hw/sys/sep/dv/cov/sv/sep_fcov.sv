@@ -47690,4 +47690,90 @@ module sep_fcov (
     end
   end
 
+  // sep_multi_master_cg (docs/SEP_FCOV.adoc): the targets at which the CPU
+  // LSU, the SMN inbound master and the Secure DMA have requests in flight
+  // together. The owner writes multi_master_pass = point * 256 + index after
+  // the overlap control and every check of a round or pair passed, holds it two
+  // clocks and writes 0. Point 1: index = target * 4 + SMN direction * 2 + DMA
+  // side; targets 0 sram, 1 crypto (KMAC PREFIX), 2 sys_csr (scratch banks);
+  // direction 0 read, 1 write; side 0 source, 1 destination.
+  localparam logic [55:0] MmaPrefixBase = 56'(KMAC_PREFIX_0__REG_ADDR);
+  localparam logic [55:0] MmaPrefixEnd = 56'(KMAC_PREFIX_10__REG_ADDR) + 56'd4;
+
+  covergroup sep_multi_master_cg with function sample (logic [23:0] pt, logic [7:0] ix);
+    option.per_instance = 1;
+    option.name = "sep_multi_master_cg";
+    // Target, SMN direction and DMA side with requests of all three masters in
+    // flight there.
+    x_target_dir: coverpoint ix[3:0] iff ((pt == 24'd1) && (ix[7:4] == 4'd0)) {
+      bins sram_rd_src = {4'd0};
+      bins sram_rd_dst = {4'd1};
+      bins sram_wr_src = {4'd2};
+      bins sram_wr_dst = {4'd3};
+      bins crypto_rd_src = {4'd4};
+      bins crypto_rd_dst = {4'd5};
+      bins crypto_wr_src = {4'd6};
+      bins crypto_wr_dst = {4'd7};
+      bins sys_csr_rd_src = {4'd8};
+      bins sys_csr_rd_dst = {4'd9};
+      bins sys_csr_wr_src = {4'd10};
+      bins sys_csr_wr_dst = {4'd11};
+    }
+    // Master pair that writes the two halves of one 64-bit SRAM word at once.
+    cp_shared_word: coverpoint ix iff (pt == 24'd2) {
+      bins lsu_si = {8'd0}; bins lsu_dma = {8'd1}; bins si_dma = {8'd2};
+    }
+    // Target of a debug-module write and read inside a running copy.
+    cp_dbg_target: coverpoint ix iff (pt == 24'd3) {
+      bins sram = {8'd0}; bins crypto = {8'd1}; bins sys_csr = {8'd2};
+    }
+  endgroup
+
+  sep_multi_master_cg u_sep_multi_master_cg = new();
+
+  // One-hot target of an address: bit 0 sram, bit 1 crypto, bit 2 sys_csr.
+  function automatic logic [2:0] mma_target(logic [55:0] a);
+    if ((a >= 56'(SramBase)) && (a < 56'(SramEnd))) return 3'b001;
+    if ((a >= MmaPrefixBase) && (a < MmaPrefixEnd)) return 3'b010;
+    if ((a >= 56'(ColdBase)) && (a < 56'(ColdEnd))) return 3'b100;
+    if ((a >= 56'(WarmBase)) && (a < 56'(WarmEnd))) return 3'b100;
+    return 3'b000;
+  endfunction
+
+  int unsigned multi_master_pass = 0;
+  logic        mma_pass_q = 1'b0;
+  int unsigned mma_owner_q = FcovOwnNone;
+  // Accepted requests of the open window per target. Index: 0 read, 1 write.
+  // The owner opens one window per round, so the opening edge clears them.
+  logic [2:0] mma_in_seen[2] = '{default: '0};
+  logic [2:0] mma_dma_seen[2] = '{default: '0};
+  wire        mma_win = (graded_owner == FcovOwnSepFabricAllMasterTrafficRandTest);
+  logic       mma_win_q = 1'b0;
+  wire        mma_rise = (multi_master_pass != 0) && !mma_pass_q;
+  wire [23:0] mma_pt = multi_master_pass[31:8];
+  wire [7:0]  mma_ix = multi_master_pass[7:0];
+  wire        mma_reach = (mma_ix[3:2] != 2'd3) && mma_in_seen[mma_ix[1]][mma_ix[3:2]] &&
+      mma_dma_seen[mma_ix[0]][mma_ix[3:2]];
+  always @(posedge clk_i) begin
+    mma_pass_q <= (multi_master_pass != 0);
+    mma_win_q <= mma_win;
+    if (graded_owner != FcovOwnNone) mma_owner_q <= graded_owner;
+    if (in_reset || (mma_win && !mma_win_q)) begin
+      mma_in_seen <= '{default: '0};
+      mma_dma_seen <= '{default: '0};
+    end else if (mma_win) begin
+      if ((in_req_i.ar_valid === 1'b1) && (in_resp_i.ar_ready === 1'b1))
+        mma_in_seen[0] <= mma_in_seen[0] | mma_target(56'(in_req_i.ar.addr));
+      if ((in_req_i.aw_valid === 1'b1) && (in_resp_i.aw_ready === 1'b1))
+        mma_in_seen[1] <= mma_in_seen[1] | mma_target(56'(in_req_i.aw.addr));
+      if ((dma_req_i.ar_valid === 1'b1) && (dma_resp_i.ar_ready === 1'b1))
+        mma_dma_seen[0] <= mma_dma_seen[0] | mma_target(56'(dma_req_i.ar.addr));
+      if ((dma_req_i.aw_valid === 1'b1) && (dma_resp_i.aw_ready === 1'b1))
+        mma_dma_seen[1] <= mma_dma_seen[1] | mma_target(56'(dma_req_i.aw.addr));
+    end
+    if (mma_rise && (mma_owner_q == FcovOwnSepFabricAllMasterTrafficRandTest) &&
+        ((mma_pt != 24'd1) || mma_reach))
+      u_sep_multi_master_cg.sample(mma_pt, mma_ix);
+  end
+
 endmodule : sep_fcov
