@@ -387,8 +387,8 @@ class SepDmaOps:
             if st.chunk_done and not st.busy:
                 if max_go is not None and go_writes >= max_go:
                     raise AssertionError(
-                        f"DMA{tag}: CHUNK_DONE=1 DONE=0 BUSY=0 after {go_writes} GO writes "
-                        f"(cap {max_go}); {st.fmt()}"
+                        f"FAIL-DMA-TIMEOUT{tag}: CHUNK_DONE=1 DONE=0 BUSY=0 after "
+                        f"{go_writes} GO writes (cap {max_go}); {st.fmt()}"
                     )
                 if w1c_chunk_done:
                     await self.wr(STATUS, ST_CHUNK_DONE)
