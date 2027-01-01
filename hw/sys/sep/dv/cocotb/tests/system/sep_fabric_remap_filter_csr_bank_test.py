@@ -406,10 +406,10 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         """CHK-AP-STEE-RW: AP and STEE output-remap (seeded region) attrs R/W (CSR layer).
 
         After the last write all four words are read again. Then each word is written
-        again with its own value and all four are read after each of these writes, so
-        a write that changes another of the four words fails. The four values are non-zero and differ in
-        the bits that both words of REGION_ATTRS implement, so a copy of one word
-        into another, or a cleared word, cannot read as the value written.
+        again with its own value and all four are read after each of these writes, so a
+        write that changes another of the four words fails. The four values are non-zero
+        and differ in the bits that both words of REGION_ATTRS implement, so a copy of
+        one word into another, or a cleared word, cannot read as the value written.
         """
         c = self.cfg_csr
         common = REMAP_OFFSET_LO_MASK & REMAP_RW_HI_MASK
