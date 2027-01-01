@@ -39,15 +39,17 @@ Checks (each asserts an exact value, so a stuck or X reset net fails):
           [D] samples with ``sep_reset_n`` low; each count must be non-zero.
 
 The leaf runs [A] to [D] three times, one ``wdt_rst_ni`` hold for each of ``WDOG_CTRL``,
-``WDOG_COUNT`` and ``INTR_STATE``. A read that gets no response blocks each later read
-until the ``rst_ni`` pulse of [D], so a hold has one read.
+``WDOG_COUNT`` and ``INTR_STATE``. A read that gets no response stalls each later read
+until the ``rst_ni`` pulse of [D] (``hw/sys/sep/doc/watchdog.adoc:25``), so a hold has
+one read.
 
 Logged, not graded: ``INFO-WDT-RD-IN-RST`` logs, for the register of the hold read while
 ``wdt_rst_ni`` is low, the response code and the data, or ``none`` for both when the
-read timed out (bound: 64 ``clk_wdt_i`` periods). The specification says that such
-a read can receive no response, and that later accesses to these registers then stall
-until the cold reset (``hw/sys/sep/doc/watchdog.adoc:25``). "Can" gives no
-exact expected value, so nothing in it is graded. Before the hold the leaf arms the three registers to
+read timed out (bound: 64 ``clk_wdt_i`` periods). The
+specification lets such a read get no response
+(``hw/sys/sep/doc/watchdog.adoc:25``), so a timeout is legal. It does not state
+the response code or the data of a read that completes, so nothing in it is
+graded. Before the hold the leaf arms the three registers to
 non-reset values with a read-back (``CTRL-WDT-ARM``), so the data of a completed read
 shows whether the reset or the armed value comes back. Control: the
 ``sep_wdt_reset_n`` tap and ``wdt_rst_ni_i`` read 0 after the read
@@ -55,8 +57,8 @@ shows whether the reset or the armed value comes back. Control: the
 
 Environment choices (not from the specification): ``clk_wdt_i`` runs at eight
 ``clk_i`` periods; the settle of ``_SETTLE`` ``clk_i`` cycles after each
-``wdt_rst_ni`` and ``rst_ni`` edge; the 1 ps edge allowance covers the
-simulator resolution.
+``wdt_rst_ni`` edge and after each ``rst_ni`` pulse (``pulse_rst_ni``); the
+1 ps edge allowance covers the simulator resolution.
 
 Scope is SEP-internal reset-input behavior; the WDT-bite -> SMC -> wdt_rst_ni loop
 is SMC DV scope. Run mode: no_cpu with ``+skip_fuse_sense``; the watchdog

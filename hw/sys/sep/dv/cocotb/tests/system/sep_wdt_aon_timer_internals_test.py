@@ -445,11 +445,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
             second,
         )
 
-        # A software load of REFERENCE_COUNTER is not graded. The update crosses a
-        # depth-1 async FIFO that drops an update arriving before the previous one
-        # has crossed, with no error indication, and CntUpdateAccepted_A is compiled
-        # out by COMMON_CELLS_ASSERTS_OFF; with clk_i at 1.25 ns and clk_ref_i at
-        # 10 ns the loss is silent.
+        # This leaf does not load REFERENCE_COUNTER; sep_timer_clock_contract_test
+        # grades the load (CHK-REFCNT-WRITE, CHK-REFCNT-SPACED).
 
     async def _timed_read(self, addr: int) -> tuple[int, int, int]:
         """Read ``addr``; return the value and the simulation times (ps) of issue and response."""
@@ -1544,8 +1541,10 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         ``WDOG_COUNT``, ``INTR_STATE``, the bite request and the bark line (tap
         ``wdt_bark_probe_o``). It then logs the clear sequence: the watchdog
         disabled, a write of 1 to the bark bit, ``INTR_STATE`` and the request,
-        and the request after a ``wdt_rst_ni_i`` pulse. Nothing here is graded;
-        a setup read that differs fails the leaf as a precondition.
+        and the request after a ``wdt_rst_ni_i`` pulse. The logged values are not
+        graded, except that the bite request must read 1 before the pulse
+        (CTRL-WDT-BITE-REACH). A setup read that differs fails the leaf as a
+        precondition.
         """
         tag = "INFO-WDT-COUNT-WRAP"
         dut = cocotb.top

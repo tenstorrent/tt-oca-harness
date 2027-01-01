@@ -103,8 +103,8 @@ Expected values come from the register description (generated register
 metadata), the written values and the timer text below, never from a DUT read.
 The timer core runs on ``clk_wdt_i``: "``clk_wdt_i`` | Watchdog timer clock. The
 watchdog register interface uses ``clk_i``, with clock-domain crossings to the
-timer core." (``hw/sys/sep/doc/clk_rst.adoc:25-26``) and "a dedicated watchdog
-clock input (``clk_wdt_i``) ... for the always-on timer domain"
+timer core." (``hw/sys/sep/doc/clk_rst.adoc:25-26``), and the timer domain uses
+"the dedicated watchdog clock (``clk_wdt_i``)"
 (``hw/sys/sep/doc/watchdog.adoc:23``). The OpenTitan ``aon_timer`` README
 gives the count unit: "Once the timer is enabled, it increments on every tick
 of the AON clock." (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:52``, the
