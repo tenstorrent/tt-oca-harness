@@ -130,7 +130,8 @@ class sep_clock_gate_control_test(sep_base_test):
         # a write has no effect (doc/trm/src/memory_map.adoc, Responses Inside a
         # Window; hw/sys/sep/regs/include/sep_memory_map.rdl:16), so the response
         # of that write is OKAY too. The leaf logs both, and the ``s_axi``
-        # scoreboard fails the leaf on a response other than OKAY.
+        # scoreboard or protocol checker fails the leaf on a response other
+        # than OKAY.
         # The pka_cg_enable readback below grades the field after both writes.
         # CTRL-CG-ALLONES-WR-LANDED requires each write to reach the register
         # block: one AW handshake on the system-CSR AXI-Lite port (PR-CSR) at
