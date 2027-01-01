@@ -65,14 +65,18 @@ Checkers:
                   write; every write response arrives, the 16 timeout writes
                   included, and the response of the read of ``TIMEOUT_CLEAR``
                   and of ``TIMEOUT_MODE``.
-  CHK-CC-TIMEOUT-INTR ``TIMEOUT_INTERRUPT[0]`` after the 16 timeout writes
-                  equals its RDL reset 0 (``R``, "timeout interrupt status not
-                  yet implemented";
+  CHK-CC-TIMEOUT-INTR ``TIMEOUT_INTERRUPT[0]`` after each of the 16 timeout
+                  writes equals its RDL reset 0 (``R``, "timeout interrupt
+                  status not yet implemented";
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:116``).
+                  At least one write to each register carries a 1 to bit 0
+                  (CTRL-MISSING CC-TIMEOUT-ONE otherwise).
   CHK-CC-FIELDS   the field bits of each register above after each write of
-                  the field-vector leg, against the write model. Each line
-                  logs the response of its write (``resp=``), so an inert
-                  write is shown to have arrived.
+                  the field-vector leg, against the write model: first the
+                  written register, then the other registers of the leg, so a
+                  write that also lands in one of them fails. Each line logs
+                  the response of its write (``resp=``), so an inert write is
+                  shown to have arrived.
   Each graded readback and response prints its own ``CHK-<name> PASS`` line.
   CHK-SCR-SHAPE   the low word of each written scratch register (64-bit
                   readback, and ``scratch_cold_probe_o`` for the cold bank);
@@ -106,6 +110,8 @@ Checkers:
   CHK-SCR-BYTE    each 1-byte read of a warm scratch register at offsets 1
                   and 3 against that byte of the written word, and the
                   64-bit readback after them against the written word.
+                  CTRL-READ-BYTE-AR shows each read at the master port with
+                  AxSIZE 0.
 Controls (not counted): CTRL-NMI-STORE (the vector stores each write before the
 lock; at least 4 of these writes drive bit 0 to 1 and at least 4 drive non-zero
 bits 63:32), CTRL-SCR-NEIGHBOUR, CTRL-CC-FIELDS-BASE (the status registers read
@@ -124,7 +130,7 @@ from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_edge_timer import SepPinEdgeCounter
 from env.sep_fcov_gate import close_graded_window, open_graded_window
-from env.sep_field_compare import field_compare
+from env.sep_field_compare import FieldCompare, field_compare
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, RegBlock
@@ -146,8 +152,6 @@ NMI_RSVD0 = SEP_CPU_CTRL.field_mask("SEP_NMI_VEC", "rsvd")
 NMI_RESET = SEP_CPU_CTRL.reset("SEP_NMI_VEC")
 NMI_LOCK = SEP_CPU_CTRL.addr("SEP_NMI_VEC_LOCK")
 LOCK_FIELD = SEP_CPU_CTRL.field_mask("SEP_NMI_VEC_LOCK", "lock")
-TIMEOUT_CLEAR = SEP_CPU_CTRL.addr("TIMEOUT_CLEAR")
-TIMEOUT_MODE = SEP_CPU_CTRL.addr("TIMEOUT_MODE")
 TIMEOUT_INTERRUPT = SEP_CPU_CTRL.addr("TIMEOUT_INTERRUPT")
 TI_FIELD = SEP_CPU_CTRL.field_mask("TIMEOUT_INTERRUPT", "reserved")
 TI_RESET = SEP_CPU_CTRL.reset("TIMEOUT_INTERRUPT") & TI_FIELD
@@ -187,6 +191,8 @@ W1P_REGS = ("DMA_BUS_ERR_CLEAR", "PERIPH_BUS_ERR_CLEAR")
 RO_STATUS_REGS = ("TIMEOUT_INTERRUPT", "DMA_BUS_ERR_STATUS", "PERIPH_BUS_ERR_STATUS")
 WO_REGS = ("TIMEOUT_CLEAR", "TIMEOUT_MODE")
 KM_WIPE = "KM_WIPE_CTRL"
+# The registers of the field-vector leg's write model.
+CC_REGS = (*RW_FIELD_REGS, *LOCK_REGS, KM_WIPE, *W1P_REGS, *RO_STATUS_REGS)
 SCR_META = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_COLD")
 SCR_FIELD = SCR_META.field_mask("SCRATCH_0_", "data")
 SCR_RESET = SCR_META.reset("SCRATCH_0_") & SCR_FIELD
@@ -216,15 +222,6 @@ REFCNT_ALLOW = 2  # clk_ref_i edges a read may differ from the edge count
 REFCNT_LAND = 8 + REFCNT_ALLOW
 REFCNT_POLL = 400  # bound on the poll reads of one REFERENCE_COUNTER write
 BYTE_OFFSETS = (1, 3)  # byte offsets of the scratch byte reads
-
-
-def _lane_value(value: int, lane: str) -> int:
-    """The 64-bit image a lane write puts on the register (other bits untouched)."""
-    if lane == "64":
-        return value & M64
-    if lane == "lo":
-        return value & M32
-    return value & (M32 << 32)
 
 
 class _Cfg:
@@ -275,7 +272,7 @@ class _Cfg:
         # SEP_NMI_VEC after the lock: at least 4 writes on the 64-bit lane or the
         # low half; bits 63:32 non-zero in at least 4 on a lane that carries
         # them. The low word is drawn against the stored vector when the leaf
-        # runs, so it always differs in bits 31:1 (``nmi_post_lo``).
+        # runs, so it always differs in bits 31:1.
         rng.shuffle(idx)
         low_lane = set(idx[:4])
         rng.shuffle(idx)
@@ -299,12 +296,17 @@ class _Cfg:
         self.rw_lane = {n: (rng.choice(LOW_LANES), rng.choice(LOW_LANES)) for n in RW_FIELD_REGS}
         self.lock0_lane = {n: rng.choice(LOW_LANES) for n in LOCK_REGS}
 
-        # TIMEOUT_CLEAR / TIMEOUT_MODE: 8 values each, one all-ones.
+        # TIMEOUT_CLEAR / TIMEOUT_MODE: 8 values each, one all-ones on a lane that
+        # reaches bit 0.
         self.timeout = {}
-        for name in ("TIMEOUT_CLEAR", "TIMEOUT_MODE"):
+        for name in WO_REGS:
             vals = [rand64() for _ in range(N_WRITES)]
-            vals[rng.randrange(N_WRITES)] = M64
-            self.timeout[name] = [(v, rng.choice(LANES)) for v in vals]
+            ones = rng.randrange(N_WRITES)
+            vals[ones] = M64
+            lanes = [rng.choice(LANES) for _ in vals]
+            if lanes[ones] not in LOW_LANES:
+                lanes[ones] = "lo"
+            self.timeout[name] = list(zip(vals, lanes))
 
         # Status registers: random upper bits of the complement write and a
         # lane that reaches bit 0.
@@ -582,23 +584,38 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     async def _timeout_and_status(self) -> None:
         cfg = self.tcfg
         n_before = self.responses
+        ones = dict.fromkeys(WO_REGS, 0)
         open_graded_window(TEST, self.logger)
-        for name, addr in (("TIMEOUT_CLEAR", TIMEOUT_CLEAR), ("TIMEOUT_MODE", TIMEOUT_MODE)):
-            for v, lane in cfg.timeout[name]:
+        for name in WO_REGS:
+            addr, field = SEP_CPU_CTRL.addr(name), SEP_CPU_CTRL.mask_all(name)
+            for i, (v, lane) in enumerate(cfg.timeout[name]):
                 resp = await self._write(addr, v, lane, tolerant=True)
                 self.logger.info(
                     "INFO-CC-WR-RESP reg=%s wdata=0x%016x lane=%s resp=%d", name, v, lane, resp
                 )
+                ones[name] += int(lane in LOW_LANES and v & field != 0)
+                fc = field_compare(await self._read64(TIMEOUT_INTERRUPT), TI_RESET, TI_FIELD)
+                line = (
+                    f"reg=TIMEOUT_INTERRUPT after {name} write={i} wdata=0x{v:016x} "
+                    f"lane={lane} {fc.fields()}"
+                )
+                assert fc.ok, f"CHK-CC-TIMEOUT-INTR FAIL: {line}"
+                self.logger.info("CHK-CC-TIMEOUT-INTR PASS: %s", line)
         close_graded_window(self.logger)
         n_timeout = self.responses - n_before
         assert n_timeout == 2 * N_WRITES, (
             f"CHK-CC-INERT FAIL: timeout writes responses={n_timeout}/{2 * N_WRITES}"
         )
-        ti = await self._read64(TIMEOUT_INTERRUPT)
-        fc = field_compare(ti, TI_RESET, TI_FIELD)
-        line = f"reg=TIMEOUT_INTERRUPT after TIMEOUT_CLEAR and TIMEOUT_MODE writes {fc.fields()}"
-        assert fc.ok, f"CHK-CC-TIMEOUT-INTR FAIL: {line}"
-        self.logger.info("CHK-CC-TIMEOUT-INTR PASS: %s", line)
+        counts = " ".join(f"{name}_bit0_ones={n}" for name, n in ones.items())
+        assert min(ones.values()) >= 1, (
+            f"CTRL-MISSING CC-TIMEOUT-ONE: {counts}, at least 1 of each is needed"
+        )
+        self.logger.info(
+            "CHK-CC-TIMEOUT-INTR PASS: reg=TIMEOUT_INTERRUPT reads 0x%x after each of %d writes %s",
+            TI_RESET,
+            n_timeout,
+            counts,
+        )
 
         # Step 9: status registers.
         base: dict[str, int] = {}
@@ -639,21 +656,49 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- field-vector leg -----------------------------------------------------
 
-    def _fields_check(self, name: str, step: str, got: int, exp: int, resp: int) -> None:
-        field = SEP_CPU_CTRL.mask_all(name) & M32
-        fc = field_compare(got, exp & field, field)
+    async def _fields_read(self, name: str) -> FieldCompare:
+        """Read ``name`` and compare its field bits with the write model."""
+        got = await self._read64(SEP_CPU_CTRL.addr(name))
+        return field_compare(got, self.cc_model[name], SEP_CPU_CTRL.mask_all(name) & M32)
+
+    async def _fields_check(self, name: str, step: str, exp: int, resp: int) -> None:
+        """Grade ``name`` after a write to it, then every other register of the leg.
+
+        The sweep runs after each write, because a later write of 0 can clear a
+        wrong landing of an earlier write of 1.
+        """
+        self.cc_model[name] = exp
+        fc = await self._fields_read(name)
         line = f"reg={name} step={step} resp={resp} {fc.fields()}"
         assert fc.ok, f"CHK-CC-FIELDS FAIL: {line}"
         self.logger.info("CHK-CC-FIELDS PASS: %s", line)
         self.cc_fields += 1
+        seen = []
+        for other in CC_REGS:
+            if other == name:
+                continue
+            fc = await self._fields_read(other)
+            assert fc.ok, (
+                f"CHK-CC-FIELDS FAIL: reg={other} step=sweep after={name}/{step} {fc.fields()}"
+            )
+            seen.append(f"{other}=0x{fc.got & fc.mask:x}")
+        self.logger.info(
+            "CHK-CC-FIELDS PASS: step=sweep after=%s/%s unchanged=%d %s",
+            name,
+            step,
+            len(seen),
+            " ".join(seen),
+        )
+        self.cc_sweep += len(seen)
 
     async def _fields_step(self, name: str, step: str, value: int, lane: str, exp: int) -> None:
         resp = await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
-        self._fields_check(name, step, await self._read64(SEP_CPU_CTRL.addr(name)), exp, resp)
+        await self._fields_check(name, step, exp, resp)
 
     async def _field_vectors(self) -> None:
         """Write 1, hold under a high-half write, write 0, hold again; locks, W1P, RO, WO."""
         cfg = self.tcfg
+        self.cc_model = {name: SEP_CPU_CTRL.reset(name) for name in CC_REGS}
         for name in RO_STATUS_REGS:
             got = await self._read64(SEP_CPU_CTRL.addr(name))
             field = SEP_CPU_CTRL.mask_all(name) & M32
@@ -676,21 +721,26 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             await self._fields_step(name, "write1/64", M64, "64", 0)
             await self._fields_step(name, "hold0/hi", M64, "hi", 0)
         for name in RO_STATUS_REGS:
-            addr = SEP_CPU_CTRL.addr(name)
-            resp = await self._write(addr, M64, "64", tolerant=True)
+            resp = await self._write(SEP_CPU_CTRL.addr(name), M64, "64", tolerant=True)
             self.logger.info(
                 "INFO-CC-WR-RESP reg=%s wdata=0x%016x lane=64 resp=%d", name, M64, resp
             )
-            self._fields_check(
-                name, "write1/64", await self._read64(addr), SEP_CPU_CTRL.reset(name), resp
-            )
+            await self._fields_check(name, "write1/64", SEP_CPU_CTRL.reset(name), resp)
         close_graded_window(self.logger)
         n_exp = 4 * len(RW_FIELD_REGS) + len(LOCK_REGS) + 1 + 2 * len(W1P_REGS)
         n_exp += len(RO_STATUS_REGS)
         assert self.cc_fields == n_exp, (
             f"CHK-CC-FIELDS FAIL: {self.cc_fields} register checks, expected {n_exp}"
         )
-        self.logger.info("CHK-CC-FIELDS PASS: field-vector checks=%d", self.cc_fields)
+        n_sweep = n_exp * (len(CC_REGS) - 1)
+        assert self.cc_sweep == n_sweep, (
+            f"CHK-CC-FIELDS FAIL: {self.cc_sweep} sweep checks, expected {n_sweep}"
+        )
+        self.logger.info(
+            "CHK-CC-FIELDS PASS: field-vector checks=%d sweep checks=%d",
+            self.cc_fields,
+            self.cc_sweep,
+        )
         n_wo = 0
         for name in WO_REGS:
             seq = SepAxiAccessSeq(
@@ -953,6 +1003,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         self.responses = 0
         self.scr_shape_lines = 0
         self.cc_fields = 0
+        self.cc_sweep = 0
         self.logger.info("INFO-DRAW ver=%s", " ".join(f"0x{v:016x}/{lane}" for v, lane in cfg.ver))
         self.logger.info(
             "INFO-DRAW nmi_pre=%s", " ".join(f"0x{v:016x}/{lane}" for v, lane in cfg.nmi_pre)

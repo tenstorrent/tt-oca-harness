@@ -361,8 +361,9 @@ class SepFabricCsrBank(SepAxiRegDriver):
         return before, after, resp
 
     async def bank_field_walk(self) -> tuple[int, list[str]]:
-        """Write an index-derived pattern into every R/W word of every bank entry,
-        then read all of them back.
+        """Write an index-derived pattern into every R/W word of every alias-remap
+        region and of every inbound and outbound filter entry, then read all of
+        them back.
 
         Each filter entry and remap region is an independent rule with its own
         storage, and the per-group sweep writes one entry per group per seed. That

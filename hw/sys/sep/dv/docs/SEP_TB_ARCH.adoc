@@ -1089,8 +1089,9 @@ Observation probe groups:
   `sep_outbound_contention_rand_test` (the AW and B handshakes of each DMA
   job, of each phase and of the run for CHK-B-COUNT, and `b_to_dma` of
   CHK-RESP-ROUTE), `sep_dma_no_bytes_left_start_test` (no AR or AW of a
-  refused start, and the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
-  CHK-DMA-NBL-HASH-CONT), `sep_fabric_all_master_traffic_rand_test` and its
+  refused start, the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
+  CHK-DMA-NBL-HASH-CONT, the WSTRB of each continuation beat, and the AW count
+  of its controls), `sep_fabric_all_master_traffic_rand_test` and its
   `_sba` entry (the AR, AW, W and B handshakes, addresses and AxLEN of each
   copy for CHK-MM-RESP, the W beats of CHK-MM-DMA and the word range of its
   register reads, the open DMA requests of CTRL-MM-OVERLAP, and in the main
@@ -1187,7 +1188,8 @@ Observation probe groups:
   FIFO of EDN (`sfifo_rescmd_depth` and `sfifo_gencmd_depth` in
   `u_edn.u_edn_core` of the DRBG). Read-only; no force. Users: the controls
   CTRL-EDN-FIFO-PRECLEAR and CTRL-EDN-FIFO-CLEARED of
-  `sep_drbg_fatal_err_inject_rand_test`.
+  `sep_drbg_fatal_err_inject_rand_test`, and CHK-SEGMENTATION of
+  `sep_drbg_gen_segmentation_test` (the `GENERATE_CMD` level).
 * ESRC lane 0 sample-clock probe (`esrc_sample_clk_lane0_o`): the sample clock
   of lane 0 after the source mux and the ripple divider
   (`u_generator_complex.u_sampler_clocks.sample_clk_o[0]`). Its period against
@@ -1244,7 +1246,8 @@ Observation probe groups:
   `sep_rom_entropy_health_fail_terminal_test` (CTRL-NOISE-ZERO-WHOLE-RUN), the
   stall report of `sep_base_test` (log only), and
   `SepDrbgScoreboard`, which compares it with the `RING_OSC_ENABLE.ENABLE`
-  readback twice in every entropy bring-up, with the generators off (0) and on
+  readback twice in `bring_up_entropy`, `drbg_bring_up` and
+  `sep_crypto_edn_round_robin_grant_test`, with the generators off (0) and on
   (0xFFF), and once, with the generators off, in the recovery of
   `sep_trng_reset_recovery_test` (CHK-CHK1-RO-ENABLE).
 * PIC read-data probe (`pic_rd_data_probe_o`): `picm_rd_data` of the VeeR

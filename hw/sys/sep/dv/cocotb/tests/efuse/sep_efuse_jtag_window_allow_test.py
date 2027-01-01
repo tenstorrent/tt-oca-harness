@@ -28,10 +28,12 @@ RDL reset value (CHK-JTAG-SHIM-ALLOW-DATA;
 Only the ``EFUSE_SHIM_SIZE`` bytes of the shim window reach the shim
 (``hw/sys/sep/doc/memory_map.adoc:164-168``; ``hw/ip/efuse/doc/interface.adoc:56-59``:
 the wrapper merges JTAG accesses to the shim window). JTAG writes of the complement of
-the shim register value to the page words above and to 8-byte-aligned addresses outside
-the page and the shim window leave the JTAG read-back of ``EFUSE_BANK_INIT_TIME``
-unchanged (CHK-JTAG-OUTSIDE-NO-SHIM). The shim decodes address bits [2:0], so a write
-that reached it at an 8-byte-aligned one of these addresses would land on that register.
+the shim register value to the page words above and to addresses outside the page and
+the shim window leave the JTAG read-back of ``EFUSE_BANK_INIT_TIME`` unchanged
+(CHK-JTAG-OUTSIDE-NO-SHIM). The shim decodes address bits [2:0], so a write that reached
+it at an 8-byte-aligned one of these addresses would land on that register. The first
+word above the shim window is not 8-byte aligned and the shim has no register there, so
+only the response and the read data below show a window that is too wide.
 Each JTAG read outside the page and the shim window answers SLVERR with read data
 ``0xBADCAB1E`` and each JTAG write there answers SLVERR (CHK-JTAG-OUTSIDE-RESP;
 ``hw/sys/sep/doc/otp_fuse_controller.adoc:46-50``: the wrapper answers any other JTAG
@@ -108,9 +110,10 @@ _SHIM_RESET = _SHIM.reset(_SHIM_REG)
 # A value other than the reset value and 0, inside the field.
 _SHIM_WDATA = (_SHIM_RESET << 1) & _SHIM.mask_all(_SHIM_REG)
 _SHIM_HI = _SHIM_ADDR + sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE")
-# 8-byte-aligned addresses outside the page and the shim window: below the page, the
-# first above it, the first above the shim window, and the last of the 32-bit space.
-_OUTSIDE = (_PAGE_LO - 8, _PAGE_HI, (_SHIM_HI + 7) & ~7, (1 << 32) - 8)
+# Addresses outside the page and the shim window: below the page, the first above it, the
+# first word and the first 8-byte-aligned word above the shim window, and the last
+# 8-byte-aligned word of the 32-bit space.
+_OUTSIDE = (_PAGE_LO - 8, _PAGE_HI, _SHIM_HI, (_SHIM_HI + 7) & ~7, (1 << 32) - 8)
 _M32 = 0xFFFF_FFFF
 _MAX_SENSE_CYCLES = 20_000
 # The wrapper answers a JTAG access outside the page and the shim window with

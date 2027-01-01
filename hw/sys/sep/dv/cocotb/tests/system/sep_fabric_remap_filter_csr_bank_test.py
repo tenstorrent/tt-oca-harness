@@ -35,7 +35,8 @@ not prove remap translation or outbound-filter drop.
 First, while every remap region is at its RDL reset (valid 0), each REGION_ATTRS
 lo word of the 16 alias, 16 AP and 16 STEE regions takes a drawn value, a 1-byte
 read at byte offset 1 returns byte 1 of that value, the 32-bit readback returns
-the value, and the word is written back to its pre-write value (CHK-REMAP-BYTE).
+the value, and the word is written back to its pre-write value (CHK-REMAP-BYTE;
+CTRL-READ-BYTE-AR shows each read at the master port with AxSIZE 0).
 After the field sweep, inbound filter entry 0 FILTER_CONFIG src_id bit 1 is
 written to 1 and then to 0, the other RW fields kept, and each readback returns
 the written RW fields (CHK-INFILT-SRCID).
@@ -419,7 +420,11 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         )
 
     async def _chk_filter_cfg_and_ro(self) -> None:
-        """CHK-INFILT-CFG + CHK-OUTFILT-CFG + CHK-RO on the seeded fields entry (not locked)."""
+        """CHK-INFILT-CFG + CHK-OUTFILT-CFG + CHK-RO on the seeded fields entry (not locked).
+
+        The R/W fields take the drawn word and then its complement, so each field bit
+        stores a 1 and a 0 whatever value the seed draws for it.
+        """
         c = self.cfg_csr
         for name, base, entry in (
             ("INFILT", INFILT_BASE, c.infilt_fields_entry),
@@ -443,16 +448,31 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             assert dbw == DBW_RO_VAL, (
                 f"{chk} FAIL: e{entry} data_bus_width read {dbw} != {DBW_RO_VAL}"
             )
+            _, inv, rb2 = await self.fab.rw_changed(
+                cfg_lo, wrote ^ FILTER_CFG_LO_FIELDS, FILTER_CFG_LO_FIELDS
+            )
+            assert rb2 & FILTER_RW_MASK == inv, (
+                f"{chk} FAIL: e{entry} FILTER_CONFIG complement: wrote 0x{inv:08x}, "
+                f"read 0x{rb2 & FILTER_RW_MASK:08x}"
+            )
+            dbw2 = (rb2 >> DBW_LSB) & DBW_MASK
+            assert dbw2 == DBW_RO_VAL, (
+                f"{chk} FAIL: e{entry} data_bus_width after the complement read {dbw2} "
+                f"!= {DBW_RO_VAL}"
+            )
             self.logger.info(
-                "%s PASS: e%d FILTER_CONFIG 0x%08x->0x%08x, RW fields "
-                "(rd/wr/ns/burst/src_id/group_id) read back the written 0x%08x and "
-                "changed from the pre-write value; data_bus_width %d",
+                "%s PASS: e%d FILTER_CONFIG 0x%08x->0x%08x->0x%08x, RW fields "
+                "(rd/wr/en/ns/burst/src_id/group_id) read back the written 0x%08x and "
+                "its complement 0x%08x; data_bus_width %d, %d",
                 chk,
                 entry,
                 pre,
                 rb,
+                rb2,
                 wrote,
+                inv,
                 dbw,
+                dbw2,
             )
             await self._chk_ro(name, entry, cfg_lo)
         self.logger.info("CHK-RO PASS: data_bus_width reads 3 and ignores writes (both filters)")
@@ -524,6 +544,16 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         gmask = (1 << F_GROUP_ID_WIDTH) - 1
         await self.fab._wr(cfg_lo, before)
         restored = await self.fab.read32(cfg_lo)
+        line = (
+            f"{name} e{entry} pass={tag} wrote=0x{before:08x} "
+            f"read=0x{restored:08x} field_mask=0x{FILTER_CFG_LO_FIELDS:08x}"
+        )
+        # Same text as SepChkLog.ctrl(): the later legs see the entry as the
+        # CFG check left it, so a missing restore fails the leaf.
+        if (restored & FILTER_CFG_LO_FIELDS) != (before & FILTER_CFG_LO_FIELDS):
+            self.logger.error("CTRL-MISSING RO-RESTORE: %s", line)
+            raise AssertionError(f"CTRL-MISSING RO-RESTORE: {line}")
+        self.logger.info("CTRL-RO-RESTORE seen: %s", line)
         if restored != before:
             raise AssertionError(
                 f"CHK-RO FAIL: {name} e{entry} pass={tag} FILTER_CONFIG restore wrote "
@@ -545,16 +575,6 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             (wrote >> F_GROUP_ID_LSB) & gmask,
             (word >> F_GROUP_ID_LSB) & gmask,
         )
-        line = (
-            f"{name} e{entry} pass={tag} wrote=0x{before:08x} "
-            f"read=0x{restored:08x} field_mask=0x{FILTER_CFG_LO_FIELDS:08x}"
-        )
-        # Same text as SepChkLog.ctrl(): the later legs see the entry as the
-        # CFG check left it, so a missing restore fails the leaf.
-        if (restored & FILTER_CFG_LO_FIELDS) != (before & FILTER_CFG_LO_FIELDS):
-            self.logger.error("CTRL-MISSING RO-RESTORE: %s", line)
-            raise AssertionError(f"CTRL-MISSING RO-RESTORE: {line}")
-        self.logger.info("CTRL-RO-RESTORE seen: %s", line)
 
     async def _chk_woset(self) -> None:
         """CHK-VALID-RW + CHK-WOSET on region/entry 1 (woset locks are permanent -> last).
@@ -832,12 +852,16 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             got = await self.fab.read32(a) | (await self.fab.read32(a + 4) << 32)
             if got != REMAP_ATTRS_RESET:
                 guard.append(f"{name} r{r} REGION_ATTRS 0x{got:016x} != 0x{REMAP_ATTRS_RESET:016x}")
+        smu_base_reg = SEP_CPU_CTRL.addr("SMU_GLOBAL_BASE_ADDR")
         smu = (
-            await self.fab.read32(SEP_CPU_CTRL.addr("SMU_GLOBAL_BASE_ADDR")),
+            await self.fab.read32(smu_base_reg) | (await self.fab.read32(smu_base_reg + 4) << 32),
             await self.fab.read32(SEP_CPU_CTRL.addr("SMU_REGION_SIZE")),
         )
-        if smu != (SMU_BASE & 0xFFFF_FFFF, SMU_SIZE & 0xFFFF_FFFF):
-            guard.append(f"SMU base/size 0x{smu[0]:08x}/0x{smu[1]:08x} != RDL reset")
+        if smu != (SMU_BASE, SMU_SIZE & 0xFFFF_FFFF):
+            guard.append(
+                f"SMU base/size 0x{smu[0]:016x}/0x{smu[1]:08x} != RDL reset "
+                f"0x{SMU_BASE:016x}/0x{SMU_SIZE & 0xFFFF_FFFF:08x}"
+            )
         assert not guard, "GUARD-ONEBEAT FAIL: " + "; ".join(guard)
 
         outf = SepFilterBank(self, "out")
@@ -859,11 +883,12 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
         assert on == 1, f"GUARD-ONEBEAT FAIL: smn_outbound_rd_addr_data_i={on}, expected 1"
         self.logger.info(
             "GUARD-ONEBEAT PASS: AP r%d and STEE r%d REGION_ATTRS = RDL reset 0x%016x, SMU "
-            "pair at RDL reset, outbound pair e%d/e%d over the 56-bit range, SMC fuse "
-            "sense done after %d reads, smn_outbound_rd_addr_data_i=%d",
+            "base/size 0x%016x/0x%08x at RDL reset, outbound pair e%d/e%d over the 56-bit "
+            "range, SMC fuse sense done after %d reads, smn_outbound_rd_addr_data_i=%d",
             ap_r,
             stee_r,
             REMAP_ATTRS_RESET,
+            *smu,
             pair[0],
             pair[1],
             n,

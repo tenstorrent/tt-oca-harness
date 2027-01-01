@@ -45,9 +45,10 @@ host then writes SW_RESET_N.trng to 0, so the clear starts with words queued
 and a DATA read presented. CTRL-TRNG-POOL-CLEAR-STIM: the wait seen, the clear
 seen within the bound, ARVALID 1 and ARREADY 0 at the pool AR port in the first
 clock of the clear, and more words queued before the reads than pool AR
-handshakes before the clear. CHK-TRNG-POOL-CLEAR-AR: every held read answers
-OKAY or SLVERR, and each read accepted at or after the clear, at least one,
-answers SLVERR (trng.adoc:182-185, entropy_pool.adoc:31-33).
+handshakes before the clear. CHK-TRNG-POOL-CLEAR-AR: each read accepted before
+the reset write answers OKAY, except the last one, which the clear can meet and
+which answers OKAY or SLVERR; each read accepted at or after the clear, at least
+one, answers SLVERR (trng.adoc:182-185, entropy_pool.adoc:31-33).
 INFO-TRNG-POOL-CLEAR-AR-DATA logs the read data of each SLVERR; no text states it.
 CHK-TRNG-POOL-CLEAR: inside the reset STATUS is OKAY with level 0 and DATA returns
 SLVERR, and after the release (EDN at its reset, so no refill) the same. The consumers stay held and
@@ -1323,11 +1324,14 @@ class sep_trng_reset_recovery_test(sep_base_test):
         okay = [d for r, d, t in reads if not t and r == RESP_OKAY]
         slverr = [d for r, d, t in reads if not t and r == RESP_SLVERR]
         timed_out = sum(t for _r, _d, t in reads)
-        after = [("timeout" if t else r) for r, _d, t in reads[before:]]
+        codes = [("timeout" if t else r) for r, _d, t in reads]
+        # The pool answers one read at a time, so the clear can meet only the last
+        # read it accepted before the reset write.
+        queued, after = codes[: max(0, before - 1)], codes[before:]
         self.logger.info(
             "INFO-TRNG-POOL-CLEAR-AR-RESP ids=%s resp=%s chk=CHK-TRNG-POOL-CLEAR-AR",
             hr.ids,
-            [("timeout" if t else r) for r, _d, t in reads],
+            codes,
         )
         self.logger.info(
             "INFO-TRNG-POOL-CLEAR-AR-DATA slverr_rdata=%s",
@@ -1337,12 +1341,16 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "CHK-TRNG-POOL-CLEAR-AR",
             timed_out == 0
             and len(okay) + len(slverr) == n
+            and len(queued) >= 1
+            and all(r == RESP_OKAY for r in queued)
             and len(after) >= 1
             and all(r == RESP_SLVERR for r in after),
             f"{n} held DATA reads: {len(okay)} OKAY, {len(slverr)} SLVERR, {timed_out} "
-            f"timed out; {before} accepted before the SW_RESET_N write, {len(after)} after it "
-            f"with responses {after}; expected every read answered and SLVERR ({RESP_SLVERR}) "
-            f"on each read after the write, at least one",
+            f"timed out; {before} accepted before the SW_RESET_N write, all but the last with "
+            f"responses {queued}, {len(after)} after it with responses {after}; expected every "
+            f"read answered, OKAY ({RESP_OKAY}) on each read before the last one accepted before "
+            f"the write, at least one, and SLVERR ({RESP_SLVERR}) on each read after the write, "
+            f"at least one",
         )
         self._grade_all(
             [

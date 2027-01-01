@@ -394,7 +394,7 @@ class SepKmac(SepAxiRegDriver):
             )
             await self.test.start_seq(seq)
             if not seq.resp_ok:
-                raise AssertionError(f"KMAC partial MSG_FIFO write ({rem}B) not OKAY")
+                raise AssertionError(self._resp_text("partial write", KMAC_MSG_FIFO, seq, val))
 
     async def run_family(
         self, cfg: "SepKmacCfg", *, tag: str = "", hold: bool = False

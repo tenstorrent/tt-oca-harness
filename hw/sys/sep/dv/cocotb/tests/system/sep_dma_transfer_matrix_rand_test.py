@@ -193,6 +193,18 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       drawn 2 to 16 bytes: image, beat counts, addresses and
                       WSTRB equal the model, n-1 CHUNK_DONE rises, n-1
                       stop reads and n GO writes; the Leg A checks follow.
+  CHK-DMA-CHUNK1-W4   width 4 with CHUNK_DATA_SIZE 1 and TOTAL_DATA_SIZE 8, both
+                      sides incrementing with WRAP=0: the first AR and AW after
+                      the second GO write are at the source and destination
+                      address plus 4, destination byte 0 holds source byte 0,
+                      bytes 1 to 3 keep the sentinel, and ERROR=0 and
+                      ERROR_CODE=0 (``dma.adoc:103``: the next chunk starts at
+                      the next multiple of the width, the bytes in between are
+                      not copied and no error reports this). Each started chunk
+                      ends in CHUNK_DONE, DONE or ERROR (``dma.adoc``, Completion
+                      Reporting; ``secure_dma.rdl``, STATUS), so a run that
+                      reaches its poll bound fails; the bound is a testbench
+                      choice.
   CHK-DMA-RW1C        per Leg D continuation stop and at the block-stop stop:
                       a STATUS write of 0,
                       answered OKAY, leaves CHUNK_DONE 1 and a write of
@@ -319,8 +331,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       with all strobes clear completes with OKAY, sends no
                       request and latches no fault).
 
-Logged only (no stated value): INFO-DMA-CHUNK1-W4 (width 4 with
-CHUNK_DATA_SIZE 1), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT)
+Logged only (no stated value): INFO-DMA-CHUNK1-W4 (the GO writes, the end
+state, the WSTRB and the last destination word of the CHK-DMA-CHUNK1-W4
+run), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT)
 and INFO-DMA-BEAT-HOLD (a DMA read whose response the outbound
 responder holds for 20000 clocks). A run with the re-GO rule (the short last
 chunk, the large copy and these logged runs) that has not ended after its GO
@@ -1525,6 +1538,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         "CHK-DMA-ALIAS-FORM",
         "CHK-DMA-ALIAS-REBASE",
         "CHK-DMA-CHUNK1",
+        "CHK-DMA-CHUNK1-W4",
         "CHK-DMA-NOGO",
         "CHK-DMA-RANGE-COPY",
         "CHK-DMA-FIXED-CHUNK",
@@ -1637,7 +1651,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await self._leg_d_cont(plan)
             await self._nogo(plan)
             await self._range_copy(plan)
-            await self._info_chunk1_w4(plan)
+            await self._chunk1_w4(plan)
             await self._info_baselim_copy(plan)
             await self._short_last_chunk(plan)
             await self._csr64(plan)
@@ -4064,11 +4078,11 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await ops.wr(CONTROL, control_word())
         await ops.clean_state()
 
-    # ---- logged runs (open questions) -----------------------------------------
+    # ---- runs with a GO cap ---------------------------------------------------
     async def _logged_run(
         self, n_bytes: int, go_cap: int, tag: str
     ) -> tuple[DmaStatus, list[int], str]:
-        """A COPY with the re-GO rule, capped at ``go_cap`` GO writes; nothing graded.
+        """A COPY with the re-GO rule, capped at ``go_cap`` GO writes; the caller grades.
 
         Returns the last STATUS, the tap clock of each GO write and how the run
         ended (done, error, go_cap, bound). A run that has not ended is aborted
@@ -4105,8 +4119,14 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             )
         return st, go_clks, ended
 
-    async def _info_chunk1_w4(self, plan: Plan) -> None:
-        """Width 4 with CHUNK_DATA_SIZE 1, total 8 (no text relates the two)."""
+    async def _chunk1_w4(self, plan: Plan) -> None:
+        """CHK-DMA-CHUNK1-W4: width 4 with CHUNK_DATA_SIZE 1, total 8.
+
+        ``hw/sys/sep/doc/dma.adoc:103`` states the start of the second chunk, the
+        bytes that are not copied and the absence of an error. It does not state
+        how those bytes count against TOTAL_DATA_SIZE, so the GO count, DONE and
+        the last destination word are logged only.
+        """
         ops = self.ops
         src, dst, s, words = plan.chunk1_w4
         await self.mem.fill(src, words)
@@ -4131,6 +4151,24 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             len(go_clks),
             ",".join(f"0x{w:08x}" for w in got),
             ",".join(f"0x{w:08x}" for w in words),
+        )
+        # The first address of each channel after the second GO write.
+        second = [
+            next((b.addr for b in ch if len(go_clks) > 1 and b.clk >= go_clks[1]), None)
+            for ch in (ev.ar, ev.aw)
+        ]
+        ar2, aw2 = ("-" if a is None else f"0x{a:08x}" for a in second)
+        first_word = (sentinel_word(s) & ~0xFF) | (words[0] & 0xFF)
+        self._pass(
+            "CHK-DMA-CHUNK1-W4",
+            second == [src + 4, dst + 4]
+            and got[0] == first_word
+            and not st.error
+            and err == 0
+            and ended != "bound",
+            f"chunk2_ar={ar2}/0x{src + 4:08x} chunk2_aw={aw2}/0x{dst + 4:08x} "
+            f"dst_word0=0x{got[0]:08x}/0x{first_word:08x} error={int(st.error)}/0 "
+            f"error_code=0x{err:x}/0x0 ended={ended} go_writes={len(go_clks)}",
         )
         await ops.clean_state()
 

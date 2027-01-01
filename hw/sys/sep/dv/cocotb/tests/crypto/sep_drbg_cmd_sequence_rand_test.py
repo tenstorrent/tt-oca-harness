@@ -285,7 +285,9 @@ Checkers:
                  reads 1 at that ack; a write of 0 clears bit 15. K is the
                  number of Generates that "can be made" before a reseed
                  (csrng.adoc:138-139), so a refusal at Generate K or earlier,
-                 or no refusal by K + 1, fails.
+                 or no refusal by K + 1, fails. Generates 1 to K each ack with
+                 ``CMD_STS`` = 0 (theory_of_operation.md:287) and bit 15 at 0
+                 (csrng.adoc:325-326).
                  Control: the first Generate (index 1 < K) acks with
                  ``CMD_STS`` other than 4 and bit 15 at 0.
   CHK-CSRNG-RESEED-HDR  after a Reseed word (acmd 0x2, clen 0, flag0 0x9, the
@@ -327,7 +329,8 @@ Checkers:
                  to CSRNG port after the instantiate are exactly N generates, one
                  reseed and a generate (edn.adoc:107, :258-262). Control
                  (``CTRL-EDN-AUTO-TAP``): the first command on the port is the
-                 software instantiate. The large-N trial pops the entropy pool
+                 software instantiate. A clock where an unknown valid or ready can
+                 hide a word fails the check. The large-N trial pops the entropy pool
                  while it runs (STATUS, then as many pops as the level shows; never
                  a pop at level 0, ``hw/sys/sep/doc/entropy_pool.adoc``:31-32), so
                  EDN does not stall on full endpoint FIFOs. Control
@@ -402,7 +405,9 @@ Checkers:
                  of the reference boot (``BOOT_INS_CMD`` 0x601, flag0 True) to the
                  first one, and 1 on every pool handshake of the large-N auto
                  trial (EDN instance from the 0x901 instantiate). Each pool leg
-                 needs one handshake or more. Control (``CTRL-DRBG-FIPS-PROV``):
+                 needs one handshake or more, and no clock where an unknown
+                 request or acknowledge can hide one. Control
+                 (``CTRL-DRBG-FIPS-PROV``):
                  before each leg ``FIPS_FORCE`` reads its reset value and
                  ``CTRL.FIPS_FORCE_ENABLE`` reads False, so no force applies
                  (csrng.hjson ``FIPS_FORCE``: the force needs
@@ -604,9 +609,13 @@ accesses"):
                  supported read returns it ("A forwarded access returns the
                  downstream response", :88; ``INTR_ENABLE`` is sw=rw in the RDL).
 ESRC: ``CTRL-ESRC-PROT`` a write with AWPROT 0b100 on m_axi to the entropy source
-``INTR_ENABLE`` completes (no timeout) and m_axi presented AWPROT 0b100;
-``INFO-ESRC-PROT`` logs its response and the readback. The register is then written
-back to the value read before it.
+``INTR_ENABLE`` completes (no timeout), m_axi presented AWPROT 0b100 and the response
+is not DECERR. The inbound filter answers a blocked request with DECERR
+(``hw/ip/axi_filter/doc/index.adoc``:151-153) and a decoder answers an address without
+an owner with DECERR (``doc/trm/src/memory_map.adoc``, Decode Response Codes), so the
+write passed the filter and reached a component. The arrival at the register is not
+shown. ``INFO-ESRC-PROT`` logs the response and the readback. The register is then
+written back to the value read before it.
 The AxPROT 0b100 accesses run on m_axi because the CPU-LSU path presents AxPROT
 0b001 only. The inbound path forwards every address below 0x4000_0000 to the SEP
 local crossbar (``hw/sys/sep/doc/memory_map.adoc``:114-115), which holds the
@@ -653,7 +662,7 @@ from seq_lib.sep_drbg_adapter_refusal_seq import (
 from seq_lib.sep_drbg_mode_bringup_seq import drbg_bring_up
 from seq_lib.sep_entropy_pool_seq import POOL_POP, RESP_OKAY, SepEntropyPool, pool_level
 from seq_lib.sep_esrc_bringup_seq import SepEsrcConfigSeq, SepEsrcEnableGeneratorsSeq
-from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter, SepInboundFilterCfg
+from seq_lib.sep_inbound_filter_rule_seq import RESP_DECERR, SepInboundFilter, SepInboundFilterCfg
 from seq_lib.sep_irq_aggregator_seq import IRQ_TABLE
 
 TEST = "sep_drbg_cmd_sequence_rand_test"
@@ -1058,7 +1067,9 @@ class _EdnTap:
 
     A pool handshake is a clock with ``pool_edn_req_o`` and ``pool_edn_ack_o`` both
     1; its ``pool_edn_fips_o`` counts under 0, 1 or ``"x"`` (an unknown tag is
-    never read as 0 or 1). Each set bit of ``drbg_adapter_push_o`` is one endpoint
+    never read as 0 or 1). ``pool_unknown_clocks`` counts the clocks where an unknown
+    request or acknowledge can hide a handshake: neither of the two is 0 and at least
+    one is not 0 or 1. Each set bit of ``drbg_adapter_push_o`` is one endpoint
     push: ``per_ep`` counts them per endpoint and ``seq`` keeps the endpoint index
     of the first EP_SEQ_LEN pushes. ``halt`` ends the record at the next clock edge
     without a wait; ``stop`` halts and waits for the loop, which leaves outside the
@@ -1069,6 +1080,7 @@ class _EdnTap:
         self.t = test
         self.pool_hs = 0
         self.pool_fips: dict[int | str, int] = {0: 0, 1: 0, "x": 0}
+        self.pool_unknown_clocks = 0
         self.per_ep = [0] * len(cocotb.top.drbg_adapter_push_o)
         self.seq: list[int] = []
         self._run = True
@@ -1096,6 +1108,10 @@ class _EdnTap:
                     self.pool_fips[rd(dut.pool_edn_fips_o)] += 1
                 except AssertionError:
                     self.pool_fips["x"] += 1
+                continue
+            pins = (dut.pool_edn_req_o.value, dut.pool_edn_ack_o.value)
+            if all(p != 0 for p in pins) and not all(p.is_resolvable for p in pins):
+                self.pool_unknown_clocks += 1
 
     def halt(self) -> None:
         self._run = False
@@ -1515,16 +1531,23 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         self._fips_genbits_grade(leg, pre, kat.get("genbits_fips"), FIPS_FLAG0_TRUE)
 
     def _fips_pool_grade(self, leg: str, pre: dict, tap: _EdnTap, expected: int, **extra) -> None:
-        """``pool_edn_fips_o`` on every pool handshake ``tap`` recorded; one or more."""
+        """``pool_edn_fips_o`` on every pool handshake ``tap`` recorded; one or more, and
+        no clock where an unknown pin can hide one."""
         f = {
             "handshakes": tap.pool_hs,
             "fips0": tap.pool_fips[0],
             "fips1": tap.pool_fips[1],
             "fips_x": tap.pool_fips["x"],
+            "unknown_clocks": tap.pool_unknown_clocks,
             "expected": expected,
             **extra,
         }
-        self._fips_grade(leg, pre, tap.pool_hs >= 1 and tap.pool_fips[expected] == tap.pool_hs, **f)
+        ok = (
+            tap.pool_hs >= 1
+            and tap.pool_fips[expected] == tap.pool_hs
+            and tap.pool_unknown_clocks == 0
+        )
+        self._fips_grade(leg, pre, ok, **f)
 
     # --- auto request mode ----------------------------------------------------------
     async def _auto_hw(self, what: str) -> int:
@@ -1625,6 +1648,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         watch = None
         tap = None
         drain = None
+        words = EdnWordTap(self)
         try:
             await self._wait(EDN_SW_CMD_STS, rdy, rdy, FIRST_CAP, f"auto_seq{n}_rdy")
             watch = cocotb.start_soon(self._edn_cmd_watch(1 + len(want), AUTO_CAP))
@@ -1656,11 +1680,15 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
             "acmds": [decode_hdr(w)["acmd"] for w in seq],
             "words": [f"0x{w:x}" for w in seq],
             "expected": [f"0x{w:x}" for w in want],
+            "unknown_clocks": words.unknown_clocks,
         }
+        words.halt()
         if reason:
             fields["reason"] = reason
         passed = self.chk.ok(
-            "EDN-AUTO-SEQ", not reason and first == CMD_INSTANTIATE and seq == want, **fields
+            "EDN-AUTO-SEQ",
+            not reason and first == CMD_INSTANTIATE and seq == want and words.unknown_clocks == 0,
+            **fields,
         )
         if passed:
             await FallingEdge(dut.clk_i)
@@ -3156,7 +3184,11 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
                 fields["reason"] = reason
         last = gens[-1] if gens else (None, 0, 0)
         lim_ok = (
-            not reason and refused == k + 1 and last[1] == 1 and lim.get("cleared_by_write0") == 1
+            not reason
+            and refused == k + 1
+            and all(sts == STS_SUCCESS and not alert for sts, alert, _ in gens[:k])
+            and last[1] == 1
+            and lim.get("cleared_by_write0") == 1
         )
         self.chk.ok("CSRNG-RESEED-LIMIT", lim_ok, **lim)
         self.chk.ctrl(
@@ -4220,9 +4252,11 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         seq, prot, _port = await self._prot_write("esrc_wr_prot", ESRC_INTR_ENABLE, value)
         self.chk.ctrl(
             "ESRC-PROT",
-            prot == PROT_INSTR and not seq.timed_out,
+            prot == PROT_INSTR and not seq.timed_out and seq.resp_code != RESP_DECERR,
             awprot="na" if prot is None else prot,
             expected_awprot=PROT_INSTR,
+            bresp=seq.resp_code,
+            refused_bresp=RESP_DECERR,
         )
         rresp, got = await self._lane_rd("esrc_rd_after_prot", ESRC_INTR_ENABLE)
         self.chk.info(

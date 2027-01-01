@@ -299,8 +299,9 @@ def _bitstr(sig) -> str:
     return (bits if bits is not None else str(value)).strip()
 
 
-def _known(sig) -> int | None:
-    bits = _bitstr(sig)
+def _known(sig, width: int = 0) -> int | None:
+    """Value of ``sig``, or of its low ``width`` bits when given (None = X/Z there)."""
+    bits = _bitstr(sig)[-width:]
     return int(bits, 2) if bits and all(c in "01" for c in bits) else None
 
 
@@ -321,6 +322,7 @@ class Row:
     cack: int | None  # crypto_edn_ack_o[3:0]
     cfips: int | None  # crypto_edn_fips_o[3:0]
     creq: int | None  # crypto_edn_req_o[3:0]
+    cbus0: int | None  # crypto_edn_bus_o[31:0], the word of client 0 (AES)
     pack: int | None  # pool_edn_ack_o
     pfips: int | None  # pool_edn_fips_o
     push: int | None  # drbg_adapter_push_o[2:0]
@@ -460,6 +462,7 @@ class _Trace:
                     _known(d.crypto_edn_ack_o),
                     _known(d.crypto_edn_fips_o),
                     _known(d.crypto_edn_req_o),
+                    _known(d.crypto_edn_bus_o, 32),
                     _known(d.pool_edn_ack_o),
                     _known(d.pool_edn_fips_o),
                     pu,
@@ -772,8 +775,10 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
     async def _transfer_leg(self, sp: StreamPlan) -> None:
         """CHK-EXT-XFER: every beat that completes at the external port appears at the
         post-mux probe in order and value; each accepted word has edn_fips = 1. On stream
-        2 the empty pool takes every beat with no stall. A pass releases the held
-        full-beat cell of the stream."""
+        1 AES is the only client out of reset and the adapter starts empty, so the words
+        AES is acknowledged with are the first words of the port, in order. On stream 2
+        the empty pool takes every beat with no stall. A pass releases the held full-beat
+        cell of the stream."""
         i = sp.stream
         dut = cocotb.top
         self._open()
@@ -787,8 +792,14 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         rows = self.trace.end()
         ext = ext_xfers(rows, i)
         post = post_xfers(rows, i)
+        client_ok = True
+        client_fields = {}
         if i == 1:
             fips = [_bit(r.cfips, 0) for r in rows if _bit(r.cack, 0) == 1]
+            got = [r.cbus0 for r in rows if _bit(r.cack, 0) == 1]
+            # Two words or more, so the compare covers the order.
+            client_ok = len(got) >= 2 and got == ext[: len(got)]
+            client_fields = {"client_words": len(got), "client_order_ok": int(client_ok)}
         else:
             fips = [r.pfips for r in rows if r.pack == 1]
         self.xfer_seen[i] = len(ext)
@@ -801,7 +812,8 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             and ext == post
             and len(fips) >= 1
             and all(f == 1 for f in fips)
-            and all_taken,
+            and all_taken
+            and client_ok,
             stream=i,
             beats=len(sp.xfer_words),
             xfers=len(ext),
@@ -811,6 +823,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             fips_words=len(fips),
             gap=sp.gap_pattern,
             ended_by_stall=int(not done),
+            **client_fields,
         )
         if passed:
             await self._release(XHS_PASS_FULL[i - 1])
@@ -1254,8 +1267,10 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         )
         await self._depth_check(i)
         close_graded_window(self.logger)
-        # The plan holds the select with the bit of the stream cleared after this leg.
-        await self._sel(resel)
+        # Stream 2 keeps the external select, so its endpoint queue still holds its words
+        # at the TRNG reset of the pop leg.
+        if i == 1:
+            await self._sel(resel)
         await self.sb.stop()
         self.sb = None
 
@@ -1314,9 +1329,26 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         settled fifo_level equals the model level min(32, completed pairs - pops). A pair
         left pending at level 32 completes after the next pop; a beat still pending H
         clocks after that pop response fails (``reason=timeout:pending_feed``). Each
-        passing line releases the held pool stall and pool pop cells."""
+        passing line releases the held pool stall and pool pop cells.
+
+        The TRNG reset before the fill meets a pool endpoint queue with words in it
+        (control). The internal select after the reset moves a word that the queue kept
+        into the empty pool, where the fill level shows it."""
         h = self.plan.hold
+        queued, pops0 = self.trace.occ[2], self.trace.pops[2]
         await self._trng_reset()
+        popped = self.trace.pops[2] - pops0
+        internal = SEL_MASK & ~sp.bit
+        got = await self._sel(internal)
+        # Two words make one pool entry.
+        self._ctrl(
+            "POOL-DATA",
+            queued >= 2 and popped == 0 and got == internal,
+            queue_words=queued,
+            pops_to_release=popped,
+            sel=f"0x{got:x}",
+        )
+        await self._clocks(POOL_QUIET)
         got = await self._sel(sp.pop_sel)
         self._ctrl("POOL-DATA", got == sp.pop_sel, sel=f"0x{got:x}")
         self._open()

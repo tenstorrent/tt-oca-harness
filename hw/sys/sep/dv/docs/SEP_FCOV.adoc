@@ -5728,7 +5728,7 @@ coverpoints of this group are in the mailbox, IRQ and PIC groups. Tool: VCS.
 [cols="2,6,4,3,3,3",options="header"]
 |===
 |Coverpoint |Bins and crosses |Illegal bins |Sampled signals |Owning tests |Notes
-|`cp_timeout_write_inert` |register {`TIMEOUT_CLEAR` (0x70), `TIMEOUT_MODE` (0x78)} x access {write} = 2 cells. The `TIMEOUT_INTERRUPT` read after both writes is graded on bit 0 (`CHK-CC-TIMEOUT-INTR`) and is not a bin. The other ten registers are bins of `x_reg_dir` in the mailbox, IRQ and PIC definition of this group, owned by `sep_cpu_ctrl_timeout_inert_rand_test`. Spec: `regs/blocks/sep_cpu_ctrl.adoc`, `TIMEOUT_CLEAR`, `TIMEOUT_MODE`, `TIMEOUT_INTERRUPT` |None |LSU bus write and read data |`sep_cpu_ctrl_reg_shape_test` |executable
+|`cp_timeout_write_inert` |register {`TIMEOUT_CLEAR` (0x70), `TIMEOUT_MODE` (0x78)} x access {write} = 2 cells. The `TIMEOUT_INTERRUPT` read after each write is graded on bit 0 (`CHK-CC-TIMEOUT-INTR`) and is not a bin. The other ten registers are bins of `x_reg_dir` in the mailbox, IRQ and PIC definition of this group, owned by `sep_cpu_ctrl_timeout_inert_rand_test`. Spec: `regs/blocks/sep_cpu_ctrl.adoc`, `TIMEOUT_CLEAR`, `TIMEOUT_MODE`, `TIMEOUT_INTERRUPT` |None |LSU bus write and read data |`sep_cpu_ctrl_reg_shape_test` |executable
 |===
 
 [[sep-fcov-p2-mem-boot-reset-unowned]]

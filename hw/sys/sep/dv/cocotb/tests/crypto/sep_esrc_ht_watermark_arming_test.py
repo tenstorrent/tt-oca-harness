@@ -34,9 +34,12 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
   INFO-HT-UNSUP-SEL the HT_WATERMARK_NUM readback after that write. Logged, not graded:
                    no text states the stored or read value of an unsupported selector.
   CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and falls from it once health
-                   tests run. The arm line also grades that HT_WATERMARK_NUM reads
-                   back the low-mode selector (rdl:802, sw = rw), so a dropped
-                   selector write that leaves another low mode selected fails.
+                   tests run, within _FALL_TIMEOUT_CYCLES clk_i cycles of the
+                   start of the enable write, register reads included. The bound
+                   is a DV choice; no text states a latency. The arm line also
+                   grades that HT_WATERMARK_NUM reads back the low-mode selector
+                   (rdl:802, sw = rw), so a dropped selector write that leaves
+                   another low mode selected fails.
                    Control: HEALTH_TEST_CTRL.ENABLE reads back as written after the
                    enable write (CTRL-LOW-FALL-ENABLE).
   CTRL-HT-OFF      HEALTH_TEST_CTRL.ENABLE reads back 0 after the hold-off before the
@@ -88,6 +91,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, RisingEdge
+from cocotb.utils import get_sim_time
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
     NUM_LANES,
@@ -294,6 +298,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             f"HT_WATERMARK_NUM sel_rb=0x{sel_rb:x} want 0x{sel:x}",
         )
         await ht.enable_sample_path()
+        start_ps = get_sim_time("ps")
         await ht.enable_health_tests()
         # The leg runs from ENABLE = 0 (CTRL-HT-OFF), so a lost enable write is
         # shown here and not left to the watermark.
@@ -313,22 +318,24 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
                 f"written 0x{want_en:x}"
             )
         dut = cocotb.top
+        clk_ps = self.cfg.sys_clk_period_ns * 1000
         got = armed
-        fell = False
+        elapsed = 0
         for cycle in range(_FALL_TIMEOUT_CYCLES):
             dut.esrc_noise_ext_i.value = cycle & 1
             await RisingEdge(dut.clk_i)
             if cycle % _FALL_POLL_EVERY != 0:
                 continue
             got = await ht.read_watermark()
-            if got < ARM_LOW:
-                fell = True
+            elapsed = int((get_sim_time("ps") - start_ps) // clk_ps)
+            if got < ARM_LOW or elapsed > _FALL_TIMEOUT_CYCLES:
                 break
         self._grade(
             "CHK-LOW-FALL",
-            fell,
-            f"{sel_name(sel)} HT_WATERMARK 0x{ARM_LOW:04x} -> 0x{got:04x} within "
-            f"{_FALL_TIMEOUT_CYCLES} cycles after ENABLE (want below 0x{ARM_LOW:04x})",
+            got < ARM_LOW and elapsed <= _FALL_TIMEOUT_CYCLES,
+            f"{sel_name(sel)} HT_WATERMARK 0x{ARM_LOW:04x} -> 0x{got:04x} read {elapsed} "
+            f"cycles after the start of the ENABLE write (want below 0x{ARM_LOW:04x} within "
+            f"{_FALL_TIMEOUT_CYCLES})",
         )
 
     async def _observe_source(self, ht: SepHtWatermark, sel: int) -> None:

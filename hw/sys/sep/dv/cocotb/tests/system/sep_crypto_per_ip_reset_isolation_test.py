@@ -94,7 +94,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     shows ``en`` at its register-map reset value 1
                     (``vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson``
                     lines 354 and 363-367; ``hw/sys/sep/doc/reset_controller.adoc``
-                    lines 136-161). Control CTRL-KMAC-REGWEN-RST-PRE: before the
+                    lines 139-164). Control CTRL-KMAC-REGWEN-RST-PRE: before the
                     pulse, with the held result in squeeze, ``CFG_REGWEN.en``
                     reads 0 (the configuration "cannot be changed ... while in
                     operation", kmac.hjson lines 354-360), so the reset is the
@@ -107,7 +107,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     rose.
                     The senders are in the KMAC software-reset domain and the
                     receivers are not (``hw/sys/sep/doc/reset_controller.adoc``
-                    lines 68-72); no text states what the receivers see across
+                    lines 70-76); no text states what the receivers see across
                     that reset, so the counts are logged only.
   * CTRL-RESET-PULSE  every helper pulse (_pulse_reset) shows the engine's
                     gated reset fell after the request and rose after the
@@ -239,6 +239,15 @@ Isolation proof (both directions, then the remaining isolated bits):
                     ``edn_ack`` is 0 on every gated-reset edge. An edge
                     with no KMAC ``edn_req`` outstanding is logged as
                     INFO-EDN-EDGE-KMAC-IDLE.
+  * CHK-EDN-KMAC-HELD-GRANT  with the KMAC software reset held, AES and OTBN
+                    URND each receive two or more acknowledges within
+                    ``_EDN_KEEP_CYCLES`` cycles
+                    (``hw/sys/sep/doc/reset_controller.adoc:164-168``: other
+                    clients are unaffected). An endpoint holds one word, so the
+                    second acknowledge needs a word granted inside the hold.
+                    Controls: CTRL-EDN-KMAC-HELD-ARM, a URND acknowledge before
+                    the reset request; CTRL-EDN-KMAC-HELD, the KMAC gated reset
+                    low on every cycle of the wait.
   * INFO-EDN-NOACK-WINDOW  KMAC, AES, OTBN URND and OTBN RND
                     are each reset with the endpoint's edn_req live at the
                     cancel. The acknowledges of the engine's endpoints from
@@ -313,7 +322,8 @@ Randomization (``SepSeededRng`` from the run seed, drawn before the step that
 uses it, with no simulator access): N1 in 2..5, k in 1..N1 - 1, the two keys,
 the two IVs, the N1 plaintext blocks of message 1 and the M (2..4) plaintext
 blocks of message 2 of CHK-AES-RESET-MIDMSG. Message 2 is drawn again until
-CTRL-AES-MIDMSG-DISTINCT holds. Every other vector of the leaf is fixed.
+CTRL-AES-MIDMSG-DISTINCT holds. The TRNG drain leg draws its request offsets from
+the same seed. Every other vector of the leaf is fixed.
 
 Scope: the held state is a completed golden result resident in the
 engine's output registers (re-readable across the sibling's reset), not a paused
@@ -2302,6 +2312,55 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             await watch_task
             await self.rst.release_resets()
 
+    async def _prove_kmac_held_sibling_grant(self, tag: str) -> None:
+        """AES and URND are granted new EDN words while KMAC is held in reset.
+
+        A software reset cancels only that engine's endpoints, and other clients
+        are unaffected (hw/sys/sep/doc/reset_controller.adoc:164-168). Each
+        endpoint holds one word, so the first acknowledge inside the hold can
+        carry a word granted before it and the second cannot. The KMAC reset
+        goes out after the first acknowledge of a fresh URND burst, so most of
+        the 288-bit URND seed is still to come.
+        """
+        clk = cocotb.top.clk_i
+        await self._arm_urnd(tag)
+        armed = False
+        for _ in range(_EDN_ACK_CYCLES):
+            armed = bool(self._edn_ack() & (1 << _EDN_URND))
+            if armed:
+                break
+            await RisingEdge(clk)
+        self._edn_ctrl("EDN-KMAC-HELD-ARM", armed, f"URND edn_ack before the reset={int(armed)}")
+        await self._request_reset_direct(ENG_KMAC.rst_bit)
+        await self._wait_gated_rst(ENG_KMAC.rst_bit, 0, tag)
+        first = len(self._edn_acked)
+        held = True
+        acks = {_EDN_AES: 0, _EDN_URND: 0}
+        await self.aes._wr(AES_TRIGGER, AES_TRIGGER_PRNG_RESEED)
+        for _ in range(_EDN_KEEP_CYCLES):
+            await RisingEdge(clk)
+            held = held and self.rd_known(cocotb.top.kmac_gated_rst_n_probe_o) == 0
+            for bit in acks:
+                acks[bit] = sum(b == bit for _c, b, _w in self._edn_acked[first:])
+            if min(acks.values()) >= 2:
+                break
+        self._edn_ctrl("EDN-KMAC-HELD", held, f"KMAC gated reset low in the wait={int(held)}")
+        counts = f"AES acks={acks[_EDN_AES]} URND acks={acks[_EDN_URND]} with KMAC held in reset"
+        self._grade(
+            min(acks.values()) >= 2,
+            tag,
+            f"{counts}, expected 2 or more each within {_EDN_KEEP_CYCLES} cycles",
+            f"{counts}, 2 or more each",
+        )
+        await self.rst.release_resets()
+        await self.aes.wait_idle(tag)
+
+    def _edn_ctrl(self, name: str, ok: bool, detail: str) -> None:
+        """Log ``CTRL-<name> seen``, or raise ``CTRL-MISSING <name>``."""
+        if not ok:
+            raise AssertionError(f"CTRL-MISSING {name}: {detail}")
+        self.logger.info("CTRL-%s seen: %s", name, detail)
+
     async def _prove_edn_sibling_hold(self, tag: str) -> None:
         """A KMAC software reset must not disturb URND's in-flight EDN data.
 
@@ -3169,6 +3228,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             _OTBN_WIPE_INT, self._otbn_wipe_falls, "EDN-cancel leg, released with EDN live"
         )
         await self._prove_kmac_edn_edge("CHK-EDN-EDGE")
+        await self._prove_kmac_held_sibling_grant("CHK-EDN-KMAC-HELD-GRANT")
         await self._prove_edn_cancel_lead("EDN-LEAD")
         # Runs here because the URND grant stream is live only while entropy
         # is flowing; by the end of the scenario the engines are parked and
@@ -3523,8 +3583,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md:204,
         # :211, "Keccak State Access"), and CHK-KMAC-SELF has just graded
         # sha3_idle = 1. Every word of the 1600-bit state is read in each share.
-        # Each share is read raw, so equal non-zero shares cannot pass. The held
-        # digest is non-zero, so the check can fail on a pulse that kept STATE.
+        # Each share is read raw, so equal non-zero shares cannot pass. A state kept
+        # through the reset also reads zero while idle; CHK-KMAC-POSTRST-DIGEST fails
+        # on it, because the next hash starts from the kept state.
         s0_win = [await self.kmac._rd(KMAC_STATE_S0 + i * 4) for i in range(_KMAC_SHARE_WORDS)]
         s1_win = [await self.kmac._rd(KMAC_STATE_S1 + i * 4) for i in range(_KMAC_SHARE_WORDS)]
         s0_after = s0_win[:_KECCAK_STATE_WORDS]

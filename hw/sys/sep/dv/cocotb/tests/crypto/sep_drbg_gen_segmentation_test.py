@@ -18,7 +18,8 @@ both needed to close it:
 This test sets ``SepEntropyCfg(glen=4, program_boot_generate=True,
 generate_cmd_glen=8)``. That one object programs ``BOOT_GEN_CMD`` and the golden with
 glen 4 and ``GENERATE_CMD`` with glen 8, so a Generate that EDN takes from
-``GENERATE_CMD`` has another word and another length. ``program_boot_generate``
+``GENERATE_CMD`` has another word and another length. The level of the
+``GENERATE_CMD`` FIFO shows that one word landed there, not its value. ``program_boot_generate``
 defaults to False, which keeps the one-open-command CHK4 budget of a test that does
 not set it.
 
@@ -35,7 +36,11 @@ What this proves:
     command complete. Boot-time request mode has "a single `generate` command"
     (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/data/edn.hjson``:107), and another one
     "can only be issued after exiting boot-time request mode" (EDN
-    ``theory_of_operation.md``:37);
+    ``theory_of_operation.md``:37). A second word that EDN presents and CSRNG never
+    accepts also fails;
+  * the ``GENERATE_CMD`` FIFO holds one word at the end, the one the test writes
+    ("Writing this register will fill a FIFO with up to 13 command words",
+    ``vendor/lowRISC/opentitan/overlay/regs/edn/regs/gen/adoc/edn.adoc``:241);
   * CHK1..CHK4 stay bit-exact at every stage of the entropy stack.
 
 Not proven here: bit-exactness *across* a trailing CTR_DRBG Update boundary.
@@ -128,13 +133,16 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # The tap samples in ReadOnly, so the last clock of the window is in its record.
         await ReadOnly()
         await tap.stop()
+        # edn_cmd_fifo_depth_o[7:4] is the level of the GENERATE_CMD FIFO.
+        generate_cmd_words = self.rd(cocotb.top.edn_cmd_fifo_depth_o, 0xF0) >> 4
 
         await self.check_entropy_alerts_zero()
         await self.stop_fifo_drain()
 
         # clen is 0 in both boot commands, so every word on the port is a header; acmd is
         # bits 3:0. A second Generate that stalls gives no genbits beat, so the commands
-        # are counted on the port and not from the scoreboard.
+        # are counted on the port and not from the scoreboard; offers also counts a word
+        # that CSRNG never accepts.
         generate = cfg.edn_boot_generate_cmd
         gens = [w for w in tap.words if w & 0xF == generate & 0xF]
         segments = dict(sb.completed_generate_lengths())
@@ -144,12 +152,15 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             f"generate_commands={len(gens)} window_clk={SECOND_GEN_WINDOW} "
             f"port_words={[f'0x{w:08x}' for w in tap.words]} "
             f"expected_generate=0x{generate:08x} unknown_clocks={tap.unknown_clocks} "
+            f"offers={tap.offers} generate_cmd_words={generate_cmd_words} "
             f"blocks_per_command={segments} open_blocks={open_blocks} genbits={genbits} "
             f"glen={SEGMENTATION_GLEN} generate_cmd_glen={GENERATE_CMD_GLEN}"
         )
         assert (
             gens == [generate]
             and tap.unknown_clocks == 0
+            and tap.offers == len(tap.words)
+            and generate_cmd_words == 1
             and segments == {SEGMENTATION_GLEN: 1}
             and open_blocks == 0
             and genbits == SEGMENTATION_GLEN

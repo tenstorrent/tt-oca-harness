@@ -27,9 +27,11 @@ mode/strength breadth is standalone SW-key with an exact golden.
 
 Entropy: the KMAC engine has masking hardwired on (EnMasking=1) and requires EDN
 entropy (entropy_mode=EDN) before it produces output, so the test brings up the
-real ESRC->DRBG->EDN stack (+esrc_noise_force) or the engine stalls. OTBN/AES/HMAC
-are parked so KMAC is the only crypto EDN client: CHK1..CHK4 are bit-exact,
-CHK5_kmac is per-sink ROUTING golden. KM is unused.
+real ESRC->DRBG->EDN stack (+esrc_noise_force) or the engine stalls. CHK1..CHK4 are
+bit-exact, CHK5_kmac is per-sink ROUTING golden. KM is unused. The test writes the
+park bits of OTBN, AES and HMAC; it does not grade that they land or that no other
+client takes a word. CHK5_kmac does not depend on it: the scoreboard takes one AXIS1
+word for each grant of any client.
 
 One SepKmacCfg object drives both the DUT programming (CFG, KEY_LEN, PREFIX, key,
 message tail) and the golden. The (mode, strength, key length) cells are walked on
@@ -53,7 +55,7 @@ Checkers:
   CHK-ERR        per cell: ERR_CODE == 0 and INTR_STATE.kmac_err == 0
   CHK1..CHK4     bit-exact entropy golden (strict scoreboard report); PASS line
                  ``CHK-ENTROPY-CHAIN`` with the match/mismatch count per stage
-  CHK5_kmac      post-adapter KMAC beats == AXIS1 in order (single live crypto sink);
+  CHK5_kmac      post-adapter KMAC beats == AXIS1 in order;
                  PASS line ``CHK-KMAC-ROUTING`` with the beat counts (floor 3)
   CHK-RAND-REP   every discrete cell produced its own golden-matching digest,
                  and all digests are distinct (seed logged)
@@ -208,14 +210,14 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         await self.bring_up_no_cpu(park=("otbn", "aes", "hmac"))
-        # Every other crypto-EDN client is JTAG-held across rst_ni release, then
-        # parked in SW_RESET_N, so CHK5_kmac golden routing is in order (one live
-        # sink). KMAC stays released for the masking reseed.
+        # KMAC stays released for the masking reseed. The park of the other engines is
+        # not graded: the scoreboard takes one AXIS1 word for each grant of any client,
+        # so CHK5_kmac stays in order without it.
         await self.bring_up_entropy(strict=True, score_km=False, score_sinks={"kmac": "golden"})
-        # KMAC draws entropy once per operation rather than per block, so this
-        # walk scores about six routed beats where the AES sweep scores over a
-        # hundred. 3 sits well above the default floor of 1 and keeps margin if a
-        # later seed or reseed shifts the draw count.
+        # KMAC requests one seed from the EDN when CFG_SHADOWED.entropy_ready is first
+        # set after reset (kmac registers.md:258). No automatic reseed follows, because
+        # ENTROPY_REFRESH_THRESHOLD_SHADOWED keeps its reset value 0 (:530). The floor is
+        # a testbench minimum below the beats of that one seed.
         self.drbg_sb.set_min_matches(CHK5_kmac=_CHK5_KMAC_MIN)
         self.start_fifo_drain()
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"

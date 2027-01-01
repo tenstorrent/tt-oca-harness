@@ -54,7 +54,10 @@ Checkers:
             engine did not use the CSR key). CTRL-DECOY-LIVE and
             CTRL-DECOY-REWRITE-LIVE prove the two decoys live in the KEY CSRs
   CHK-MAC   engine keyed digest == HMAC-SHA256(known_key, msg) golden (consume-proof)
-  CHK-RW1C  HMAC done event W1C-clears (INTR_STATE.hmac_done -> 0)
+  CHK-RW1C  INTR_STATE.hmac_done reads 1 at the done poll and 0 after the
+            write-one-to-clear. That the write is the cause is not shown here:
+            CHK-RW1C of crypto/sep_hmac_sha_variant_rand_test grades it with a
+            read of 1 right before the write
   CTRL-DECOY-REWRITE-LIVE  after CMD_ENGINE_SHRED of HMAC, the keyed digest ==
             HMAC-SHA256(second decoy, msg) golden under the SW-key convention
   guard     check_status_clean asserts HMAC ERR_CODE == 0 and
@@ -306,7 +309,7 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
 
         # Keyed HMAC-SHA256 with the SIDELOAD key live and the second decoy in the CSRs.
         await self.hmac.configure_keyed_256()
-        digest = await self.hmac.run_keyed_mac(list(HMAC_MSG))  # CHK-RW1C inside
+        digest = await self.hmac.run_keyed_mac(list(HMAC_MSG))
 
         # CHK-DECOY: the engine did not consume the CSR decoy key.
         self.chk.ok(
@@ -326,10 +329,12 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
             mac_fields["digest"] = ",".join(hex(w) for w in digest)
             mac_fields["golden"] = ",".join(hex(w) for w in golden)
         self.chk.ok("MAC", digest == golden, **mac_fields)
-        self.logger.info("CHK-RW1C PASS: HMAC done event W1C-cleared (in run_keyed_mac)")
+        # run_keyed_mac raises unless hmac_done reads 1 at its poll and 0 after the write.
+        self.logger.info("CHK-RW1C PASS: hmac_done 1 at the done poll, 0 after the W1C write")
 
-        # CTRL-DECOY-REWRITE-LIVE: the shred clears KEY_VALID, so the engine keys
-        # from the KEY CSRs, which hold what the writes under KEY_VALID left there.
+        # CTRL-DECOY-REWRITE-LIVE: the shred clears KEY_VALID (firmware.adoc, Crypto
+        # Engine Drivers), so the engine keys from the KEY CSRs, which hold what the
+        # writes under KEY_VALID left there.
         rc, _ = await self.km.engine_shred(dest=KM_DEST_HMAC)
         await self.hmac.configure_keyed_256()
         after = await self.hmac.run_keyed_mac(list(HMAC_MSG))

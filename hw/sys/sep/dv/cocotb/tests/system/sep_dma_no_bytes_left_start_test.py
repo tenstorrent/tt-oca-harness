@@ -103,7 +103,9 @@ Controls (``CTRL ... PASS``, else ``CTRL-MISSING``, which fails the leaf): the
 transfer before the later start ends as programmed (DONE with every write and
 the expected image, or CHUNK_DONE after chunk 1 with its writes; a C-DONE hash
 also with the ``hashlib`` digest and SHA2_DIGEST_VALID=1), TOTAL_DATA_SIZE reads
-back the value written, and STATUS reads BUSY=0 before the GO.
+back the value written, STATUS reads BUSY=0 before the GO, and a C-DONE hash still
+shows the ``hashlib`` digest and SHA2_DIGEST_VALID=1 after the STATUS clear, just
+before the GO.
 
 Run mode: no_cpu, target ``lsu_stub_all_live``, ``+skip_fuse_sense``; Verilator
 and VCS. The stimulus does not depend on the seed.
@@ -498,6 +500,13 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         self._ctrl(f"{leg.name}.idle", not pre.busy, pre.fmt())
         n_digest = HASHES[leg.opcode][2] if leg.is_hash else 0
         digest_before = await ops.read_digest(n_digest) if n_digest else []
+        if leg.is_hash and leg.case == "C-DONE":
+            held = digest_before == golden_digest(leg.opcode, data[:total])
+            self._ctrl(
+                f"{leg.name}.digest_held",
+                bool(pre.digest_valid) and held,
+                f"{pre.fmt()} digest_ok={int(held)}",
+            )
         img_before = await self.mem.read(lo, nwords)
 
         # The later start: GO=1, INITIAL_TRANSFER=0, no other CONTROL field changed.

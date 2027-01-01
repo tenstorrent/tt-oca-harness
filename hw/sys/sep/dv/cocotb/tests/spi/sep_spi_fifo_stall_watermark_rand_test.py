@@ -53,7 +53,9 @@ Checkers:
                    with 4*m*8/lanes sck cycles. Control: the same segment with
                    every word written first reads TXSTALL=0 in each STATUS read
                    taken while chip select is low, and at least one such read
-                   exists.
+                   exists. The stall window counts sck periods at the CLKDIV
+                   that CONFIGOPTS reads back after each write, else
+                   CTRL-MISSING (CTRL-SPI-CLKDIV logs the value).
   CHK-SPI-RXSTALL  An Rx segment of 1032 bytes with no RXDATA read reaches
                    RXFULL=1 and RXSTALL=1; no sck edge appears in the stall
                    window and RXQD does not move. The drain then delivers all
@@ -91,7 +93,15 @@ Checkers:
                    count after it is logged (INFO-SPI-RX-EXTRA: no source states
                    a count). TXFULL/TXEMPTY and RXFULL/RXEMPTY
                    are never set together in any STATUS read; each of the four
-                   flags is set in at least one read (control).
+                   flags is set in at least one read (control). In each
+                   STATUS read with ACTIVE=0 of the per-width legs and of the
+                   TX watermark leg, TXFULL = (TXQD == 73), TXEMPTY =
+                   (TXQD == 0), RXFULL = (RXQD == 64) and RXEMPTY =
+                   (RXQD == 0): the flags say that the FIFO "is full" or "is
+                   empty" (spi_host.hjson:262-298), and the counts are exact
+                   when not active (spi_host.hjson:324-335). Control: at least
+                   one such read per width has 0 < RXQD < 64 while the FIFO
+                   drains from RXFULL=1, so an RXFULL that stays set fails.
   CHK-SPI-QD-IDLE  Each STATUS read with ACTIVE=0 at a known FIFO content
                    shows TXQD and RXQD equal to the words in each FIFO: after
                    the COMMAND write of the TX stall leg (0 and 0), after each
@@ -171,7 +181,9 @@ Checkers:
                    With EVENT_ENABLE.TXWM (RXWM) set SPI_EVENT reads 1; with
                    EVENT_ENABLE 0 (masked control) it reads 0. Controls:
                    before the segment STATUS shows the watermark flag 0 and
-                   SPI_EVENT reads 0; after it STATUS shows the flag 1.
+                   SPI_EVENT reads 0; after it STATUS shows the flag 1; and
+                   CONTROL and EVENT_ENABLE read back the watermark and the
+                   enable of the run, else CTRL-MISSING.
   CHK-SPI-SWRST-ABORT  CONTROL.SW_RST cuts a Tx segment at each width (x1, x2
                    and x4) after a drawn number of sck cycles. SW_RST clears
                    the internal state, not the registers. After the abort no
@@ -308,6 +320,7 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import SPI_CONTROLLER
 from seq_lib.sep_spi_host_csr_seq import (
     COMMAND,
+    CONFIGOPTS,
     CONTROL,
     CTRL_OUTPUT_EN,
     CTRL_RX_WM,
@@ -351,6 +364,8 @@ QD_MAX = _R.field_mask("STATUS", "rxqd") >> _R.field_lsb("STATUS", "rxqd")
 TX_WM_MAX = CTRL_TX_WM >> _R.field_lsb("CONTROL", "tx_watermark")
 TX_WM_LSB = _R.field_lsb("CONTROL", "tx_watermark")
 RX_WM_LSB = _R.field_lsb("CONTROL", "rx_watermark")
+CFG_CLKDIV = _R.field_mask("CONFIGOPTS", "clkdiv")
+CLKDIV_LSB = _R.field_lsb("CONFIGOPTS", "clkdiv")
 ST_TXWM = _R.field_mask("STATUS", "txwm")
 ST_RXWM = _R.field_mask("STATUS", "rxwm")
 ST_TXSTALL = _R.field_mask("STATUS", "txstall")
@@ -369,11 +384,8 @@ DATA_BYTES_MAX = 32
 ABORT_WORDS = 16
 # RXDATA words a finished Rx segment leaves unread before the SW_RST abort.
 ABORT_RX_WORDS = 2
-# Data lane output enables of a Tx segment on the lanes it uses, per lane count
-# (spi_sd_oe_o[3:0]). Lanes 3:2 at x1 and x2 are not compared here;
-# CHK-SPI-OE-SEG of sep_spi_pad_speed_dir_matrix_test grades them.
+# Data lane output enables of a Tx segment per lane count (spi_sd_oe_o[3:0]).
 TX_OE_MASK = {1: 0b0001, 2: 0b0011, 4: 0b1111}
-TX_OE_LANES = {1: 0b0011, 2: 0b0011, 4: 0b1111}
 # The watermark event leg: at most this many TX words queued.
 EVENT_TX_WORDS_MAX = 8
 # Stated FIFO and queue depths: TxDepth 72 and RxDepth 64 words ("288 bytes for
@@ -604,8 +616,14 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             self.ctrl = (self.ctrl & ~CTRL_RX_WM) | (rx_wm << RX_WM_LSB)
         await self.ops.wr(CONTROL, self.ctrl)
 
-    async def _set_clkdiv(self, clkdiv: int) -> None:
+    async def _set_clkdiv(self, clkdiv: int, chk: str) -> None:
+        """Write CONFIGOPTS and read CLKDIV back; a mismatch is a missing control of ``chk``."""
         await self.ops.write_configopts(configopts_word(clkdiv=clkdiv))
+        back = (await self.ops.rd(CONFIGOPTS) & CFG_CLKDIV) >> CLKDIV_LSB
+        line = f"CONFIGOPTS readback clkdiv={back} want={clkdiv}"
+        if back != clkdiv:
+            self._ctrl_missing(chk, line)
+        self.logger.info("CTRL-SPI-CLKDIV seed=%d %s chk=%s", self.seed, line, chk)
         self.clkdiv_now = clkdiv
 
     async def _clean(self) -> None:
@@ -661,6 +679,28 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             self._fail("CHK-SPI-QD-IDLE", line)
         self.logger.info("CHK-SPI-QD-IDLE PASS %s", line)
         return True
+
+    def _chk_flags(self, reads: list[SpiStatus], where: str) -> int:
+        """CHK-SPI-QD: the full and empty flags against TXQD and RXQD of each read with ACTIVE=0.
+
+        Returns the number of reads graded.
+        """
+        idle = [s for s in reads if not s.active]
+        for s in idle:
+            got = (s.txfull, s.txempty, s.rxfull, s.rxempty)
+            exp = (
+                int(s.txqd == TX_ACCEPT_WORDS),
+                int(s.txqd == 0),
+                int(s.rxqd == RX_DEPTH_WORDS),
+                int(s.rxqd == 0),
+            )
+            if got != exp:
+                self._fail(
+                    "CHK-SPI-QD",
+                    f"{where} txqd={s.txqd} rxqd={s.rxqd} txfull/txempty/rxfull/rxempty="
+                    f"{'/'.join(map(str, got))} expect={'/'.join(map(str, exp))} {s.fmt()}",
+                )
+        return len(idle)
 
     def _info_txstall(self, st: SpiStatus, where: str) -> None:
         chks = []
@@ -816,8 +856,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         # Step 2: harness reset state, then the leaf configuration.
         self.ctrl = CTRL_SPIEN | CTRL_OUTPUT_EN | (0 << TX_WM_LSB) | (0x7F << RX_WM_LSB)
         await self.ops.wr(CONTROL, self.ctrl)
-        self.clkdiv_now = self.clkdiv
-        await self.ops.write_configopts(configopts_word(clkdiv=self.clkdiv))
+        await self._set_clkdiv(self.clkdiv, "CHK-SPI-RXSTALL")
         await self.ops.clean_state()
         st = await self.ops.read_status()
         self.logger.info(
@@ -834,7 +873,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             self.speed = SPEED[w]
             if self.clkdiv_now != self.clkdiv:
                 self._gate(False)
-                await self._set_clkdiv(self.clkdiv)
+                await self._set_clkdiv(self.clkdiv, "CHK-SPI-RXSTALL")
             self.sb = SepSpiScoreboard(
                 self.wire, None, self.logger, seed=self.seed, order=self.order
             )
@@ -885,10 +924,10 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             st = await self.ops.read_status()
             if written == TX_DEPTH_WORDS:
                 full_before = st.txfull
-            if st.txfull:
-                break
             if st.active:
                 self._fail("CHK-SPI-QD", f"ACTIVE=1 with no COMMAND ({st.fmt()})")
+            if st.txfull:
+                break
             await self.ops.wr(TXDATA, self._word())
             written += 1
         else:
@@ -897,7 +936,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             "INFO-DRAW seed=%d tx_depth=%d (words written before TXFULL=1)", self.seed, written
         )
         line = (
-            f"written={written} expect={TX_ACCEPT_WORDS} txfull=1 active=0 "
+            f"written={written} expect={TX_ACCEPT_WORDS} txfull={st.txfull} active={st.active} "
             f"control_txfull_after_{TX_DEPTH_WORDS}={full_before}"
         )
         if written != TX_ACCEPT_WORDS:
@@ -1261,6 +1300,9 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                 TX_WM_MAX,
             )
         wts.append(self.tx_ctrl)
+        n0 = len(self.ops.status_log)
+        flag_reads = 0
+        flag_qs: list[int] = []
         await self._clean()
         for wt in wts:
             self._gate(True)
@@ -1277,6 +1319,9 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                     f"TXQD={q} with ACTIVE=0",
                     chk,
                 )
+                flag_reads += self._chk_flags(self.ops.status_log[n0:], f"leg=tx_wm wm={wt} q={q}")
+                n0 = len(self.ops.status_log)
+                flag_qs.append(st.txqd)
                 flag = st.txwm
                 expect = int(q < wt)
                 fc = field_compare(st.raw, expect * ST_TXWM, ST_TXWM)
@@ -1295,6 +1340,12 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                     ST_TXWM,
                 )
             await self._sw_rst()
+        self.logger.info(
+            "CHK-SPI-QD PASS seed=%d leg=tx_wm idle_flag_reads=%d txqd=%s",
+            self.seed,
+            flag_reads,
+            ",".join(map(str, flag_qs)),
+        )
         await self._write_control(tx_wm=0)
 
     async def _tx_wm_control(self) -> None:
@@ -1615,7 +1666,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
     async def _tx_full_active_leg(self) -> dict:
         chk = "CHK-SPI-QD"
         self._gate(False)
-        await self._set_clkdiv(TXFULL_CLKDIV[LANES[self.speed]])
+        await self._set_clkdiv(TXFULL_CLKDIV[LANES[self.speed]], chk)
         await self._clean()
         self._gate(True)
         d = self.tx_depth
@@ -1789,12 +1840,31 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         await self.ops.wr(EVENT_ENABLE, 0)
         await self._write_control(tx_wm=0, rx_wm=0x7F)
 
+    async def _event_setup(self, chk: str, side: str, k: int, enabled: int) -> tuple[int, int]:
+        """Write watermark k and EVENT_ENABLE of ``side``; return both as read back."""
+        if side == "tx":
+            await self._write_control(tx_wm=k)
+            event, mask, lsb = EVT_TXWM, CTRL_TX_WM, TX_WM_LSB
+        else:
+            await self._write_control(rx_wm=k)
+            event, mask, lsb = EVT_RXWM, CTRL_RX_WM, RX_WM_LSB
+        want = event if enabled else 0
+        await self.ops.wr(EVENT_ENABLE, want)
+        wm = (await self.ops.rd(CONTROL) & mask) >> lsb
+        event_enable = await self.ops.rd(EVENT_ENABLE)
+        if (wm, event_enable) != (k, want):
+            self._ctrl_missing(
+                chk,
+                f"width={self._w} side={side} readback wm={wm} want={k} "
+                f"event_enable=0x{event_enable:x} want=0x{want:x}",
+            )
+        return wm, event_enable
+
     async def _event_tx(self, chk: str, n: int, k: int, enabled: int) -> None:
         """TX_WATERMARK k, n >= k words queued, then a Tx segment drains them."""
         await self._clean()
         self._gate(True)
-        await self._write_control(tx_wm=k)
-        await self.ops.wr(EVENT_ENABLE, EVT_TXWM if enabled else 0)
+        setup = await self._event_setup(chk, "tx", k, enabled)
         words = [self._word() for _ in range(n)]
         for word in words:
             await self.ops.push_tx(word)
@@ -1814,14 +1884,13 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         st1 = await self.ops.read_status()
         ist1 = await self.ops.rd(INTR_STATE)
         self._tx_expect(fmark, words, leg=f"event_tx_en{enabled}")
-        self._grade_event(chk, "tx", k, n, enabled, (st0.txwm, ist0), (st1.txwm, ist1))
+        self._grade_event(chk, "tx", setup, n, enabled, (st0.txwm, ist0), (st1.txwm, ist1))
 
     async def _event_rx(self, chk: str, n: int, k: int, enabled: int) -> None:
         """RX_WATERMARK k, then an Rx segment of n > k words with no RXDATA read."""
         await self._clean()
         self._gate(True)
-        await self._write_control(rx_wm=k)
-        await self.ops.wr(EVENT_ENABLE, EVT_RXWM if enabled else 0)
+        setup = await self._event_setup(chk, "rx", k, enabled)
         st0 = await self._poll(
             lambda s: s.rxqd == 0 and s.active == 0, 20_000, "RXQD=0 with ACTIVE=0", chk
         )
@@ -1832,16 +1901,17 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         )
         ist1 = await self.ops.rd(INTR_STATE)
         self._rx_expect(pending, await self._drain_words(), leg=f"event_rx_en{enabled}")
-        self._grade_event(chk, "rx", k, n, enabled, (st0.rxwm, ist0), (st1.rxwm, ist1))
+        self._grade_event(chk, "rx", setup, n, enabled, (st0.rxwm, ist0), (st1.rxwm, ist1))
 
     def _grade_event(
-        self, chk: str, side: str, k: int, n: int, enabled: int, before: tuple, after: tuple
+        self, chk: str, side: str, setup: tuple, n: int, enabled: int, before: tuple, after: tuple
     ) -> None:
+        wm, event_enable = setup
         flag0, ev0 = before[0], int(bool(before[1] & INTR_SPI_EVENT))
         flag1, ev1 = after[0], int(bool(after[1] & INTR_SPI_EVENT))
         expect = 1 if enabled else 0
         line = (
-            f"width={self._w} side={side} wm={k} words={n} event_enable={enabled} "
+            f"width={self._w} side={side} wm={wm} words={n} event_enable=0x{event_enable:x} "
             f"flag_before={flag0} spi_event_before={ev0} flag_after={flag1} "
             f"spi_event_after={ev1} expect={expect} intr_state=0x{after[1]:08x}"
         )
@@ -1922,9 +1992,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         )
         if not self.ctrl & CTRL_OUTPUT_EN or self.pre_en_oe != (0, 0):
             self._ctrl_missing(chk, line)
-        pre_used = TX_OE_LANES[lanes]
-        pre_ok = isinstance(pre_sd_oe, int) and (pre_sd_oe & pre_used) == pre_exp_oe
-        if not cs_low or pre_cs_n != 0 or not pre_ok or cycles >= total:
+        if not cs_low or pre_cs_n != 0 or pre_sd_oe != pre_exp_oe or cycles >= total:
             self._ctrl_missing(chk, line)
         if not pre.active or not pre.txqd or not pre.rxqd or not pre.cmdqd:
             self._ctrl_missing(chk, line)
@@ -1957,6 +2025,19 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         }
         if both:
             self._fail(chk, f"pairs_both_set={len(both)} first: {both[0].fmt()}")
+        flag_reads = self._chk_flags(log, f"width={self._w}")
+        # Reads with 0 < RXQD < depth while the RX FIFO drains from RXFULL=1.
+        draining = False
+        drain_reads = 0
+        for s in log:
+            draining = s.rxqd != 0 and (draining or bool(s.rxfull))
+            drain_reads += int(draining and not s.active and s.rxqd < RX_DEPTH_WORDS)
+        if not drain_reads:
+            self._ctrl_missing(
+                chk,
+                f"width={self._w} no read with ACTIVE=0 and 0 < RXQD < {RX_DEPTH_WORDS} "
+                f"in a drain from RXFULL=1 ({len(log)} STATUS reads)",
+            )
         missing = [f for f, v in seen.items() if not v]
         if missing:
             self._ctrl_missing(chk, f"flags never set in {len(log)} STATUS reads: {missing}")
@@ -1968,7 +2049,8 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             "%s PASS seed=%d width=%s idle=1 rxqd_step_ok=1 txfull_active=1 txfull_cycles=%d/%d "
             "rxfull_at_R=1 rxqd_after_extra=%d max=%d words_after_extra_obs=%d pairs_both_set=0 "
             "seen_txfull=1 seen_txempty=1 seen_rxfull=1 seen_rxempty=1 rxqd_steps=%d "
-            "txfull_txqd=%d extra_ended=%s status_reads=%d",
+            "txfull_txqd=%d extra_ended=%s status_reads=%d idle_flag_reads=%d "
+            "rx_drain_from_full_reads=%d",
             chk,
             self.seed,
             self._w,
@@ -1981,4 +2063,6 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             qd["txfull_txqd"],
             qd["ended"],
             len(log),
+            flag_reads,
+            drain_reads,
         )
