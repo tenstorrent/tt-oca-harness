@@ -87,7 +87,7 @@ this order, over the CPU-LSU master on ``s_axi``:
   threshold 0 barks once enabled; a bark and then a bite threshold written at or
   below the running count fire; a bite threshold below the bark threshold bites
   with the bark line and status at 0 (CHK-WDT-BITE-FIRST,
-  ``hw/sys/sep/doc/watchdog.adoc:27``).
+  ``hw/sys/sep/doc/watchdog.adoc:29``).
 * Leg K. The wakeup timer at prescaler 4095 with threshold 0 and the count
   preloaded 16 below the low-word carry: periods per count, the expired status
   and ``WKUP_CAUSE`` at the first prescaler completion, and a ``WKUP_CTRL``
@@ -144,7 +144,7 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   ``aon_wkup_probe_o`` first rises, the count tap (``wdt_wdog_count_o``, or the
   low word of ``aon_wkup_probe_o``) is at or above the threshold
   (``README.md:35,55-56``; for the watchdog, CHK-WDT-FIRE-NOT-EARLY: each "fires once
-  the watchdog count reaches its own threshold", ``hw/sys/sep/doc/watchdog.adoc:27``),
+  the watchdog count reaches its own threshold", ``hw/sys/sep/doc/watchdog.adoc:29``),
   so an event fails when the tap is below the threshold at the rise. ``A`` stays
   only in the bounds on the bus reads. No text states the latency from the
   threshold to the rise at the bark and bite taps, so a watchdog compare that is
@@ -368,7 +368,7 @@ Leg H grades the count and the bite request. The timer core runs on
 watchdog timer."; ``hw/sys/sep/doc/watchdog.adoc:23``, the timer domain reset is
 synchronized to ``clk_wdt_i``) and the count "increments on every tick of the
 AON clock" (``<aon>/README.md:52``), so the count advances while ``clk_i`` is
-stopped. ``wdt_timer_rst_req_o`` is "the bite reset request" (``watchdog.adoc:27``),
+stopped. ``wdt_timer_rst_req_o`` is "the bite reset request" (``watchdog.adoc:29``),
 the bite occurs "on every
 AON clock tick when the count is at least ``WDOG_BITE_THOLD``"
 (``<aon>/README.md:56``), and the request is "driven on the AON domain"
@@ -1677,7 +1677,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         )
         # The bark interrupt line (tap wdt_bark_probe_o), sampled at the AR of each
         # status read: "``intr_wdog_timer_bark_o``, the watchdog bark interrupt"
-        # (hw/sys/sep/doc/watchdog.adoc:27). A status read of 0 means the bark had
+        # (hw/sys/sep/doc/watchdog.adoc:29). A status read of 0 means the bark had
         # not fired at its AR, so the line reads 0 there; after the
         # first status read of 1 (sticky until a write of 1) the line reads 1 at every
         # later AR. bark_pass < bite_pass gives at least one later pass.
@@ -1690,7 +1690,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         if early or not after or not all(after):
             self._fail(f"{chk} FAIL: bark line: {line_txt}")
         # CHK-WDT-FIRE-NOT-EARLY: each event fires "once the watchdog count reaches its own
-        # threshold" (hw/sys/sep/doc/watchdog.adoc:27), so the count tap at the
+        # threshold" (hw/sys/sep/doc/watchdog.adoc:29), so the count tap at the
         # first rise of each event is at or above its threshold, with no allowance.
         rise = run["rise"]
         rise_txt = (
@@ -3633,7 +3633,7 @@ class sep_timer_clock_contract_test(sep_base_test):
 
         "The bark and bite thresholds are independent: each fires once the
         watchdog count reaches its own threshold, whether or not the other has
-        fired." (``hw/sys/sep/doc/watchdog.adoc:27``). With the bite threshold
+        fired." (``hw/sys/sep/doc/watchdog.adoc:29``). With the bite threshold
         ``BITE_FIRST_BITE`` below the bark threshold ``BITE_FIRST_BARK``, the bite
         request rises within the bound, the count tap ``wdt_wdog_count_o`` on the
         ``clk_i`` edge of the first rise is at or above the bite threshold, the
