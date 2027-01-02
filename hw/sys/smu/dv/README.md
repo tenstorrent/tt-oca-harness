@@ -128,10 +128,14 @@ python3 tools/dv/run_dv.py --dut smu --items smoke
 # 2. Nightly and weekly. `.github/workflows/regress.yml` runs this as the
 #    release qualification set: the toolchain-free leaves of `hosted`, one
 #    seed per leaf on both tiers (`reseed: 1`), on `ubuntu-latest`. Neither
-#    tier collects coverage: both `smu` rows carry `coverage: false`, and the
+#    tier collects coverage: the `smu` rows carry `coverage: false`, and the
 #    coverage regression runs on the licensed flow outside hosted CI
 #    (`docs/SMU_COVERAGE_POLICY.adoc`). Their `elaboration` firmware stage
 #    only writes zero-filled preload images (Python, no toolchain).
+#    The workflow runs the group as `hosted_1` to `hosted_4`, one job each,
+#    because the whole group exceeds the six-hour limit of a hosted job. A leaf
+#    added to `hosted` goes into exactly one of them, and both `expected_count`
+#    values change; `.github/scripts/test_merge_dv_runs.py` checks it.
 python3 tools/dv/run_dv.py --dut smu --items hosted
 
 # 3. The whole package: `all` adds the SEP firmware set. The

@@ -14243,6 +14243,7 @@ block-level evidence, not SMU integration evidence.
 |`dtp_under_smu` |40 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
 |`hosted` |177 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
+|`hosted_1` to `hosted_4` |44 each in the first three, 45 in `hosted_4` |The four parts of `hosted`, one hosted job each (`regress.yml`), because the whole group exceeds the six-hour limit of a hosted job. Every member of `hosted` is in exactly one part
 |`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
 |`all` |226 |The regression, and the denominator of this plan's wrapper cards: every test in `testlists/all.toml` except the five `secure_boot` tests, the two OpenOCD tests and the two `test_rst_bypass` tests
 |`test_rst_bypass` |2 |The leaves of the build that sets `SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE`; the weekly run of `regress.yml` has a row for this group. Not in `all`, because the VCS coverage setup names one design database
@@ -14255,7 +14256,8 @@ block-level evidence, not SMU integration evidence.
 
 `smoke` ⊂ `hosted` ⊂ `all` and `elaboration` ⊂ `fw_boot` ⊂ `all`; `hosted`
 and `fw_boot` are disjoint. Every `all` member has a card above, and every
-card names the groups its test is enrolled in. No group has the two OpenOCD tests
+card names the groups its test is enrolled in, except the part of `hosted`
+that schedules it: a part is a balance of run time and carries no intent. No group has the two OpenOCD tests
 of <<sec-235-smu_dtp_jtag2axi_openocd_test>>, because they need an OpenOCD
 executable.
 
@@ -14455,8 +14457,8 @@ bench and its `hosted` is the mandatory job.
 |===
 |Tier |Command |Seeds |Blocks
 |PR |`--dut smu --tool verilator --items smoke` |1 |PR merge (`sim.yml`)
-|Nightly |`--dut smu --tool verilator --items hosted` |1 |release qualification (`regress.yml`)
-|Weekly |`--dut smu --tool verilator --items hosted` |1 |Dashboard (`dashboard.yml` publishes the weekly); collects no coverage (`coverage: false`); same group as nightly
+|Nightly |`--dut smu --tool verilator --items hosted`, run as one job for each of `hosted_1` to `hosted_4` |1 |release qualification (`regress.yml`)
+|Weekly |`--dut smu --tool verilator --items hosted`, run as one job for each of `hosted_1` to `hosted_4` |1 |Dashboard (`dashboard.yml` publishes the weekly, from the merged run tree of the four parts); collects no coverage (`coverage: false`); same group as nightly
 |===
 
 Nightly and weekly each run one seed (`reseed: 1`). A red nightly is not a PR merge gate
