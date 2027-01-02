@@ -1912,7 +1912,7 @@ def set_dma_zero_pass(passed: bool, log=None) -> bool:
 # Bits of ``u_sep_fcov.timer_contract_pass`` (owner sep_timer_clock_contract_test).
 TIMER_CONTRACT_PASS_RELEASE = 1 << 0  # rise samples every held cell of the owner
 TIMER_CONTRACT_PASS_DROP = 1 << 1  # rise drops every held cell (the leaf failed)
-TIMER_CONTRACT_PASS_ORDER_RUN = 1 << 2  # high while a graded CHK-WDT-ORDER run is in progress
+TIMER_CONTRACT_PASS_ORDER_RUN = 1 << 2  # high in a graded CHK-WDT-ORDER or CHK-WDT-MAX run
 TIMER_CONTRACT_PASS_MASK = (
     TIMER_CONTRACT_PASS_RELEASE | TIMER_CONTRACT_PASS_DROP | TIMER_CONTRACT_PASS_ORDER_RUN
 )

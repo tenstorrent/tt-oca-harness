@@ -129,7 +129,7 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   minus the count read. Control: at least one status read before the bark
   (``bark_pass`` >= 1), else CTRL-MISSING, because the late bound needs that
   read.
-* CHK-WKUP-TIME. In each wakeup run, ``|dcount x (p + 1) - E_wdt| <= p + A_c``
+* CHK-WKUP-TIME. In wakeup runs 1 and 2, ``|dcount x (p + 1) - E_wdt| <= p + A_c``
   (``p``: the prescaler; ``p`` covers the tick phase at the two reads).
 * CHK-WKUP-READ-SET. Paths are in ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/``.
   The wakeup timer counts up (``README.md:13-15``), by one per ``p + 1`` ``clk_wdt_i``
@@ -170,7 +170,7 @@ such reads advance ("When set to 1, the watchdog timer will count.",
 ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md:4``).
 Control: CTRL-WDT-ENABLE (the count reaches 2 with enable 1 before the leg).
 Environment choices (logged): the edge allowance ``a`` of leg R, the count
-allowance ``A`` of legs T, W and C, the clock period ``P_w`` of ``clk_wdt_i``, poll
+allowance ``A``, the clock period ``P_w`` of ``clk_wdt_i``, poll
 bounds and wait lengths.
 
 Legs L, P, K and C grade these sentences
@@ -352,11 +352,13 @@ edges in (t0, t1].
   periods after the read-back, so the carry falls between them even in a copy
   that lags by A_c.
 
-``A`` appears in legs P and K only where a status crosses into ``clk_i``: the
+The checks of legs P and K use ``A`` where a status crosses into ``clk_i``, the
 same crossing that CHK-WDT-BARK-TIME bounds by ``A`` periods on every run, so a
-healthy DUT cannot exceed it here. The count bounds of CHK-WDT-PET,
-CHK-WKUP-PRESC-MAX and CHK-WKUP-RESTART use no allowance: a lagging copy only
-lowers a CHK-WDT-PET read, and the two bracketed steps of CHK-WKUP-PRESC-MAX see the
+healthy DUT cannot exceed it here. CHK-WDT-PET-BITE and the bite event of
+CHK-WDT-THOLD-BELOW also use ``A`` in the wait before the last sample of
+``wdt_timer_rst_req_o``, which does not cross into ``clk_i``. The count bounds of
+CHK-WDT-PET, CHK-WKUP-PRESC-MAX and CHK-WKUP-RESTART use no allowance: a lagging
+copy only lowers a CHK-WDT-PET read, and the two bracketed steps of CHK-WKUP-PRESC-MAX see the
 same copy age while no synchronizer delay is armed. The lower count bounds of
 CHK-WKUP-CARRY-READ use ``A_c`` for the age of the count copy.
 
@@ -440,9 +442,7 @@ CTRL-CLKI-STOPPED, CTRL-REFCNT-SPACED, CTRL-WDT-PAUSE-RUN, CTRL-WDT-ALERT-RESP,
 CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE, CTRL-WDT-INTRTEST-DIS,
 CTRL-WDT-PET-BITE, CTRL-WDT-INTR-WRITE, CTRL-WKUP-CAUSE-WRITE, CTRL-REGWEN-STICKY-WRITE,
 CTRL-REGWEN-LOCK-WRITE, CTRL-FULL-CPU. CTRL-FULL-CPU is printed only on a failure.
-Observations (not graded): INFO-WDT-CLKSTOP-AFTER, INFO-BITE-CLEAR-EDGE,
-INFO-REFCNT-SPACED-LAT, INFO-WDT-BITE-LAT,
-INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
+Observations (not graded): every ``INFO-`` line that the leaf prints.
 
 The graded window (owner code of this test) opens at leg R and closes for the
 run-up of the enable leg, the pause-in-sleep run, leg H, the small wakeup control
