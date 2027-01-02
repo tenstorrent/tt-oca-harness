@@ -34,7 +34,10 @@ Support: port n at TDR bits 2n+1 ``reset_enable``, active low, and 2n+2
 TDI to TDO order).
 
 Stimulus. Every override is shifted through the IC_RESET TDR driver
-(``env/sep_ic_reset_tdr.py``). Pass 1 applies the walking-one and
+(``env/sep_ic_reset_tdr.py``) in two Update-DRs, the values and then the
+enables, and removed in two, the enables and then the values, because a word that
+moves both of a port can pulse its reset (``hw/sys/dtp/doc/clk_rst.adoc``, IC_RESET
+Overrides). Pass 1 applies the walking-one and
 walking-zero enable vectors E, each with V all 0 and V all 1, and 8 drawn
 (E, V) pairs with every software bit at 1. Pass 2 applies the same pairs with
 ``SW_RESET_N`` = 0x00. A pulse leg drives ``wdt_rst_ni_i`` under two overrides,
@@ -76,8 +79,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     ``sep_crypto_gated_rst_no`` in SEP Reset Controller;
                     hw/ip/jtag/jtag_ptap/doc/architecture.adoc, table PTAP
                     IC_RESET fields).
-                    Control ``CTRL-OVR-APPLIED``: the Capture-DR of the shift
-                    that removes a pair returns the word that pair applied, so
+                    Control ``CTRL-OVR-APPLIED``: the Capture-DR of the first
+                    shift that removes a pair returns the word that pair applied, so
                     the cells whose expected tap equals the no-override value
                     (E=1 V=1 in pass 1, E=1 V=0 in pass 2) had the word in the
                     TDR update stage for the whole hold. Control
@@ -85,6 +88,14 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     from the applied one in every bit is shifted with no
                     Capture-DR and no Update-DR before that readback, so a TDR
                     that does not load on Capture-DR returns the other word.
+  CHK-OVR-HOLD      each pass, pair and domain whose override level equals its
+                    software bit (E=0, or V equal to the bit), and the
+                    software-first force of the priority leg: the tap has no edge
+                    from before the first shift to the settle after the removal,
+                    or after the force (hw/sys/dtp/doc/clk_rst.adoc, IC_RESET
+                    Overrides: the multiplexer "holds its output while the select
+                    alone moves"). Control ``CTRL-OVR-HOLD``, once per pass: each
+                    cell whose level differs has two edges or more.
   CHK-OVR-SKIP-ISO  per domain: the host-path isolate-complete bits stay 0 over
                     every pass 1 override of the domain. Control: the software
                     assert of the same domain raises them.
@@ -190,7 +201,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import SepBitWatch
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
-from env.sep_ic_reset_tdr import IC_RESET_IDLE, SepIcResetTdr, tdr_word
+from env.sep_ic_reset_tdr import IC_RESET_IDLE, SepIcResetTdr, stage_word, tdr_word
 from env.sep_reset_taps import SepResetTaps, iso_name
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
@@ -217,6 +228,7 @@ TEST = "sep_ip_reset_override_matrix_test"
 SHARDS = {
     1: (
         "CHK-OVR-IP",
+        "CHK-OVR-HOLD",
         "CHK-OVR-SKIP-ISO",
         "CHK-OVR-RETURN",
         "CHK-OVR-PULSE",
@@ -236,6 +248,7 @@ DOMS = ("otbn", "aes", "hmac", "kmac", "trng", "abr")
 IPRST = {d: SW_RESET_N_BIT[d] for d in DOMS}
 TDR_PORT = {d: f"{d}_jtag_rst_n" for d in DOMS}
 SEP_RESET_PORT = "sep_reset_n"
+SEP_RESET_WORD = tdr_word(apply=(SEP_RESET_PORT,), hold=(SEP_RESET_PORT,))
 # Host-path isolate stages of each domain (bench index of env/sep_reset_taps.py).
 HOST_ISO = {"otbn": (0,), "aes": (1,), "hmac": (2,), "kmac": (3,), "abr": (4,), "trng": (5, 6, 7)}
 _BY_NAME = {p.name: p for p in PROBES}
@@ -343,8 +356,7 @@ class Plan:
         self.lines.append(f"DRAW sep_reset_n_override_width={self.seprst_width}")
         self.events = rng.randrange(1, 4)
         self.lines.append(f"DRAW sep_reset_n_events={self.events}")
-        # Armed values: an entry n differs from the RDL reset and from entry n-1, so
-        # consecutive arms of one register write different values.
+        # Armed values: an entry n differs from the RDL reset and from entry n-1.
         self.values: dict[str, list[int]] = {}
         for p in PROBES:
             vals: list[int] = []
@@ -466,6 +478,41 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
     async def _shift(self, word: int, what: str) -> int:
         self.logger.info("TDR %s word=0x%05x", what, word)
         return await self.tdr.capture_shift_update(word)
+
+    async def _apply(self, word: int, what: str) -> None:
+        """Apply ``word``: the values in one Update-DR, the enables in the next."""
+        stage = stage_word(word)
+        self.logger.info("TDR %s stage=0x%05x word=0x%05x", what, stage, word)
+        captured = await self.tdr.apply_staged(word)
+        self._ctl(
+            "CTRL-OVR-STAGED",
+            captured == stage,
+            f"{what} captured=0x{captured:05x} stage=0x{stage:05x}",
+        )
+
+    async def _remove(self, word: int, what: str) -> tuple[int, dict]:
+        """Remove the applied ``word``: the enables in one Update-DR, the values in the next.
+
+        Returns the word that the first scan captured, and the tap marks taken
+        right after its Update-DR, which releases the overrides.
+        """
+        stage = stage_word(word)
+        self.logger.info("TDR %s stage=0x%05x word=0x%05x", what, stage, IC_RESET_IDLE)
+        captured = await self.tdr.release_enables(word)
+        marks = self.taps.mark()
+        if stage != IC_RESET_IDLE:
+            held = await self.tdr.capture_shift_update(IC_RESET_IDLE)
+            self._ctl(
+                "CTRL-OVR-UNSTAGED",
+                held == stage,
+                f"{what} captured=0x{held:05x} stage=0x{stage:05x}",
+            )
+        return captured, marks
+
+    def _edges(self, d: str, marks: dict) -> int:
+        """Rises and falls of the ``ip_rst_n`` tap of ``d`` since ``marks``."""
+        tap, key = self.taps.ip_rst[IPRST[d]], f"ip_rst_{IPRST[d]}"
+        return tap.rises_since(marks[key]) + len(tap.fall_clks_since(marks[key]))
 
     # ---- register access ----------------------------------------------------
     async def _sw_write(self, value: int) -> None:
@@ -661,6 +708,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         host-path isolate-complete bits over every override of the domain.
         """
         skip_iso = {d: [0, 0] for d in DOMS}
+        moving: list[int] = []  # edges of each cell whose expected level differs from its bit
         if n == 2:
             await self._sw_write(self.sw & ~ENGINE_BITS)
             for d in DOMS:
@@ -668,18 +716,15 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         for pair in self.plan.pairs:
             sw_bits = {d: (self.sw >> IPRST[d]) & 1 for d in DOMS}
             marks = self.taps.mark()
-            await self._shift(pair.word(), f"pass{n} pair={pair.idx} apply")
+            await self._apply(pair.word(), f"pass{n} pair={pair.idx} apply")
             await self._cycles(SETTLE)
             settled = await self._ip_ro()
             await self._cycles(pair.hold - SETTLE)
             held = await self._ip_ro()
-            moved = {
-                d: self.taps.ip_rst[IPRST[d]].rises_since(marks[f"ip_rst_{IPRST[d]}"])
-                + len(self.taps.ip_rst[IPRST[d]].fall_clks_since(marks[f"ip_rst_{IPRST[d]}"]))
-                for d in DOMS
-            }
+            moved = {d: self._edges(d, marks) for d in DOMS}
+            exps = {d: pair.val(d) if pair.en(d) else sw_bits[d] for d in DOMS}
             for d in DOMS:
-                exp = pair.val(d) if pair.en(d) else sw_bits[d]
+                exp = exps[d]
                 got_s = (settled >> IPRST[d]) & 1
                 got_h = (held >> IPRST[d]) & 1
                 ok = got_s == exp and got_h == exp
@@ -694,7 +739,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             if n == 1 and pair.idx == 0:
                 decoy = pair.word() ^ IC_RESET_IDLE
                 await self.tdr.shift_only(decoy)
-            captured = await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            captured, _ = await self._remove(pair.word(), f"pass{n} pair={pair.idx} remove")
             if decoy is not None:
                 live = captured == pair.word()
                 cause = (
@@ -715,6 +760,20 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 f"pass={n} pair={pair.idx} captured=0x{captured:05x} applied=0x{pair.word():05x}",
             )
             await self._cycles(SETTLE)
+            await ReadOnly()
+            edges = {d: self._edges(d, marks) for d in DOMS}
+            await RisingEdge(cocotb.top.clk_i)
+            still = [d for d in DOMS if exps[d] == sw_bits[d]]
+            moving += [edges[d] for d in DOMS if d not in still]
+            if still:
+                self._chk(
+                    "CHK-OVR-HOLD",
+                    not any(edges[d] for d in still),
+                    f"pass={n} pair={pair.idx} E=0b{pair.e:06b} V=0b{pair.v:06b} ip_rst_n edges "
+                    f"from the stage scan to {SETTLE} cycles after the removal: "
+                    + ",".join(f"{d}={edges[d]}" for d in still)
+                    + " expected 0 each (the override level equals the SW_RESET_N level)",
+                )
             if n == 1:
                 cyc = self.taps.iso_ack.clk - marks["iso_ack"].clk
                 for d in DOMS:
@@ -737,6 +796,12 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                         )
                         raise AssertionError(f"CHK-OVR-SKIP-ISO FAIL: dom={d} pair={pair.idx}")
                 await self._pass1_return(pair)
+        self._ctl(
+            "CTRL-OVR-HOLD",
+            bool(moving) and min(moving) >= 2,
+            f"pass={n} cells whose override level differs from the SW_RESET_N level="
+            f"{len(moving)} least edges per cell={min(moving, default=0)} (need 2 or more)",
+        )
         if n == 2:
             await self._sw_write(self.sw | ENGINE_BITS)
             for d in DOMS:
@@ -814,7 +879,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             apply=(TDR_PORT[d0], TDR_PORT[d1]),
             hold=(TDR_PORT[d0],),
         )
-        await self._shift(word, f"pulse leg v0={d0} v1={d1}")
+        await self._apply(word, f"pulse leg v0={d0} v1={d1}")
         await self._cycles(SETTLE)
         v0_low = v1_high = cpu_low = 0
         await FallingEdge(dut.clk_i)
@@ -829,7 +894,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         await FallingEdge(dut.clk_i)
         dut.wdt_rst_ni_i.value = 1
         await self.taps.resets["sep_cpu_reset_n"].wait_level(1, TAP_BOUND)
-        await self._shift(IC_RESET_IDLE, "pulse leg remove")
+        await self._remove(word, "pulse leg remove")
         await self._wait_tap(d0, 1, "pulse leg v0 tap after removal")
         await self._cycles(SETTLE)
         await ReadOnly()
@@ -857,12 +922,23 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 await self._sw_write(self.sw & ~(1 << IPRST[d]))
                 await self._wait_tap(d, 0, f"priority {d} assert")
                 await self._wait_host_iso(d, f"priority {d} assert")
-                await self._shift(force, f"priority {d} force")
+                m = self.taps.mark()
+                await self._apply(force, f"priority {d} force")
+                await self._cycles(SETTLE)
+                await ReadOnly()
+                edges = self._edges(d, m)
+                await RisingEdge(cocotb.top.clk_i)
+                self._chk(
+                    "CHK-OVR-HOLD",
+                    edges == 0,
+                    f"priority dom={d} order={order} sw_bit=0 override=0: ip_rst_n edges from the "
+                    f"stage scan to {SETTLE} cycles after the force={edges} expected 0",
+                )
             else:
                 await self._wait_tap(d, 1, f"priority {d} before the force")
                 sw_bit = (self.sw >> IPRST[d]) & 1
                 m = self.taps.mark()
-                await self._shift(force, f"priority {d} force")
+                await self._apply(force, f"priority {d} force")
                 await self._cycles(SETTLE)
                 await ReadOnly()
                 falls = len(self.taps.ip_rst[IPRST[d]].fall_clks_since(m[key]))
@@ -884,7 +960,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             if order == "sw_first":
                 await self._sw_write(self.sw | (1 << IPRST[d]))
             else:
-                await self._shift(IC_RESET_IDLE, f"priority {d} release override")
+                await self._remove(force, f"priority {d} release override")
             await self._cycles(SETTLE + hold)
             await ReadOnly()
             rose = self.taps.ip_rst[IPRST[d]].rises_since(m[key])
@@ -893,8 +969,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             iso_at_second = self._host_iso_now(d)
             await RisingEdge(cocotb.top.clk_i)
             if order == "sw_first":
-                await self._shift(IC_RESET_IDLE, f"priority {d} release override")
-                m2 = self.taps.mark()
+                _, m2 = await self._remove(force, f"priority {d} release override")
             else:
                 # The software bit is written to 1 only with every host-path
                 # isolate-complete bit of the domain high.
@@ -972,20 +1047,20 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
 
             await RisingEdge(dut.clk_i)
             task = cocotb.start_soon(sampler())
-            await self._shift(
-                tdr_word(apply=(SEP_RESET_PORT,), hold=(SEP_RESET_PORT,)),
+            await self._apply(
+                SEP_RESET_WORD,
                 f"sep_reset_n override event={ev}",
             )
             # Window marks are taken on falling edges, where every rising-edge sample
             # before them is already recorded, so the window holds exactly the drawn
-            # width of samples on every simulator. It ends where the shift of the idle
-            # word starts; its Update-DR removes the override before the shift returns.
+            # width of samples on every simulator. It ends where the removal starts; the
+            # first Update-DR of the removal releases the override.
             await FallingEdge(dut.clk_i)
             start = len(samples)
             await self._cycles(self.plan.seprst_width)
             await FallingEdge(dut.clk_i)
             removal = len(samples)
-            await self._shift(IC_RESET_IDLE, f"sep_reset_n override remove event={ev}")
+            await self._remove(SEP_RESET_WORD, f"sep_reset_n override remove event={ev}")
             await self.taps.resets["sep_reset_n"].wait_level(1, SEPRST_BOUND)
             await self._cycles(2)
             stop[0] = True
@@ -1071,13 +1146,10 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             raise AssertionError(
                 f"CTRL-MISSING OVR-ARM: SW_RESET_N=0x{before:02x} armed=0x{armed:02x}"
             )
-        await self._shift(
-            tdr_word(apply=(SEP_RESET_PORT,), hold=(SEP_RESET_PORT,)),
-            "sep_reset_n override event=swrst",
-        )
+        await self._apply(SEP_RESET_WORD, "sep_reset_n override event=swrst")
         await self.taps.resets["sep_reset_n"].wait_level(0, SEPRST_BOUND)
         await self._cycles(self.plan.seprst_width)
-        await self._shift(IC_RESET_IDLE, "sep_reset_n override remove event=swrst")
+        await self._remove(SEP_RESET_WORD, "sep_reset_n override remove event=swrst")
         await self.taps.resets["sep_reset_n"].wait_level(1, SEPRST_BOUND)
         await self._cycles(SETTLE)
         after = await self._sw_read() & SW_MASK
@@ -1180,10 +1252,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         # Graded: the TDR forces sep_reset_n low, then TRST clears the TDR, so the
         # override select at the SEP input falls and the override releases.
         tap = self.taps.resets["sep_reset_n"]
-        await self._shift(
-            tdr_word(apply=(SEP_RESET_PORT,), hold=(SEP_RESET_PORT,)),
-            "TRST sep_reset_n override",
-        )
+        await self._apply(SEP_RESET_WORD, "TRST sep_reset_n override")
         await tap.wait_level(0, TAP_BOUND)
         await self._cycles(TRST_HOLD)
         win, start, released = await self._trst_window("override applied")

@@ -23,6 +23,7 @@ from typing import Any
 
 VERSION = "Fake OpenOCD 1.0"
 
+IR_CAPTURE = 0b01
 DTMCS = 0x0000_7071
 FABRIC_DMI_IR = 0x20
 SBCS_VERSION = 1 << 29
@@ -124,6 +125,7 @@ def session_log(model: dict[str, Any], params: str) -> list[str]:
         lines.append(f"Info : clock speed {khz} kHz")
     idcode = model.get("found_idcode", model["idcode"])
     lines.append(f"Info : JTAG tap: chiplet.ptap tap/device found: 0x{idcode:08x} (mfr: 0x0)")
+    lines.append(f"Debug: chiplet.ptap: IR capture 0x{model.get('ir_capture', IR_CAPTURE):02x}")
     for delay in range(1, model.get("delay_by_khz", {}).get(khz, 4) + 1):
         lines.append(f"Debug: dtmcontrol_idle=7, dmi_busy_delay={delay}, ac_busy_delay=0")
     if model.get("setup_error"):

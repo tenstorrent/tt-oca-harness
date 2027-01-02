@@ -90,7 +90,20 @@ Mechanism and Token Submission):
                     wrapper answers a blocked JTAG access itself with SLVERR, so it
                     reaches no register (``hw/sys/sep/doc/otp_fuse_controller.adoc:46-50``;
                     ``hw/ip/efuse/doc/architecture.adoc:406-408``). The line logs the
-                    region of each drawn address.
+                    region of each drawn address (``leg=drawn``). The same compare runs
+                    over the attribute leg (``leg=attr``) and over the backpressure leg
+                    (``leg=bp``): the frontdoor value after the leg equals the value
+                    before it, and each leg writes ``EFUSE_BANK_INIT_TIME`` on every
+                    seed. After the READY-hold leg, ``leg=live`` writes the complement
+                    of the held value, the data of the denied write, through the
+                    frontdoor, requires it back, and requires the held value back after
+                    the restore (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl:14-18``:
+                    ``sw = rw``, 32 bits), so every bit of the frontdoor read moves both
+                    ways and the compares can see a write that lands.
+  CTRL-JTAG-DENY-DIFF  before the attribute leg and before the backpressure leg, every
+                    strobed byte of every denied write of the leg differs from that byte
+                    of the held ``EFUSE_BANK_INIT_TIME`` value, and at least one of
+                    these writes goes to ``EFUSE_BANK_INIT_TIME``.
   CTRL-JTAG-DENY-IDLE  after the frontdoor read that follows the last denied access,
                     for W clocks of ``clk_i``, back-to-back frontdoor reads of
                     ``EFUSE_PROGRAM_CTRL``
@@ -138,7 +151,8 @@ Mechanism and Token Submission):
                     drew for it, in issue order, with no request missing or added.
   CHK-JTAG-BP       a pipeline of eight JTAG reads with RREADY held low for 16 cycles
                     after the first RVALID (seven denied, then the token word), and one
-                    of eight writes with BREADY held the same way (seven denied, then
+                    of eight writes with BREADY held the same way (seven denied, the
+                    third of them to ``EFUSE_BANK_INIT_TIME`` on every seed, then
                     a full write of a drawn word to the token word): every access
                     completes, each denied read answers SLVERR with 0xBADCAB1E, each
                     denied write SLVERR, the token read returns the word the attribute
@@ -191,6 +205,7 @@ A match read of a channel with no go since power-on logs ``INFO-JTAG-MATCH-NOGO`
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from itertools import zip_longest
 
 import cocotb
@@ -322,6 +337,9 @@ HIGH_ADDR_BITS = (1 << 30) | (1 << 24)
 # low after the first RVALID or BVALID.
 BP_ACCESSES = 8
 BP_HOLD = 16
+# The write of the backpressure pipeline that goes to SHIM_REG_ADDR on every seed: two
+# denied writes are ahead of it while BREADY is held low.
+BP_SHIM_SLOT = 2
 # Fewest requests of one pipeline outstanding together on the j_axi pins.
 BP_MIN_DEPTH = 2
 # READY-hold leg on the token block. Between the j_axi pins and the token registers,
@@ -370,6 +388,14 @@ def _byte_mask(strb: int) -> int:
     return sum(0xFF << (8 * i) for i in range(4) if strb >> i & 1)
 
 
+def _differ_bytes(data: int, strb: int, held: int) -> int:
+    """``data`` with every strobed byte that equals the byte of ``held`` inverted."""
+    for i in range(4):
+        if strb >> i & 1 and not (data ^ held) >> (8 * i) & 0xFF:
+            data ^= 0xFF << (8 * i)
+    return data
+
+
 def _low_lane(strb: int) -> int:
     """The lowest strobed byte lane."""
     return (strb & -strb).bit_length() - 1
@@ -413,7 +439,10 @@ def _attr_draw(seed: int) -> dict:
     strobed byte is redrawn until it differs from the byte it replaces, so a write that
     did not land shows at the read-back. The
     backpressure leg reads ``BP_ACCESSES - 1`` denied words and the token word, then
-    writes ``BP_ACCESSES - 1`` denied words and ``final`` to the token word.
+    writes ``BP_ACCESSES - 1`` denied words and ``final`` to the token word; the denied
+    write at ``BP_SHIM_SLOT`` goes to ``SHIM_REG_ADDR`` whatever its address draw gives.
+    ``_shim_leg_deny_data`` inverts each strobed byte of a denied write that equals the
+    held byte of the shim register.
     """
     rng = SepSeededRng(seed ^ ATTR_SALT)
     ch = rng.choice((CH_SIP, CH_CHIPLET))
@@ -495,6 +524,8 @@ def _attr_draw(seed: int) -> dict:
         ],
         "final": _nonzero_bytes(rng),
     }
+    _, data, prot = draw["bp_wr"][BP_SHIM_SLOT]
+    draw["bp_wr"][BP_SHIM_SLOT] = (SHIM_REG_ADDR, data, prot)
     other_prot = [p for p in range(8) if p != PROT_DEFAULT]
     shim = {"kind": "deny", "addr": SHIM_REG_ADDR}
     steps += [
@@ -707,6 +738,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             "JTAG-SHIM-DENY-DATA",
             before_resp == OKAY and after_resp == OKAY and after == before,
             state=self.state,
+            leg="drawn",
             reg=SHIM_REG,
             reg_addr=f"0x{SHIM_REG_ADDR:08x}",
             fd_before=f"0x{before:08x}",
@@ -716,6 +748,98 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             rd_region=_deny_region(s["rd_addr"]),
             wr_region=_deny_region(s["wr_addr"]),
             reg_wdata=f"0x{reg_wdata:08x}",
+        )
+
+    async def _shim_leg_deny_data(
+        self, leg: str, run: Callable[[], Awaitable[None]], held: tuple[int, int]
+    ) -> tuple[int, int]:
+        """CHK-JTAG-SHIM-DENY-DATA over the leg ``run``: the frontdoor read of
+        ``SHIM_REG_ADDR`` after the leg returns the value of the read before it
+        (``hw/sys/sep/doc/otp_fuse_controller.adoc:161-168``: in a restricted state no
+        JTAG access reaches the SHIM).
+
+        ``held`` is (response code, data) of the read before the leg; the read after it
+        is returned, so the next leg starts from it. CTRL-JTAG-DENY-DIFF: every strobed
+        byte of each denied write of the leg differs from the held byte, so a write
+        that lands moves the value, and at least one write goes to ``SHIM_REG_ADDR``.
+        """
+        a = self.attr
+        before_resp, before = held
+        if leg == "attr":
+            steps = [st for st in a["steps"] if st["kind"] == "deny" and st["op"] == "wr"]
+            for st in steps:
+                st["data"] = _differ_bytes(st["data"], st["strb"], before)
+            writes = [(st["addr"], st["strb"], st["data"]) for st in steps]
+        else:
+            a["bp_wr"] = [
+                (addr, _differ_bytes(data, FULL_STRB, before), prot)
+                for addr, data, prot in a["bp_wr"]
+            ]
+            writes = [(addr, FULL_STRB, data) for addr, data, _ in a["bp_wr"]]
+        shim_writes = [f"0x{s:x}/0x{d:08x}" for addr, s, d in writes if addr == SHIM_REG_ADDR]
+        same = [
+            f"0x{addr:08x}:0x{s:x}/0x{d:08x}"
+            for addr, s, d in writes
+            if any(s >> i & 1 and not (d ^ before) >> (8 * i) & 0xFF for i in range(4))
+        ]
+        self.chk.ctrl(
+            "JTAG-DENY-DIFF",
+            bool(shim_writes) and not same,
+            state=self.state,
+            leg=leg,
+            held=f"0x{before:08x}",
+            denied_writes=len(writes),
+            shim_writes=shim_writes,
+            same=same,
+        )
+        await run()
+        after_resp, after = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
+        self.chk.ok(
+            "JTAG-SHIM-DENY-DATA",
+            before_resp == OKAY and after_resp == OKAY and after == before,
+            state=self.state,
+            leg=leg,
+            reg=SHIM_REG,
+            reg_addr=f"0x{SHIM_REG_ADDR:08x}",
+            fd_before=f"0x{before:08x}",
+            fd_before_resp=before_resp,
+            fd_after=f"0x{after:08x}",
+            fd_after_resp=after_resp,
+            shim_writes=shim_writes,
+        )
+        return after_resp, after
+
+    async def _shim_live(self) -> None:
+        """CHK-JTAG-SHIM-DENY-DATA, ``leg=live``: a frontdoor write of the complement of
+        the held value, the data of the denied JTAG write, reads back at
+        ``SHIM_REG_ADDR``, and so does the held value after the restore
+        (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl:14-18``: ``sw = rw``, 32 bits).
+        The access restriction is on the JTAG port
+        (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``), so the frontdoor write is
+        legal in every drawn state.
+
+        The register is a wait count of fuse commands, so no fuse command starts between
+        the write and the restore.
+        """
+        held_resp, held = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
+        wdata = ~held & M32
+        wr_resp = await self.fd.wr_graded_by_readback(SHIM_REG_ADDR, wdata)
+        back_resp, back = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
+        restore_resp = await self.fd.wr_graded_by_readback(SHIM_REG_ADDR, held)
+        end_resp, end = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
+        resps = [held_resp, wr_resp, back_resp, restore_resp, end_resp]
+        self.chk.ok(
+            "JTAG-SHIM-DENY-DATA",
+            all(r == OKAY for r in resps) and back == wdata and end == held,
+            state=self.state,
+            leg="live",
+            reg=SHIM_REG,
+            reg_addr=f"0x{SHIM_REG_ADDR:08x}",
+            fd_held=f"0x{held:08x}",
+            fd_wdata=f"0x{wdata:08x}",
+            fd_back=f"0x{back:08x}",
+            fd_restored=f"0x{end:08x}",
+            resps=resps,
         )
 
     async def _deny_idle_window(self, w: int, pg: int) -> None:
@@ -1644,9 +1768,11 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 non_okay=sum(1 for r in resps if r != OKAY),
             )
             self.last_result[ch] = CODE_MISMATCH
-        await self._attr_leg()
-        await self._bp_leg()
+        held = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
+        held = await self._shim_leg_deny_data("attr", self._attr_leg, held)
+        await self._shim_leg_deny_data("bp", self._bp_leg, held)
         await self._hold_leg()
+        await self._shim_live()
         await self._concurrent_read(field_word(p_bit["field"]) + p_bit["word"])
         await self._deny_write_controls(w)
         await self.shim.stop()

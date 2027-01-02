@@ -34,7 +34,11 @@ The cocotb checks prove the path each window exercises:
                      has fallen once and not risen when the hold window ends.
 * CHK-TDR-RELEASE    the control-first release restarts the KM: a ROM request
                      comes within 64 cycles of that Update-DR, and until that
-                     Update-DR there is no reset rise and no ROM request. A
+                     Update-DR there is no reset rise and no ROM request.
+                     Control first is safe here because the functional reset
+                     of the KM stays released. Where it can be asserted, the
+                     release sets reset_enable first
+                     (``doc/programmer/src/dtp-programming.adoc``). A
                      second Update-DR disables the override without stopping
                      the KM: the KM CPU reset falls once and rises once from
                      before the stage scan to the end of the window below, so

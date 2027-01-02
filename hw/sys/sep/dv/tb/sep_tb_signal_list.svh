@@ -290,6 +290,11 @@
 // docs/SEP_TB_ARCH.adoc. See the force block in tb_top.sv.
 `SEP_TB_IN(logic [11:0], esrc_noise_stuck_en_i)
 `SEP_TB_IN(logic [11:0], esrc_noise_stuck_val_i)
+// ESRC ring-output inject. Default 0. While esrc_ring_noise_en_i is 1, the noise
+// output port of the ring oscillator array is forced to esrc_ring_noise_val_i,
+// bit i for ring i. Error inject, docs/SEP_TB_ARCH.adoc.
+`SEP_TB_IN(logic, esrc_ring_noise_en_i)
+`SEP_TB_IN(logic [11:0], esrc_ring_noise_val_i)
 // ESRC main state machine error-output inject. Default 0. While
 // esrc_main_sm_err_inject_i is 1, the error output of the entropy-source main
 // state machine, as entropy_source reads it (main_sm_err), is forced to 1. The
@@ -1015,6 +1020,10 @@
 `SEP_TB_OUT(logic [11:0], esrc_noise_bit_o)
 // Lane i: u_generator.detune, the effective ring-oscillator detune select.
 `SEP_TB_OUT(logic [11:0], esrc_detune_o)
+// Input ports of the ring oscillator array (u_entropy_rosc_array): bit 25
+// shared_detune_i, bit 24 shared_enable_i, bits 23:12 noise_detune_i, bits 11:0
+// noise_enable_i.
+`SEP_TB_OUT(logic [25:0], esrc_ring_ctrl_probe_o)
 // Lane i: u_decorrelator.noise_i, the decorrelator input bit of the lane.
 `SEP_TB_OUT(logic [11:0], esrc_decor_noise_o)
 // entropy_source window_wrap_pulse: 1 for the clk_i cycle that ends a
@@ -1316,6 +1325,9 @@
 // side, bit 0 the clk_i side
 // (u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd/_write).
 `SEP_TB_OUT(logic [1:0], refcnt_rst_n_probe_o)
+// Reset of the load-settled pulse synchronizer of the reference counter, on clk_i
+// (u_reference_counter_counter.u_sync_load_settled.u_dest.src_reset_n_reg_dst_clk).
+`SEP_TB_OUT(logic, refcnt_settle_rst_n_probe_o)
 // Output of the eFuse interface reset synchronizer
 // (u_efuse_interface_controller.u_reset_n_sync.sync_rst_no), the source of
 // sep_intermediate_reset_n. Read-only.

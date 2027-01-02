@@ -34,8 +34,8 @@ effective lane), z per lane change (both values; drawn for every change and set
 to 1 at the changes to 12 to 15), the flush
 lane, its z and the words f before the flush, the words k at the lock moment,
 z of each lock pass, the lane and bits of the sample-clock sequence leg, the
-lane-0 ``LANE_SEL`` value 12 to 15 of the same-lane write, and the bits of the
-overflow sequence. In the overflow sequence bit k is the complement of bit k - 1 at
+lane-0 ``LANE_SEL`` value 12 to 15 of the same-lane write, the bits of the
+overflow sequence, and the first word of the ring-output leg (not 0, not all ones). In the overflow sequence bit k is the complement of bit k - 1 at
 each sample edge k that lands on a ``clk_i`` rising edge; the set of these edges
 comes from the window timing and the ``clk_i`` period, not from the seed.
 
@@ -245,8 +245,28 @@ does to the pointers). A NOISE_OBS_CTRL write is issued on the AXI master itself
                     read, so FIFO_ERROR reads 1 (cleared after the read).
   CTRL-OBS-COIN-CLEAN before the legs, the stopped sample clock has no edge and
                     NOISE_OBS_OVERFLOW and FIFO_ERROR read 0 after a write-one.
-Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
-observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
+Ring-output leg, after every leg that reads noise and with the noise driver stopped.
+``esrc_ring_noise_en_i``/``esrc_ring_noise_val_i`` force the noise output port of the
+ring oscillator array. ``esrc_noise_ext_i`` carries the complement of each word, so a
+readback that takes the forced decorrelator input fails. The stuck-at inject is off and
+every lane selects the external sample clock.
+  CHK-RING-NOISE-LANE ``esrc_noise_bit_o`` equals the driven word in all 12 bits, for
+                    a drawn word and its complement (phase=drive), the 12 words with
+                    one bit set (phase=one_hot) and the 12 words with one bit clear
+                    (phase=one_cold): ring i reaches the synchronized bit of lane i
+                    and of no other lane (architecture.adoc:73, :75, :98). An X or Z on a
+                    lane fails. Each word is read once, after two periods of the
+                    sample clock divided by 32 and the synchronizer clocks; the
+                    latency is not graded.
+                    Controls: CTRL-RING-NOISE-STIM reads SAMPLE_CLK_SELECT 0 and
+                    counts the sample clock edges of every wait. CTRL-RING-NOISE-RELEASE,
+                    with the noise rings disabled so that their outputs hold steady
+                    (doc/integrator/src/smu-sep.adoc:185-186): the drawn word is driven
+                    and released, then its complement; the bits read each word
+                    while it is driven, and the same known bits after both releases,
+                    so the inject holds no lane.
+Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last observe FIFO access of the leaf and
+for both observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
 after one RDATA read (no text states the result of a read of an empty observe FIFO).
 ``INFO-FAST``
 logs the lost and repeated samples of a 64-bit sequence at a sample period of
@@ -377,6 +397,12 @@ SAMPLE_GUARD_PS = 150
 SAMPLE_LEAD_CLK = 4
 # Hold of a stopped sample clock; a later restart ends it.
 SCLK_STOP_PS = 10**12
+# Largest stated division of a lane sample clock (architecture.adoc:75).
+SAMPLE_DIV_MAX = 32
+# clk_i cycles from a sampling flop to noise_bit, past the divided sample periods: the
+# falling edge that applies the inject, the two synchronizer flops (architecture.adoc:75)
+# and one cycle for the phase between the clocks.
+RING_SYNC_CLK = 4
 # The preamble runs the sample clock at the window period for this many sample
 # periods, plus PREAMBLE_CLK clk_i cycles.
 PREAMBLE_PERIODS = 3
@@ -455,6 +481,11 @@ def _word(z: int) -> int:
     return ALL_ONES if z else 0
 
 
+def _hex_lanes(bits: str) -> str:
+    """Lane bits in hex, or as they are when one of them is not 0 or 1."""
+    return bits if any(c not in "01" for c in bits) else f"0x{int(bits, 2):03x}"
+
+
 @dataclass(frozen=True)
 class Plan:
     seed: int
@@ -472,6 +503,7 @@ class Plan:
     same_sel: int
     ovf_seq: tuple[int, ...]
     ovf_clk_edges: tuple[int, ...]
+    ring_word: int
 
     def describe(self) -> str:
         return (
@@ -480,7 +512,7 @@ class Plan:
             f"{describe(self.balanced)} seq_lane={self.seq_lane} "
             f"seq={[f'0x{w:08x}' for w in _words(self.seq)]} "
             f"fast={[f'0x{w:08x}' for w in _words(self.fast)]} same_sel={self.same_sel} "
-            f"ovf_clk_edges={list(self.ovf_clk_edges)}"
+            f"ovf_clk_edges={list(self.ovf_clk_edges)} ring_word=0x{self.ring_word:03x}"
         )
 
 
@@ -591,6 +623,7 @@ def draw_plan(seed: int, clk_ps: int) -> Plan:
     same_sel = rng.choice(LANE_SEL_SAME_AS_0[1:])
     ovf_clk_edges = _clk_edge_samples(32 * OVF_SEQ_WORDS, clk_ps)
     ovf_seq = _draw_seq(rng, OVF_SEQ_WORDS, ovf_clk_edges)
+    ring_word = rng.randrange(1, ALL_LANES)
     return Plan(
         seed,
         tuple(order),
@@ -607,6 +640,7 @@ def draw_plan(seed: int, clk_ps: int) -> Plan:
         same_sel,
         ovf_seq,
         ovf_clk_edges,
+        ring_word,
     )
 
 
@@ -705,6 +739,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         "CHK-OBS-FLUSH-FULL",
         "CHK-OBS-FLUSH-POP",
         "CHK-OBS-FLUSH-POP-EMPTY",
+        "CHK-RING-NOISE-LANE",
     )
 
     async def run_scenario(self) -> None:
@@ -743,6 +778,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await self._empty_read_info()
         self._release_stuck()
         await self.noise.stop()
+        await self._ring_noise_leg()
         self.chk.finish()
 
     # --- bus, clocks and bounds -----------------------------------------------
@@ -1522,7 +1558,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await NextTimeStep()
         return words, None
 
-    # --- lock leg (steps 19-23) ------------------------------------------------------------
+    # --- lock leg (steps 21-26) ------------------------------------------------------------
     async def _write_raw(self, fifo: str, raw: int) -> None:
         if fifo == "noise":
             await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(raw, 0))
@@ -2614,3 +2650,87 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             raw_enable_after=rec["raw_post"],
         )
         self._grade_pop("OBS-FLUSH-POP-EMPTY", s, rec)
+
+    # --- ring-output leg ----------------------------------------------------------------
+    async def _ring_bits(self) -> tuple[str, int]:
+        """The 12 synchronized noise bits, MSB first, after the settle time, and the
+        sample clock edges, rising and falling, seen in it."""
+        t = self._clk_ps()
+        span = 2 * SAMPLE_DIV_MAX * round(self.cfg.entropy_clk_period_ns * 1000)
+        edges = await self._sample_edges(ceil(span / t) + RING_SYNC_CLK)
+        await ReadOnly()
+        value = cocotb.top.esrc_noise_bit_o.value
+        bits = getattr(value, "binstr", None) or str(value)
+        await NextTimeStep()
+        return bits.strip(), edges
+
+    async def _ring_noise_leg(self) -> None:
+        """CHK-RING-NOISE-LANE, then CTRL-RING-NOISE-STIM and CTRL-RING-NOISE-RELEASE."""
+        dut = cocotb.top
+        word = self.plan.ring_word
+        phases = {
+            "drive": (word, word ^ ALL_LANES),
+            "one_hot": tuple(1 << j for j in range(NUM_LANES)),
+            "one_cold": tuple(ALL_LANES ^ (1 << j) for j in range(NUM_LANES)),
+        }
+        sel = _get(await self._rd(ESRC_RING_OSC_CTRL), "RING_OSC_CTRL", "SAMPLE_CLK_SELECT")
+        edges: list[int] = []
+
+        async def read() -> str:
+            bits, n = await self._ring_bits()
+            edges.append(n)
+            return bits
+
+        async def drive(w: int) -> str:
+            dut.esrc_noise_ext_i.value = w ^ ALL_LANES
+            dut.esrc_ring_noise_val_i.value = w
+            dut.esrc_ring_noise_en_i.value = 1
+            return await read()
+
+        def want(w: int) -> str:
+            return f"{w:0{NUM_LANES}b}"
+
+        try:
+            for phase, words in phases.items():
+                got = [await drive(w) for w in words]
+                self.chk.ok(
+                    "RING-NOISE-LANE",
+                    all(g == want(w) for g, w in zip(got, words)),
+                    phase=phase,
+                    driven=[f"0x{w:03x}" for w in words],
+                    noise_bit=[_hex_lanes(g) for g in got],
+                    bad_words=[f"0x{w:03x}" for g, w in zip(got, words) if g != want(w)],
+                )
+            await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=0))
+            off = _get(await self._rd(ESRC_RING_OSC_ENABLE), "RING_OSC_ENABLE", "ENABLE")
+            driven, freed = [], []
+            for w in phases["drive"]:
+                driven.append(await drive(w))
+                dut.esrc_ring_noise_en_i.value = 0
+                freed.append(await read())
+        finally:
+            dut.esrc_ring_noise_en_i.value = 0
+            dut.esrc_ring_noise_val_i.value = 0
+            dut.esrc_noise_ext_i.value = self.noise.held_bits()
+        await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
+        # Two divided sample periods hold 2 x SAMPLE_DIV_MAX clock periods of two edges.
+        need = 4 * SAMPLE_DIV_MAX
+        self.chk.ctrl(
+            "RING-NOISE-STIM",
+            sel == 0 and min(edges) >= need,
+            sample_clk_select=f"0x{sel:03x}",
+            waits=len(edges),
+            min_sample_edges=min(edges),
+            need_sample_edges=need,
+        )
+        self.chk.ctrl(
+            "RING-NOISE-RELEASE",
+            off == 0
+            and driven == [want(w) for w in phases["drive"]]
+            and freed[0] == freed[1]
+            and set(freed[0]) <= set("01"),
+            ring_enable=f"0x{off:03x}",
+            driven=[f"0x{w:03x}" for w in phases["drive"]],
+            noise_bit_driven=[_hex_lanes(b) for b in driven],
+            noise_bit_released=[_hex_lanes(b) for b in freed],
+        )

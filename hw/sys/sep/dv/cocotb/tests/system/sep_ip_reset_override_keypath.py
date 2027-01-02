@@ -235,6 +235,7 @@ class SepKeyPathLegs:
         self.d_scan: int | None = None  # scan start -> scan end
         self.l_er: int | None = None  # TRST start -> engine reset rise
         self.aim_tries = 0  # attempts of the last aimed_strand
+        self.staged: str | None = None  # port whose value 0 is loaded with its enable idle
         self.neg = {n: n in cocotb.plusargs for n in (NEG_NOISO, NEG_ENG_NOISO, NEG_RESTART)}
         for n, on in self.neg.items():
             if on:
@@ -310,18 +311,39 @@ class SepKeyPathLegs:
         assert wr.resp_ok, "SW_RESET_N write not OKAY"
 
     # ---- pulses -------------------------------------------------------------
+    async def stage(self, port: str) -> None:
+        """Load value 0 of ``port`` with its enable idle, so the aimed scan moves the enable alone."""
+        await self.tdr.capture_shift_update(tdr_word(hold=(port,)))
+        self.staged = port
+
+    async def _override(self, port: str, start: int | None) -> int:
+        """Apply value 0 on ``port`` with a scan at clock ``start`` (now if None); returns its start."""
+        if self.staged != port:
+            await self.stage(port)
+        await self.at(self.tap.cycle + 1 if start is None else start)
+        s0 = self.tap.cycle
+        captured = await self.tdr.capture_shift_update(tdr_word(apply=(port,), hold=(port,)))
+        stage = tdr_word(hold=(port,))
+        line = f"port={port} captured=0x{captured:05x} stage=0x{stage:05x}"
+        if captured != stage:
+            raise AssertionError(f"CTRL-MISSING KOV-STAGED: {line}")
+        self.log.info("CTRL-KOV-STAGED: %s", line)
+        return s0
+
+    async def _trst(self) -> None:
+        """Release every override with a TRST pulse, which also clears a staged value."""
+        await self.tdr.trst_pulse(self.trst_ps)
+        self.staged = None
+
     async def km_pulse(self, start: int | None, tag: str) -> Pulse:
         """KM override pulse: scan at ``start``, hold, TRST release; grades NOISO and RESTART."""
-        if start is None:
-            start = self.tap.cycle + 1
-        await self.at(start)
-        s0 = self.tap.cycle
         neg_iso = self.neg.pop(NEG_NOISO, False)
         neg_rst = self.neg.pop(NEG_RESTART, False)
         if neg_iso:
+            s0 = self.tap.cycle
             await self._sw_bit(RST_KM, 0)
         else:
-            await self.tdr.capture_shift_update(tdr_word(apply=(KM_PORT,), hold=(KM_PORT,)))
+            s0 = await self._override(KM_PORT, start)
         fall = await self.wait_until(
             lambda x: x.cycle > s0 and x.wrst == 0, f"KM warm reset fall ({tag})"
         )
@@ -330,7 +352,7 @@ class SepKeyPathLegs:
         if neg_iso:
             await self._sw_bit(RST_KM, 1)
         elif not neg_rst:
-            await self.tdr.trst_pulse(self.trst_ps)
+            await self._trst()
         else:
             self.log.info("INFO-NEG-CONTROL: +%s holds the KM override (%s)", NEG_RESTART, tag)
         try:
@@ -384,14 +406,13 @@ class SepKeyPathLegs:
 
     async def eng_pulse(self, d: KmDest, start: int, release: int | None, tag: str) -> Pulse:
         """Engine override: scan at ``start``, TRST at ``release`` or after ENG_HOLD."""
-        await self.at(start)
-        s0 = self.tap.cycle
         bit = d.rst_bit
         neg = self.neg.pop(NEG_ENG_NOISO, False)
         if neg:
+            s0 = self.tap.cycle
             await self._sw_bit(bit, 0)
         else:
-            await self.tdr.capture_shift_update(tdr_word(apply=(d.jtag_port,), hold=(d.jtag_port,)))
+            s0 = await self._override(d.jtag_port, start)
         e = self.tap.cycle
         if release is None:
             fall = await self.wait_until(
@@ -403,7 +424,7 @@ class SepKeyPathLegs:
         if neg:
             await self._sw_bit(bit, 1)
         else:
-            await self.tdr.trst_pulse(self.trst_ps)
+            await self._trst()
         rise = await self.wait_until(
             lambda x: x.cycle > r0 and (x.ip >> bit) & 1, f"{d.name} reset release ({tag})"
         )
@@ -585,6 +606,7 @@ class SepKeyPathLegs:
             n += 1
             self.aim_tries = n
             await self.start_loop(d, store)
+            await self.stage(KM_PORT)
             ev, period = await self.measure(d, "aw" if store else "ar")
             lo = ev[lo_key][-2]
             hi = next((c for c in ev[hi_key] if c >= lo), lo)
@@ -683,6 +705,7 @@ class SepKeyPathLegs:
         bias = 0
         for n in range(1, ATTEMPTS + 1):
             await self.start_loop(d, True)
+            await self.stage(d.jtag_port)
             ev, period = await self.measure(d, "aw")
             a = ev["aw"][-2]
             prev_b = max((c for c in ev["b"] if c < a), default=a - period)
@@ -736,7 +759,7 @@ class SepKeyPathLegs:
         self.ctrl("W-ALONE", d, [], f"{ATTEMPTS} attempts; {self.state(d)}")
 
     async def shard_keypath(self, dests: list[KmDest]) -> None:
-        """Shard 2: :96, :107, :109 and :140 of each key CSR block."""
+        """Shard 2: the STRAND-R, STRAND-B, AW-WAIT and W-ALONE rows of each key CSR block."""
         first = dests[0]
         self.log.info(
             "INFO-KOV calibration: KM override and %s override with the ROM idle", first.name
@@ -778,7 +801,7 @@ class SepKeyPathLegs:
         return done
 
     async def _three_reset(self, d: KmDest, read_first: bool) -> None:
-        """:85 (read_first) or :100: three KM warm resets, each while a key CSR access waits."""
+        """AR-WAIT (read_first) or W-WAIT: three KM warm resets, each while a key access waits."""
         a, b = (SINGLE_LOAD, SINGLE_STORE) if read_first else (SINGLE_STORE, SINGLE_LOAD)
         row = "AR-WAIT" if read_first else "W-WAIT"
         want = "strand_r" if read_first else "strand_b"
@@ -832,7 +855,7 @@ class SepKeyPathLegs:
         await self.cold_restart(f"{d.name} after {row}")
 
     async def shard_three_reset(self, dests: list[KmDest]) -> None:
-        """Shard 3: :85 and :100 of each key CSR block."""
+        """Shard 3: the AR-WAIT and W-WAIT rows of each key CSR block."""
         await self.km_pulse(None, "calibration")
         self.log.info(
             "ENV-KOV KM override latency: scan start->KM warm reset fall=%d clocks", self.l_km

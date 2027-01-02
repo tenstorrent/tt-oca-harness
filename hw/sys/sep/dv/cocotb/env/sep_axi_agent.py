@@ -209,6 +209,8 @@ class SepAxiDriver(uvm_driver):
                 self.monitor.open_unknown_rdata_window()
             try:
                 result = await self.axi.read_bytes_result(item.addr, item.length, **common)
+            except AssertionError as exc:
+                raise AssertionError(self._no_response_text(item, common["timeout_ns"])) from exc
             finally:
                 if exempt:
                     self.monitor.close_unknown_rdata_window()
@@ -230,9 +232,11 @@ class SepAxiDriver(uvm_driver):
                 item.resp_code,
             )
         elif item.op is SepAxiOp.WRITE:
-            result = await self.axi.write_bytes_result(
-                item.addr, item.wdata.to_bytes(item.length, "little"), **common
-            )
+            payload = item.wdata.to_bytes(item.length, "little")
+            try:
+                result = await self.axi.write_bytes_result(item.addr, payload, **common)
+            except AssertionError as exc:
+                raise AssertionError(self._no_response_text(item, common["timeout_ns"])) from exc
             self._apply_result(item, result, "write")
             if item.timed_out:
                 return
@@ -245,6 +249,22 @@ class SepAxiDriver(uvm_driver):
             )
         else:
             raise ValueError(f"unknown SEP AXI op {item.op}")
+
+    def _no_response_text(self, item: SepAxiItem, bound_ns: int) -> str:
+        """Failure text of an access that got no response within ``bound_ns``."""
+        text = (
+            f"FAIL-AXI-NO-RESP {self.prefix} {item.op.value} @0x{item.addr:08x}: "
+            f"no response in {bound_ns} ns, len={item.length} "
+            f"size={'default' if item.size is None else item.size} id={item.axi_id} "
+            f"seq={item.get_name()}"
+        )
+        if self.monitor is not None:
+            waits = self.monitor.max_ready_wait
+            text += (
+                f"; longest ready-low wait of the run in clk_i cycles: "
+                f"aw={waits['aw']} w={waits['w']} ar={waits['ar']}"
+            )
+        return text
 
     def _apply_result(self, item: SepAxiItem, result, what: str) -> None:
         item.timed_out = result.timed_out

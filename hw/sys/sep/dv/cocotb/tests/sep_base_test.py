@@ -569,6 +569,8 @@ class sep_base_test(uvm_test):
             "esrc_cntr_inject_bit_i",
             "esrc_noise_stuck_en_i",
             "esrc_noise_stuck_val_i",
+            "esrc_ring_noise_en_i",
+            "esrc_ring_noise_val_i",
             "ext_trng_drive_en_i",
             "ext_trng_tvalid_i",
             "ext_trng_tdata_i",
@@ -819,7 +821,8 @@ class sep_base_test(uvm_test):
                 fired = await First(RisingEdge(done), FallingEdge(memif_rst_n), expiry)
             if fired is expiry:
                 raise AssertionError(
-                    "SRAM-INIT-TIMEOUT: pr_sram_init_done_o=0 with "
+                    f"FAIL-SRAM-INIT: {'SRAM still in reset' if in_reset else 'zeroing not done'}, "
+                    "pr_sram_init_done_o=0 with "
                     f"pr_sram_memif_rst_n_o={memif_rst_n.value} for {bound} clocks "
                     f"(bound {hold_bound} in reset, "
                     f"{_SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN} out of reset); "
@@ -1560,11 +1563,17 @@ class sep_base_test(uvm_test):
         """
         m = self.jtag_axil_master()
         kwargs = {"check_response": False, "timeout_ns": timeout_ns}
-        if write:
-            result = await m.write_result(addr, wdata, **kwargs)
-            return result.resp, 0
-        result = await m.read_result(addr, **kwargs)
-        return result.resp, result.data
+        try:
+            if write:
+                result = await m.write_result(addr, wdata, **kwargs)
+            else:
+                result = await m.read_result(addr, **kwargs)
+        except AssertionError as exc:
+            raise AssertionError(
+                f"FAIL-AXI-NO-RESP j_axi {'write' if write else 'read'} @0x{addr:08x}: "
+                f"no response in {timeout_ns} ns"
+            ) from exc
+        return result.resp, 0 if write else result.data
 
     # --- entropy (ESRC->DRBG->CSRNG->EDN->KM) bring-up observers --------------
     # Shared poll/check helpers for any entropy-consumer test (the SEQUENCES that
@@ -1880,7 +1889,7 @@ class sep_base_test(uvm_test):
         await self.start_seq(SepEsrcEnableGeneratorsSeq("esrc_enable_gens"))
         if not await self.wait_seed_ready():
             await self.report_entropy_stall()
-            raise AssertionError("ESRC never produced a seed (drbg_seed_valid_o)")
+            raise AssertionError("FAIL-ESRC-NO-SEED: no seed from ESRC (drbg_seed_valid_o)")
         await self.drbg_sb.grade_ro_enable(self, GENERATORS_ON)
         self.drbg_sb.enable_chk5()
         await self.start_seq(SepEsrcEnableEdnSeq("esrc_enable_edn"))
