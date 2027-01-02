@@ -23,7 +23,7 @@ from sep_reg_meta import RegBlock, sym
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 
 # SEP System-block scratch banks (generated memory map). Reset domains per
-# hw/sys/sep/doc/cpu.adoc:163-170 "Scratch-bank reset behavior": set 0 (cold) is
+# hw/sys/sep/doc/cpu.adoc:169-176 "Scratch-bank reset behavior": set 0 (cold) is
 # cleared by sep_reset_n and kept through a watchdog-only CPU reset; set 1
 # (warm) is also cleared by sep_cpu_reset_n, which wdt_rst_ni asserts
 # (hw/sys/sep/doc/clk_rst.adoc:59-60).

@@ -61,7 +61,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> leg=<leg> ...``; every leg is
 graded, and the leaf fails at the end when one or more checks fail). Each
 requires, for the later start: STATUS.ERROR=1, STATUS.DONE=0, ERROR_CODE equal
 to the error of the leg alone (SIZE_ERROR; C-ASID: ASID_ERROR; C-WIDTH at a width
-the next byte is not aligned to: both address errors), no AR and no AW on the tap from
+the next byte is not aligned to: both address errors; ``secure_dma.rdl``:
+SRC_ADDR_LO and DST_ADDR_LO "Must be aligned to the transfer width", with one
+ERROR_CODE bit per address; TRANSFER_WIDTH 3 is a SIZE_ERROR and an invalid ASID
+an ASID_ERROR), no AR and no AW on the tap from
 the GO write to the end of the window (``TAIL`` clocks after the ERROR read), and
 the destination with its guard words equal to their image before the GO.
   CHK-DMA-NBL-COPY  the copy legs but C-NEXT.
@@ -100,7 +103,9 @@ Controls (``CTRL ... PASS``, else ``CTRL-MISSING``, which fails the leaf): the
 transfer before the later start ends as programmed (DONE with every write and
 the expected image, or CHUNK_DONE after chunk 1 with its writes; a C-DONE hash
 also with the ``hashlib`` digest and SHA2_DIGEST_VALID=1), TOTAL_DATA_SIZE reads
-back the value written, and STATUS reads BUSY=0 before the GO.
+back the value written, STATUS reads BUSY=0 before the GO, and a C-DONE hash still
+shows the ``hashlib`` digest and SHA2_DIGEST_VALID=1 after the STATUS clear, just
+before the GO.
 
 Run mode: no_cpu, target ``lsu_stub_all_live``, ``+skip_fuse_sense``; Verilator
 and VCS. The stimulus does not depend on the seed.
@@ -115,7 +120,7 @@ from dataclasses import dataclass
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
-from env.sep_bit_watch import SepBitWatch
+from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
 from env.sep_dma_model import BUS_BYTES
 from env.sep_dma_tap import DmaTapEvents, SepDmaTap
 from env.sep_fcov_gate import close_graded_window
@@ -495,6 +500,13 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         self._ctrl(f"{leg.name}.idle", not pre.busy, pre.fmt())
         n_digest = HASHES[leg.opcode][2] if leg.is_hash else 0
         digest_before = await ops.read_digest(n_digest) if n_digest else []
+        if leg.is_hash and leg.case == "C-DONE":
+            held = digest_before == golden_digest(leg.opcode, data[:total])
+            self._ctrl(
+                f"{leg.name}.digest_held",
+                bool(pre.digest_valid) and held,
+                f"{pre.fmt()} digest_ok={int(held)}",
+            )
         img_before = await self.mem.read(lo, nwords)
 
         # The later start: GO=1, INITIAL_TRANSFER=0, no other CONTROL field changed.
@@ -587,7 +599,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             await ops.wr(HANDSHAKE_INTR_ENABLE, HS_TRIGGER0)
         try:
             rise_clk = await self.trigger.wait_level(1, TRIGGER_BOUND)
-        except AssertionError:
+        except BitWatchTimeout:
             self._ctrl(f"{leg.name}.trigger", False, f"no rise within {TRIGGER_BOUND} clocks")
         self._ctrl(f"{leg.name}.trigger", True, f"rise_clk={rise_clk}")
         return rise_clk
@@ -667,22 +679,25 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         ops = self.ops
         m = self.tap.mark()
         await ops.abort()
+        abort_error = ""
         try:
             st = await self._wait(lambda s: bool(s.aborted), "ABORTED after ABORT")
             aborted = 1
-        except AssertionError:
+        except AssertionError as exc:
             st = await ops.read_status()
             aborted = 0
+            abort_error = f" abort_error=({exc})"
         await ClockCycles(cocotb.top.clk_i, TAIL)
         ev = self.tap.since(m)
-        out = f" abort: aborted={aborted} {st.fmt()} beats_after_abort={len(ev.ar) + len(ev.aw)}"
+        beats = len(ev.ar) + len(ev.aw)
+        out = f" abort: aborted={aborted} {st.fmt()} beats_after_abort={beats}{abort_error}"
         await ops.wr(CONTROL, 0)
         await ops.clean_state()
         try:
             await self._wait(lambda s: not s.busy, "BUSY=0 after ABORT")
-        except AssertionError:
+        except AssertionError as exc:
             idle = await ops.read_status()
-            return out + f" recovered=0 reason=busy_after_abort {idle.fmt()}"
+            return out + f" recovered=0 reason=busy_after_abort {idle.fmt()} ({exc})"
 
         await ops.set_asid(ASID, ASID)
         msg = FIPS_MSG if leg.is_hash else src_bytes(COPY_TOTAL)
@@ -700,7 +715,8 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         rst = res.status
         ec = await self._ec()
         copied = await self.mem.read(rdst, size // 4)
-        ok = rst.done and not rst.error and ec == 0 and copied == to_words(msg)
+        want = [0] * (size // 4) if leg.opcode == OP_ZERO else to_words(msg)
+        ok = rst.done and not rst.error and ec == 0 and copied == want
         if leg.is_hash:
             digest = await ops.read_digest(HASHES[leg.opcode][2])
             ok = ok and bool(rst.digest_valid) and digest == golden_digest(leg.opcode, msg)

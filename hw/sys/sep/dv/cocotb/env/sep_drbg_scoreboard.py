@@ -30,8 +30,10 @@ for the decorrelator SR-fill / enable-edge transient.
 CHK1 records a pair on every cycle the DUT decor output changes and on every cycle the
 golden sample divider fires, so a decor output that stops updating (or updates off
 the sample cadence) is compared against the sample the golden takes on that cycle.
-CHK-CHK1-RO-ENABLE (``grade_ro_enable``, called by every bring-up once with the
-generators off, ENABLE = 0, and once after they are on, ENABLE = 0xFFF): the
+CHK-CHK1-RO-ENABLE (``grade_ro_enable``, called by ``bring_up_entropy``,
+``drbg_bring_up`` and ``sep_crypto_edn_round_robin_grant_test`` once with the generators off, ENABLE = 0, and
+once after they are on, ENABLE = 0xFFF, and by ``sep_trng_reset_recovery_test`` with the
+generators off): the
 ``RING_OSC_ENABLE.ENABLE`` readback is the value written, and the per-lane
 ring-oscillator enable at the generators (``esrc_ro_enable_o``) equals it, with no X/Z. ENABLE "Enables each
 generator noise ring oscillator" (``hw/ip/entropy_source/regs/entropy_source.rdl``:563,565);

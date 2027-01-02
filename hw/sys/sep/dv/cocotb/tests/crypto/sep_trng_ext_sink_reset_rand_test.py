@@ -24,19 +24,21 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, Resetting the TRNG;
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, no noise force.
 Baseline ``SW_RESET_N`` = 0x36 (TRNG, KMAC, AES and OTBN released; Key Manager,
 HMAC and ABR held) and ``EXT_TRNG_SRC_SEL`` = 0x6 (streams 1 and 2 external,
-stream 0 internal and idle). ESRC, CSRNG and EDN stay uninitialized: every word a
-client or the pool takes comes from the external stream driver
-(``env/sep_ext_trng_stream.py``). A per-clock trace of this leaf reads the external
-port taps, the client request, acknowledge and word probes and
+stream 0 internal and idle); both read back as written (``CTRL-XRST-BASELINE``).
+ESRC, CSRNG and EDN stay uninitialized: every word a client or the pool takes comes
+from the external stream driver (``env/sep_ext_trng_stream.py``). A per-clock trace
+of this leaf reads the external port taps, the client request, acknowledge and word
+probes and
 ``trng_reset_active_probe_o`` after each falling edge, the phase of the driver.
 
-Randomization (``SepSeededRng`` from the run seed, drawn before the first
-stimulus): the reset moment (a fraction of the pool fill time), the extra reset
+Randomization (``SepSeededRng`` from the run seed, drawn before the first client
+operation): the reset moment (a fraction of the pool fill time), the extra reset
 hold (0 to 200 clocks), N (4 to 24 pairs), M (2 to 8 pairs), the client order of the
 pre-reset leg and of the trials, the trial delay (0 to 32 clocks), the unique
 non-zero beat words, the AES key row, plaintext and block count, the KMAC message,
-and the OTBN read counts. The adapter-clear leg is fixed: every seed runs the same
-sweep of write delays; only the beat words come from the seed.
+and the OTBN read counts. A reset moment, hold or delay of 0 clocks runs as 1 clock.
+The adapter-clear leg is fixed: every seed runs the same sweep of write delays; only
+the beat words come from the seed.
 
 Adapter-clear leg (after the consumer trials), for each client in (KMAC, OTBN RND,
 OTBN URND) and each write delay d in 0 to 9 clocks: the client starts an entropy
@@ -44,9 +46,10 @@ burst (KMAC ``CMD.entropy_req``; OTBN RND 16 whole-WSR RND reads, each stored to
 DMEM, DMEM filled with a sentinel first; OTBN URND the URND reseed at EXECUTE)
 while stream 1 offers unique words. The SEP_RESET_CTRL write that puts only the
 TRNG in reset (0x36 to 0x16) issues d clocks after the first adapter acknowledge
-of the client, with no other bus access from that acknowledge to the clear. The
-write-to-clear latency is fixed and the client is acknowledged about every ten
-clocks, so the sweep places the clear at every phase of one acknowledge period.
+of the client, with no other bus access from that acknowledge to the clear. With
+the random synchronizer delay off, the write-to-clear latency is fixed and the
+client is acknowledged about every ten clocks, so the sweep places the clear at
+every phase of one acknowledge period. With the delay on, neither is fixed.
 The phase of a trial is the clocks from the last adapter acknowledge of the client
 to the rise of ``trng_reset_active_probe_o``.
 
@@ -67,33 +70,47 @@ Checkers:
                    OKAY and fifo_level 0. Control: fifo_level = N before the reset.
   CHK-XRST-PAUSE   no transfer completes at an active external stream inside the
                    clear while the driver holds tvalid: tready is a known 0 on
-                   every clock of the clear with tvalid 1. Control: transfers
-                   before and after the clear; on stream 1 exactly one beat since
-                   the set-up clear of the pool leg, so the crypto adapter has room
-                   at the rise.
+                   every clock of the clear with tvalid 1. Controls per stream:
+                   tvalid is 1 on the first clock of the clear, so a clear that
+                   reaches an adapter late meets a beat; transfers before and after
+                   the clear; on stream 1 fewer beats since the set-up clear of the
+                   pool leg than the crypto adapter stages, so it has room at the
+                   rise.
   CHK-XRST-RESUME  the first transfer of each active stream after the clear comes
-                   within 16 x t_xfer + 64 clocks, with no internal set-up.
+                   within 16 x t_xfer + 64 clocks, with no internal set-up. t_xfer
+                   is the handshake of the second fill beat, which follows no clear,
+                   so a late resume does not raise the bound.
   CHK-XRST-STALE   after the release fifo_level = M and the M pops return the new
                    pairs in order. Controls: pre_reset_level at least 1, and the
                    pool packer holds a half-packed word (one beat of a pair) when
-                   the reset asserts.
-  CHK-XRST-CLIENT  before the reset each word a client accepts and each OTBN RND
-                   word is a sent word, and the acknowledge and word of the
-                   client lane read no X/Z; the AES and KMAC results equal the
-                   goldens.
+                   the reset asserts. Control ``CTRL-XRST-STALE-ADAPTER``, also with
+                   the random synchronizer delay on: a stream-2 beat transfers on
+                   the last clock before the rise, so the pool adapter holds a word
+                   there, and the pool gets no acknowledge between the reset write
+                   and the rise, so the packer still holds the half-packed word.
+  CHK-XRST-CLIENT  before the reset each word a client accepts and each 32-bit word of
+                   each 256-bit OTBN RND value is a sent word, and the acknowledge and
+                   word of the client lane read no X/Z; the AES and KMAC results equal
+                   the goldens, and OTBN ``ERR_BITS`` reads 0 after each operation
+                   (``otbn/doc/theory_of_operation.md`` :137). An OTBN client gets at
+                   least one acknowledge after its EXECUTE write.
   CHK-XRST-CLIENT-CLEAR  per client: the request pending in the clear stays 1 with no
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
                    acknowledged with words sent after the clear; no client accepts
-                   a word offered before the set-up clear; the client lane reads
-                   no X/Z request or acknowledge before the rise and no X/Z
-                   acknowledge or word after the release, and no lane reads an
+                   a word offered before the set-up clear or a word that the
+                   source never offered, also in a trial that repeats; the client
+                   lane reads no X/Z request or acknowledge before the rise and no
+                   X/Z acknowledge or word after the release, and no lane reads an
                    X/Z acknowledge or word from the start of the stale-word
-                   set-up on; the
-                   results equal the goldens. Controls: the same client was
-                   acknowledged in the pre-reset leg, the held beat shows on at
-                   least one clock of the clear, and at least one stale word is
-                   buffered at the set-up clear.
+                   set-up on; the results equal the goldens and OTBN ``ERR_BITS``
+                   reads 0. A trial served before the clear repeats; its operation
+                   error, timeout or golden mismatch fails the check. A
+                   request that is low at the rise and had no acknowledge since it rose
+                   fails the check too, and its trial does not repeat.
+                   Controls: the same client was acknowledged in the pre-reset leg,
+                   the held beat shows on at least one clock of the clear, and at
+                   least one stale word is buffered at the set-up clear.
   CHK-XRST-URNDFIRST  per OTBN RND trial: after the ``CMD`` = EXECUTE write the
                    first rise of ``crypto_edn_req_o[3]`` (OTBN URND) comes on a
                    clock strictly before the first rise of ``crypto_edn_req_o[2]``
@@ -102,35 +119,50 @@ Checkers:
                    (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md``
                    :80, :132-134; ``otbn.hjson`` ``SecSkipUrndReseedAtStart``
                    default 0), and RND asks the EDN only on a read or a prefetch
-                   (ToO:66, :70-71); the program reads RND first at its second
+                   (ToO:66, :70-71); the program reads RND first at its third
                    instruction. Client numbers: ``hw/sys/sep/doc/trng.adoc`` :95.
-                   Control ``CTRL-XRST-URNDFIRST``: bit 3 reads 0 on the first
-                   traced clock, so the rise is the EXECUTE reseed and not a
-                   request still high from an earlier one.
+                   Control ``CTRL-XRST-URNDFIRST``: bit 3 reads 0 on every traced
+                   clock up to the clock on which the ``CMD`` write is queued, so the
+                   rise is the EXECUTE reseed and not an earlier request.
+  CHK-ADAPTER-CLEAR-WARMUP  the KMAC operation that starts the adapter-clear leg
+                   returns its golden digest with no error of the operation.
   CHK-ADAPTER-CLEAR-HOLD  per adapter-clear trial: on every clock with
                    ``src_req_i && src_ack_o`` of a client synchronizer, the word the
                    client takes (``crypto_edn_sync_data_o``) equals the word that
                    the adapter acknowledged to that client (``crypto_edn_ack_o``
                    with ``crypto_edn_bus_o``), and that word is a sent word; no
-                   handshake without an acknowledged word. Controls per client: a
-                   trial with phase 1 to 3 exists, and a trial with phase 5 to 9
-                   passes.
+                   handshake without an acknowledged word. No client is acknowledged
+                   from the second clock of the clear to its end. Every word that the
+                   adapter acknowledges after the clear transferred on stream 1 after
+                   it (``reset_controller.adoc``: the adapters clear their buffered
+                   state and the requests are serviced with fresh entropy), and the
+                   client of the trial gets at least one. Control per client:
+                   each write issues d clocks after the acknowledge. With the random
+                   synchronizer delay off also: a trial with phase 5 to 9 passes, a
+                   trial with phase 1 to 3 exists, a trial has a request with no
+                   acknowledge and a word in the adapter at the rise, and the trials
+                   reach every phase of one acknowledge period. With the delay on,
+                   these four are logged only.
   CHK-ADAPTER-CLEAR-RND   per OTBN RND trial of the leg: the program ends with
                    ``ERR_BITS`` 0 and all 128 DMEM words are sent words (no
                    sentinel left). Controls: before EXECUTE of each trial, all
                    128 DMEM words read back as the sentinel, so a word kept from
-                   an earlier trial cannot pass; a trial with phase 1 to 3
-                   exists, and a trial with phase 5 to 9 passes.
+                   an earlier trial cannot pass; with the random synchronizer
+                   delay off, a trial with phase 5 to 9 passes and a trial with
+                   phase 1 to 3 exists. With the delay on, these two are logged
+                   only.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_aes_golden import aes_encrypt_words
+from env.sep_cdc_mode import cdc_extra_cycles
 from env.sep_chk_log import SepChkLog
 from env.sep_crypto_kat_rows import AES_KEY_ROWS, KMAC_SAMPLE_KEY_ROW
 from env.sep_ext_trng_stream import SepExtTrngStream
@@ -178,8 +210,7 @@ CMD_ENTROPY_REQ = KMAC.field_mask("CMD", "entropy_req")
 
 CLIENTS = ("aes", "kmac", "otbn_rnd", "otbn_urnd")
 CLIENT_BIT = {"aes": 0, "kmac": 1, "otbn_rnd": 2, "otbn_urnd": 3}
-# OTBN entropy CSRs (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/csr.yml``).
-CSR_RND = 0xFC0
+# OTBN URND CSR (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/data/csr.yml``).
 CSR_URND = 0xFC1
 
 TRNG_RESET_CAP = 4_000
@@ -199,15 +230,21 @@ STALE_WORDS = 4
 STALE_SETTLE = 64
 # Clocks from the rise of the probe until the held stream-1 beat shows on the port.
 HOLD_SHOW_CAP = 16
-# Stream-1 beats offered in the pool leg between its set-up clear and the graded
-# clear. With no client consuming, the crypto adapter holds this many words at the
-# rise and has room for the beat held in the clear.
+# Stream-1 beats offered during the pool fill. With no client consuming, they stay in
+# the crypto adapter, which stages S1_STAGE_WORDS words (``hw/sys/sep/doc/trng.adoc``,
+# figure "SEP TRNG and DRBG entropy distribution": a four-entry staging FIFO).
 POOL_LEG_S1_BEATS = 1
+S1_STAGE_WORDS = 4
+# Back-to-back beats queued per stream to arrive at or just before the rise of the graded
+# clear, and the clocks they stay offered in the clear before the source reset.
+RISE_BEATS = 12
+RISE_HOLD = 4
 
 # Adapter-clear leg. Each client gets one trial per write delay of AC_DELAYS, one
-# acknowledge period of a client that keeps requesting, so whatever the fixed
-# write-to-clear latency is, some delay puts the clear 1 to 3 clocks after an
-# acknowledge (AC_WINDOW) and some delay puts it well away from one (AC_AWAY).
+# acknowledge period of a client that keeps requesting, so with the
+# random synchronizer delay off, whatever the fixed write-to-clear latency is, some
+# delay puts the clear 1 to 3 clocks after an acknowledge (AC_WINDOW) and some delay
+# puts it well away from one (AC_AWAY).
 AC_CLIENTS = ("kmac", "otbn_rnd", "otbn_urnd")
 AC_DELAYS = tuple(range(10))
 AC_WINDOW = (1, 2, 3)
@@ -236,6 +273,11 @@ def _le_words(data: bytes) -> list[int]:
 def _golden_field(client: str, res: dict) -> int | str:
     """AES and KMAC have a golden compare; OTBN RND and URND have none (``na``)."""
     return int(res["golden_ok"]) if client in ("aes", "kmac") else "na"
+
+
+def _err_field(res: dict) -> str:
+    """OTBN ``ERR_BITS`` of a completed operation; ``na`` for AES, KMAC and an error."""
+    return f"0x{res['err_bits']:08x}" if "err_bits" in res else "na"
 
 
 def _kill(task) -> None:
@@ -377,6 +419,7 @@ class Row:
     ev: int | None  # ext_trng_tvalid_o[2:0]
     er: int | None  # ext_trng_tready_o[2:0]
     ed: int | None  # ext_trng_tdata_o[95:0]
+    pool_ack: int | None  # pool_edn_ack_o
     # Per client lane (index = CLIENT_BIT), so an X/Z on one lane hides no other.
     creq: tuple[int | None, ...]  # crypto_edn_req_o[3:0]
     cack: tuple[int | None, ...]  # crypto_edn_ack_o[3:0]
@@ -395,6 +438,8 @@ class _Trace:
         self.stall = [0, 0, 0]
         # Clocks since the last stream-2 transfer or pool EDN acknowledge.
         self.pool_quiet = 0
+        # Clock of the last rise of trng_reset_active_probe_o.
+        self.rise_clk = 0
         self.life = MonitorLife("EXT-SINK-RESET-TRACE", lambda: self.clk)
 
     def start(self) -> "_Trace":
@@ -418,10 +463,15 @@ class _Trace:
 
     async def _run(self) -> None:
         d = self.dut
+        prev_ta: int | None = 0
         while True:
             await FallingEdge(d.clk_i)
             await ReadOnly()
             self.clk += 1
+            ta = _known(d.trng_reset_active_probe_o)
+            if ta == 1 and prev_ta != 1:
+                self.rise_clk = self.clk
+            prev_ta = ta
             ev = _known(d.ext_trng_tvalid_o)
             er = _known(d.ext_trng_tready_o)
             for i in (1, 2):
@@ -433,10 +483,11 @@ class _Trace:
                     self.stall[i] += 1
                 else:
                     self.stall[i] = 0
+            pool_ack = _known(d.pool_edn_ack_o)
             pool_event = (
                 (_bit(ev, 2) == 1 and _bit(er, 2) == 1)
                 or (_known(d.axis2_tvalid_o) == 1 and _known(d.axis2_tready_o) == 1)
-                or _known(d.pool_edn_ack_o) != 0
+                or pool_ack != 0
             )
             self.pool_quiet = 0 if pool_event else self.pool_quiet + 1
             if self.recording:
@@ -447,10 +498,11 @@ class _Trace:
                 self.rows.append(
                     Row(
                         self.clk,
-                        _known(d.trng_reset_active_probe_o),
+                        ta,
                         ev,
                         er,
                         _known(d.ext_trng_tdata_o),
+                        pool_ack,
                         tuple(_lane(req, c, 1) for c in lanes),
                         tuple(_lane(ack, c, 1) for c in lanes),
                         tuple(_lane(bus, c, 32) for c in lanes),
@@ -482,7 +534,16 @@ class _ClearHoldMon:
     oldest acknowledged word of its client. While a trial is armed, a handshake that
     takes another word, a word that is not a sent word, a handshake with no
     acknowledged word, or an X/Z request or acknowledge of the armed client is a
-    recorded failure.
+    recorded failure. ``ack_in_clear`` counts the acknowledges of any client in the
+    clear after its first clock; an X/Z acknowledge counts as one.
+
+    ``buffered`` is the number of words in the adapter: the stream-1 transfers minus the
+    acknowledges since the last clear. The monitor starts on an empty adapter.
+
+    ``since_clear`` holds the words of the stream-1 transfers since the last clear. In
+    an armed trial each word that the adapter acknowledges to any client after the clear
+    is one of them. A beat that the source holds on the port across the clear transfers
+    after it, so it is one of them too.
     """
 
     def __init__(self, dut, sent: set[int]) -> None:
@@ -492,6 +553,8 @@ class _ClearHoldMon:
         self.prev_ta = 0
         self.last_ack: list[int | None] = [None] * len(CLIENTS)
         self.pending: list[list[int | None]] = [[] for _ in CLIENTS]
+        self.buffered = 0
+        self.since_clear: set[int | None] = set()
         self.armed: int | None = None
         self.life = MonitorLife("ADAPTER-CLEAR-MON", lambda: self.clk)
         self._clear_trial()
@@ -511,6 +574,10 @@ class _ClearHoldMon:
         self.xz = 0
         self.pending_at_clear: int | None = None
         self.taken_after_clear = 0
+        self.ack_in_clear = 0
+        self.waiting_at_rise = 0
+        self.acks_after_clear = 0
+        self.stale: list[str] = []
 
     def start(self) -> "_ClearHoldMon":
         self.life.start(self._run())
@@ -552,6 +619,13 @@ class _ClearHoldMon:
             # handed over at the rise of the clear, and that it handed over after it.
             "in_flight": min(self.pending_at_clear or 0, self.taken_after_clear),
             "pending_at_clear": self.pending_at_clear,
+            "ack_in_clear": self.ack_in_clear,
+            # The armed client requests, has no acknowledge and a word is in the adapter.
+            "waiting_at_rise": self.waiting_at_rise,
+            # Acknowledges of the armed client after the clear, and the acknowledges of
+            # any client after it with a word that did not transfer after it.
+            "acks_after_clear": self.acks_after_clear,
+            "stale": list(self.stale),
         }
         self.armed = None
         return out
@@ -570,6 +644,17 @@ class _ClearHoldMon:
             sack = _bitstr(d.crypto_edn_sync_ack_o)
             sdata = _bitstr(d.crypto_edn_sync_data_o)
             ta = _known(d.trng_reset_active_probe_o)
+            xfer = (
+                _bit(_known(d.ext_trng_tvalid_o), 1) == 1
+                and _bit(_known(d.ext_trng_tready_o), 1) == 1
+            )
+            if ta == 1:
+                self.since_clear.clear()
+            elif xfer:
+                self.since_clear.add(_lane(_bitstr(d.ext_trng_tdata_o), 1, 32))
+            acks = sum(_lane(ack, c, 1) == 1 for c in range(len(CLIENTS)))
+            if armed is not None and ta == 1 and self.prev_ta == 1:
+                self.ack_in_clear += sum(_lane(ack, c, 1) != 0 for c in range(len(CLIENTS)))
             if armed is not None and (
                 _lane(sreq, armed, 1) is None or _lane(sack, armed, 1) is None
             ):
@@ -593,8 +678,13 @@ class _ClearHoldMon:
                     if taken is None or taken != want or want not in self.sent:
                         self.bad.append(f"{CLIENTS[c]}:taken={_hx(taken)}:acked={_hx(want)}")
                 if _lane(ack, c, 1) == 1:
-                    self.pending[c].append(_lane(bus, c, 32))
+                    word = _lane(bus, c, 32)
+                    self.pending[c].append(word)
                     self.last_ack[c] = self.clk
+                    if armed is not None and self.rise_clk is not None and ta != 1:
+                        self.acks_after_clear += int(c == armed)
+                        if word is None or word not in self.since_clear:
+                            self.stale.append(f"{CLIENTS[c]}:acked={_hx(word)}")
                     if c == armed:
                         self.ack_clks.append(self.clk)
                         if self.trig_clk is None:
@@ -604,6 +694,11 @@ class _ClearHoldMon:
                 self.pending_at_clear = len(self.pending[armed])
                 last = self.last_ack[armed]
                 self.phase = None if last is None or last < self.arm_clk else self.clk - last
+                req = _lane(_bitstr(d.crypto_edn_req_o), armed, 1)
+                self.waiting_at_rise = int(
+                    req == 1 and _lane(ack, armed, 1) == 0 and self.buffered >= 1
+                )
+            self.buffered = 0 if ta == 1 else self.buffered + int(xfer) - acks
             self.prev_ta = ta if ta is not None else 0
 
 
@@ -640,6 +735,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         "CHK-XRST-CLIENT",
         "CHK-XRST-CLIENT-CLEAR",
         "CHK-XRST-URNDFIRST",
+        "CHK-ADAPTER-CLEAR-WARMUP",
         "CHK-ADAPTER-CLEAR-HOLD",
         "CHK-ADAPTER-CLEAR-RND",
     )
@@ -649,14 +745,20 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self.bring_up_no_cpu(park=PARKED)
         self.reg = _Reg(self)
         await self.reg._wr(SEL_ADDR, SEL_EXT_12)
-        self.logger.info(
-            "INFO-BASELINE sw_reset_n=0x%02x ext_trng_src_sel=0x%x", self.swrst.value, SEL_EXT_12
-        )
+        sel = await self.reg._rd(SEL_ADDR) & SEP_CPU_CTRL.field_mask("EXT_TRNG_SRC_SEL", "sel")
+        rst_n = await self.swrst.read_back()
+        self.logger.info("INFO-BASELINE sw_reset_n=0x%02x ext_trng_src_sel=0x%x", rst_n, sel)
         seed = self.random_seed()
         plan = draw_plan(seed)
         self.logger.info("INFO-PLAN seed=%d %s", seed, plan.describe())
         self.plan = plan
         self.chk = SepChkLog(self, TEST, seed)
+        self.chk.ctrl(
+            "XRST-BASELINE",
+            sel == SEL_EXT_12 and rst_n == self.swrst.value,
+            sw_reset_n=f"0x{rst_n:02x}",
+            ext_trng_src_sel=f"0x{sel:x}",
+        )
         self.aes = SepAes(self)
         self.kmac = SepKmac(self)
         self.otbn = SepOtbn(self)
@@ -803,15 +905,20 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             if entropy_req:
                 await self.kmac._wait_idle("pre-entropy-req")
                 await self.kmac._wr(KMAC_CMD, CMD_ENTROPY_REQ)
-            digest = await self.kmac.run_family(cfg, tag="xrst")
+            digest = await self.kmac.run_family(cfg, tag="xrst", check_done_low=True)
             golden = kmac_family_words(**cfg.golden_kwargs())
             return {"result": digest, "golden_ok": digest == golden}
         rnd = client == "otbn_rnd"
         reads = plan.rnd_reads if rnd else plan.urnd_reads
-        await self.otbn.load_program(otbn_csr_prog(CSR_RND if rnd else CSR_URND, reads))
+        prog = otbn_rnd_wsr_prog(reads) if rnd else otbn_csr_prog(CSR_URND, reads)
+        await self.otbn.load_program(prog)
+        self.exec_clk = self.trace.clk
         await self.otbn.execute()
-        words = await self.otbn.read_dmem_words(0, reads) if rnd else []
-        return {"result": words, "golden_ok": True, "rnd_words": words}
+        err = await self.otbn.read_errbits()
+        if err:
+            raise AssertionError(f"OTBN ERR_BITS=0x{err:08x} after EXECUTE, expected 0")
+        words = await self.otbn.read_dmem_words(0, 8 * reads) if rnd else []
+        return {"result": words, "golden_ok": True, "rnd_words": words, "err_bits": err}
 
     async def _op_caught(self, client: str, **kw) -> dict:
         """``_op`` in a forked task: a client error is returned for the check to grade."""
@@ -822,37 +929,45 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
 
     async def _client_leg(self) -> None:
         """CHK-XRST-CLIENT: every accepted word and every OTBN RND word is a sent word;
-        the AES ciphertext and the KMAC digest equal their goldens."""
+        the AES ciphertext and the KMAC digest equal their goldens; OTBN ``ERR_BITS``
+        reads 0; an OTBN client is acknowledged after its EXECUTE write."""
         open_graded_window(TEST, self.logger)
         for client in self.plan.pre_order:
             bit = CLIENT_BIT[client]
             self._start_feeder(1, self.sent_s)
             self.trace.begin()
             reason = ""
+            self.exec_clk = None
             res: dict = {"result": [], "golden_ok": False}
             try:
                 res = await self._op(client)
             except AssertionError as exc:
-                reason = f"timeout:{client}:{exc}"
+                reason = f"client_error:{client}:{exc}"
             rows = self.trace.end()
             await self._stop_feeders()
             words, xz = acked(rows, bit)
             checked = list(words) + list(res.get("rnd_words", []))
             members = sum(1 for w in checked if w in self.sent_s)
-            self.ack_before[client] = len(words)
+            # The OTBN secure wipe after reset also takes URND words, so an OTBN
+            # operation counts only the acknowledges after its EXECUTE write is queued.
+            x = self.exec_clk
+            op_acks = sum(r.cack[bit] == 1 for r in rows if x is None or r.clk > x)
+            self.ack_before[client] = op_acks
             fields = {
                 "client": client,
                 "words_in_sent_set": f"{members}/{len(checked)}",
                 "acks": len(words),
+                "op_acks": op_acks,
                 "xz": xz,
                 "result==golden": _golden_field(client, res),
+                "otbn_err_bits": _err_field(res),
             }
             if reason:
                 fields["reason"] = reason
             self.chk.ok(
                 "XRST-CLIENT",
                 not reason
-                and len(words) >= 1
+                and op_acks >= 1
                 and xz == 0
                 and members == len(checked)
                 and res["golden_ok"],
@@ -868,7 +983,10 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         # Step 3: pool fill from empty adapters and pool; both streams active. Stream 1
         # offers POOL_LEG_S1_BEATS beats only, so the crypto adapter is not full when
         # the graded clear starts.
+        await RisingEdge(dut.clk_i)
+        t_write = self.trace.clk
         await self._trng_reset()
+        setup_latency = self.trace.rise_clk - t_write
         self.trace.begin()
         for _ in range(POOL_LEG_S1_BEATS):
             w = self._next_word()
@@ -877,11 +995,11 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         t_start = self.trace.clk
         t_xfer = None
         for k, a in enumerate(plan.fill_pairs):
-            for _ in range(2):
+            for n in range(2):
                 t_offer = self.trace.clk
                 self.ext.send(2, [a])
                 if not await self._settle(2, 1, SETTLE_CAP):
-                    if k == 0 and t_xfer is None:
+                    if k == 0 and n == 0:
                         # The first fill beat after a clear fall is the resume the
                         # check names; a stall there is graded, not raised.
                         self.chk.ok(
@@ -890,7 +1008,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                         )  # fmt: skip
                         return
                     raise AssertionError(f"pool fill beat of pair {k} not taken in {SETTLE_CAP}")
-                if t_xfer is None:
+                if k == 0 and n == 1:
                     t_xfer = max(1, self.trace.clk - t_offer)
         t_fill = max(1, self.trace.clk - t_start)
         level_before = await self._status_settled()
@@ -921,27 +1039,46 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         packer_depth = self.rd(dut.entropy_pool_packer_depth_o)
         await RisingEdge(dut.clk_i)
         new = list(plan.new_pairs)
-        new_s: set[int] = set()
+        rise_s1 = [self._next_word() for _ in range(RISE_BEATS)]
+        self.sent_s.update(rise_s1)
+        rise_s2 = [a0] + [a for a in plan.restart_pairs[1:] for _ in range(2)]
+
+        async def beats_at_rise() -> None:
+            """Queue the beats so that the first one shows on the port two clocks before
+            the rise on stream 2 and one clock before it on stream 1 with the random
+            synchronizer delay off, 1 to 3 and 0 to 2 clocks before it with the delay on:
+            the wait takes the write-to-rise latency of the set-up reset, the delay moves
+            each of the two latencies by at most one clock, and a beat queued after a
+            falling edge shows after the next one. A stream-2 lead of 1 to 3 clocks puts
+            a word in the pool adapter at the rise before the pool takes one."""
+            for _ in range(setup_latency - 3):
+                await FallingEdge(dut.clk_i)
+            self.ext.send(2, rise_s2[:RISE_BEATS])
+            await FallingEdge(dut.clk_i)
+            self.ext.send(1, rise_s1)
 
         async def at_rise() -> None:
             await self._wait_probe(1, "trng reset rise")
-            await RisingEdge(dut.clk_i)
+            await ClockCycles(dut.clk_i, RISE_HOLD)
             stop2[0] = True
             await self._stop_feeders()
             await task2
+            await beats_task
             # The source's own reset with the sink reset: held beats and any partial
             # pair are forgotten; every later beat belongs to the new pairs.
             await self.ext.source_reset(1)
             await self.ext.source_reset(2)
             self.ext.send(2, [new[0]])
             w = self._next_word()
-            new_s.add(w)
             self.offered.add(w)
             self.ext.send(1, [w])
 
+        t_write = self.trace.clk
+        beats_task = cocotb.start_soon(beats_at_rise())
         rise_task = cocotb.start_soon(at_rise())
         await self.swrst.park("trng")
         await rise_task
+        latency = self.trace.rise_clk - t_write
         # Step 6: one pool STATUS read issued and answered inside the clear.
         req_in = self.rd(dut.trng_reset_active_probe_o, allow_unknown=True)
         t_req = self.trace.clk
@@ -969,7 +1106,6 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self.ext.send(2, [a, a])
         for _ in range(3):
             w = self._next_word()
-            new_s.add(w)
             self.offered.add(w)
             self.ext.send(1, [w])
         done = await self._settle(2, 2 * plan.m_new - 1, SETTLE_CAP)
@@ -1024,11 +1160,15 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             valid_rows = [r for r in win if _bit(r.ev, i) == 1]
             tvalid_in = int(bool(valid_rows))
             tready_low = sum(1 for r in valid_rows if _bit(r.er, i) == 0)
-            # Stream 1: exactly POOL_LEG_S1_BEATS beats since the set-up clear, so the
-            # crypto adapter has room and a sink that keeps tready high takes the beat.
-            room = before == POOL_LEG_S1_BEATS if i == 1 else before >= 1
-            self.chk.ctrl("XRST-PAUSE", room and after >= 1, stream=i, xfers_before=before,
-                          xfers_after=after)  # fmt: skip
+            # Stream 1: the crypto adapter holds every beat since the set-up clear. With
+            # room left, a sink that keeps tready high takes the beat.
+            room = before >= 1 and (i != 1 or before < S1_STAGE_WORDS)
+            first_valid = _bit(win[0].ev, i)
+            self.chk.ctrl(
+                "XRST-PAUSE", room and after >= 1 and first_valid == 1, stream=i,
+                xfers_before=before, xfers_after=after, tvalid_first_clk=_na(first_valid),
+                write_to_rise=latency, setup_write_to_rise=setup_latency,
+            )  # fmt: skip
             self.chk.ok(
                 "XRST-PAUSE",
                 in_clear == 0 and tvalid_in == 1 and tready_low == len(valid_rows),
@@ -1052,6 +1192,15 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             pre_reset_level=pre_reset_level,
             packer_depth_at_reset=packer_depth,
         )
+        lead = [r for r in rows[: first_clear or 0] if r.clk > t_write]
+        taken_last = len(xfers(lead[-1:], 2))
+        pool_acks = sum(1 for r in lead if r.pool_ack != 0)
+        self.chk.ctrl(
+            "XRST-STALE-ADAPTER",
+            taken_last == 1 and pool_acks == 0,
+            stream=2, taken_before_rise=len(xfers(lead, 2)), taken_last_clk=taken_last,
+            pool_acks=pool_acks, write_to_rise=latency, setup_write_to_rise=setup_latency,
+        )  # fmt: skip
         self.chk.ok(
             "XRST-STALE",
             done and level_after == plan.m_new and pops == expect and bad_resp == 0,
@@ -1062,7 +1211,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self._pool_inflight_info()
 
     async def _pool_inflight_info(self) -> None:
-        """A pool DATA read started with the TRNG reset write; its response is logged."""
+        """CHK-XRST-POOL-INFLIGHT: a pool DATA read started with the TRNG reset write."""
         dut = cocotb.top
         w = self._next_word()
         self.ext.send(2, [w, w])
@@ -1189,6 +1338,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self._start_feeder(1, s_trial, pace.allow)
             self._feeders.append(pace.start())
         self.trace.begin()
+        # Last traced clock before the OTBN EXECUTE write is queued; ``_op`` sets it.
+        self.exec_clk: int | None = None
         task = cocotb.start_soon(self._op_caught(client, entropy_req=client == "kmac"))
         n = await self._until(
             lambda: self.rd(dut.crypto_edn_req_o, allow_unknown=True) >> bit & 1, SETTLE_CAP
@@ -1196,9 +1347,18 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         if client == "otbn_rnd":
             rows = self.trace.snapshot()
             urnd_at_begin = rows[0].creq[3] if rows else None
-            r3 = next((r.clk for r in rows if r.creq[3] == 1), None)
+            x = self.exec_clk
+            early = None if x is None else sum(r.creq[3] != 0 for r in rows if r.clk <= x)
+            r3 = next((r.clk for r in rows if x is not None and r.clk > x and r.creq[3] == 1), None)
             r2 = next((r.clk for r in rows if r.creq[2] == 1), None)
-            self.chk.ctrl("XRST-URNDFIRST", urnd_at_begin == 0, urnd_at_begin=urnd_at_begin)
+            self.chk.ctrl(
+                "XRST-URNDFIRST",
+                urnd_at_begin == 0 and early == 0,
+                urnd_at_begin=_na(urnd_at_begin),
+                urnd_clks_before_execute=_na(early),
+                exec_clk=_na(x),
+                attempt=attempt,
+            )
             self.chk.ok(
                 "XRST-URNDFIRST",
                 r3 is not None and (r2 is None or r3 < r2),
@@ -1281,6 +1441,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         later = setup_rows[rise:] + rows
         later_acks = [acked(later, c) for c in range(len(CLIENTS))]
         stale_served = sum(1 for words, _ in later_acks for w in words if w in before_setup)
+        # A word that the source never offered, on any lane, in a counted or a served trial.
+        offered = before_setup | s_trial | q
+        unoffered_served = sum(1 for words, _ in later_acks for w in words if w not in offered)
         # An X/Z acknowledge or word on any lane hides a taken or a served stale word.
         stale_xz = sum(xz for _, xz in taken_acks + later_acks)
         if xz_pre or stale_xz:
@@ -1303,7 +1466,30 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     stale_served=stale_served, attempt=attempt, reason="stale_word_served",
                 )  # fmt: skip
                 return False
-            return True
+            if unoffered_served:
+                self.chk.ok(
+                    "XRST-CLIENT-CLEAR", False, client=client, unoffered_served=unoffered_served,
+                    attempt=attempt, reason="unoffered_word_served",
+                )  # fmt: skip
+            # A request stays asserted until its acknowledge, so a request that is low at
+            # the rise was acknowledged since it rose.
+            dropped = not any(r.cack[bit] == 1 for r in rows_pre[req_k:])
+            if dropped:
+                self.chk.ok(
+                    "XRST-CLIENT-CLEAR", False, client=client, attempt=attempt,
+                    reason="request_dropped_without_ack",
+                )  # fmt: skip
+            res = {"golden_ok": False} if t_end is None else task.result()
+            if not res["golden_ok"]:
+                why = (
+                    "timeout:client_done" if t_end is None else res.get("error", "golden_mismatch")
+                )
+                self.chk.ok(
+                    "XRST-CLIENT-CLEAR", False, client=client, attempt=attempt,
+                    reason=f"served_trial:{why}",
+                )  # fmt: skip
+                return False
+            return not (unoffered_served or dropped)
         reason = ""
         res: dict = {"result": [], "golden_ok": False}
         if t_end is None:
@@ -1343,11 +1529,13 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "xz_post": xz_post,
             "stale_buffered": stale_buffered,
             "stale_served": stale_served,
+            "unoffered_served": unoffered_served,
             "ack_after_release": int(len(words) >= 1),
             "words_from_post_reset": int(fresh),
             "post_words": len(words),
             "rnd_words": len(rnd_words),
             "result==golden": _golden_field(client, res),
+            "otbn_err_bits": _err_field(res),
             "clear_clk": len(clear),
             "ctrl_ack_before": int(ctrl >= 1),
             "attempt": attempt,
@@ -1364,6 +1552,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             and xz_post == 0
             and stale_buffered >= 1
             and stale_served == 0
+            and unoffered_served == 0
             and words
             and fresh
             and res["golden_ok"],
@@ -1386,7 +1575,14 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self._start_feeder(1, self.sent_s)
             warm = await self._op_caught("kmac")
             await self._silence(1)
-            self.chk.info("ADAPTER-CLEAR-WARMUP", client="kmac", golden_ok=int(warm["golden_ok"]))
+            reason = {"reason": f"client_error:{warm['error']}"} if "error" in warm else {}
+            self.chk.ok(
+                "ADAPTER-CLEAR-WARMUP",
+                warm["golden_ok"],
+                client="kmac",
+                golden_ok=int(warm["golden_ok"]),
+                **reason,
+            )
             for client in AC_CLIENTS:
                 for d in AC_DELAYS:
                     results[client].append(await self._ac_trial(client, d, sentinel))
@@ -1395,23 +1591,45 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             await self.ac_mon.stop()
         # Controls: the sweep put the clear 1 to 3 clocks after an acknowledge while an
         # acknowledged word was still in the client synchronizer and was handed over
-        # after the clear, and a trial with the clear well away from an acknowledge
-        # passes the same check.
+        # after the clear, a trial with the clear well away from an acknowledge passes
+        # the same check, a clear met a waiting request with a word in the adapter, and
+        # the sweep reached every phase of the measured acknowledge period. A random
+        # synchronizer delay moves the clear and the acknowledges, so no delay d is sure
+        # to reach a given phase, and the controls on the reached phases only log.
+        fixed = cdc_extra_cycles() == 0
+
+        def reached(name: str, cond: bool, **fields: Any) -> None:
+            if fixed:
+                self.chk.ctrl(name, cond, **fields)
+            else:
+                self.chk.info(f"{name}-REACHED", reached=int(cond), **fields)
+
         for client in AC_CLIENTS:
             res = results[client]
             window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
             away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["hold_ok"]]
+            reached("ADAPTER-CLEAR-HOLD", bool(window), client=client, window_d=window or "none")
+            reached("ADAPTER-CLEAR-HOLD", bool(away), client=client, clean_away_d=away or "none")
+            waiting = [r["d"] for r in res if r["waiting_at_rise"]]
+            reached("ADAPTER-CLEAR-HOLD", bool(waiting), client=client, waiting_d=waiting or "none")
+            eff_d = [r["eff_d"] for r in res]
+            phases = [r["phase"] for r in res]
+            period = min((r["ack_period"] for r in res if r["ack_period"]), default=0)
             self.chk.ctrl(
-                "ADAPTER-CLEAR-HOLD", bool(window), client=client, window_d=window or "none"
-            )
-            self.chk.ctrl(
-                "ADAPTER-CLEAR-HOLD", bool(away), client=client, clean_away_d=away or "none"
+                "ADAPTER-CLEAR-HOLD",
+                eff_d == list(AC_DELAYS)
+                and period > 0
+                and (not fixed or set(range(1, period + 1)) <= set(phases)),
+                client=client,
+                eff_d=[_na(v) for v in eff_d],
+                phases=[_na(v) for v in phases],
+                ack_period=period,
             )
         res = results["otbn_rnd"]
         window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
         away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["rnd_ok"]]
-        self.chk.ctrl("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
-        self.chk.ctrl("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
+        reached("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
+        reached("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
 
     async def _ac_start_op(self, client: str, d: int, sentinel: int) -> None:
         """The bus accesses that start the entropy burst of the client. No bus access
@@ -1470,8 +1688,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         mon.arm(client)
         self._start_feeder(1, self.sent_s)
         await self._ac_start_op(client, d, sentinel)
-        # No bus access from the first acknowledge to the rise of the clear, so the
-        # write-to-clear latency is the same in every trial.
+        # No bus access from the first acknowledge to the rise of the clear, so
+        # without a random synchronizer delay the write-to-clear latency is the same in
+        # every trial.
         if await self._until(lambda: mon.trig_clk is not None, AC_TRIGGER_CAP) is None:
             raise AssertionError(
                 f"adapter-clear {client} d={d}: no adapter acknowledge in {AC_TRIGGER_CAP} clocks"
@@ -1508,6 +1727,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             and pr["armed_handshakes"] >= 1
             and not pr["bad"]
             and pr["xz"] == 0
+            and pr["ack_in_clear"] == 0
+            and pr["acks_after_clear"] >= 1
+            and not pr["stale"]
             and "error" not in res
             and res.get("golden_ok")
             and res.get("err_bits") == 0
@@ -1520,6 +1742,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "unmatched": pr["unmatched"], "xz": pr["xz"],
             "first_bad": pr["bad"][0] if pr["bad"] else "none",
             "pending_at_clear": _na(pr["pending_at_clear"]), "in_flight": pr["in_flight"],
+            "ack_in_clear": pr["ack_in_clear"], "waiting_at_rise": pr["waiting_at_rise"],
+            "acks_after_clear": pr["acks_after_clear"], "stale_after_clear": len(pr["stale"]),
+            "first_stale": pr["stale"][0] if pr["stale"] else "none",
             "client_golden_ok": int(bool(res.get("golden_ok"))),
             "client_err": _hx(res.get("err_bits")), "kmac_err": _na(res.get("kmac_err")),
         }  # fmt: skip
@@ -1552,6 +1777,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "d": d,
             "phase": phase,
             "in_flight": pr["in_flight"],
+            "waiting_at_rise": pr["waiting_at_rise"],
+            "eff_d": pr["eff_d"],
+            "ack_period": pr["ack_period"],
             "hold_ok": hold_ok,
             "rnd_ok": rnd_ok,
         }

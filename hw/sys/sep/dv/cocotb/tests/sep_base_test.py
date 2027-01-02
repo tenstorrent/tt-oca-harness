@@ -42,9 +42,7 @@ from cocotb.triggers import (
     NextTimeStep,
     ReadOnly,
     RisingEdge,
-    SimTimeoutError,
     Timer,
-    with_timeout,
 )
 from ocah_axi_vip import OcahAxiLiteMasterAgent, OcahAxiSlaveAgent
 from ocah_lib import require_file_plusargs
@@ -77,10 +75,6 @@ _DEFAULT_EFUSE_PRELOAD = (
     Path(__file__).resolve().parents[2] / "tb" / "efuse_preloads" / "sep_efuse_default.hex"
 )
 
-# Bound for the per-CSR reads in report_entropy_stall(). Generous versus a healthy
-# AXI round trip (which is tens of ns) but finite, so a wedged fabric cannot turn
-# the diagnostic itself into a sim timeout.
-_STALL_CSR_TIMEOUT_NS = 50_000
 # Cap on the dirty-file list in RUN-IDENTITY-DIRTY. The digest covers the whole
 # diff; the paths are there to be read, so a 400-file rebase does not bury the log.
 _RUN_IDENTITY_MAX_PATHS = 40
@@ -1670,20 +1664,27 @@ class sep_base_test(uvm_test):
             ("ESRC_HEALTH_TEST_STATUS", ESRC_HEALTH_TEST_STATUS),
             ("ESRC_MAIN_SM_STATUS", ESRC_MAIN_SM_STATUS),
         ):
-            seq = SepAxiAccessSeq(op=SepAxiOp.READ, addr=addr)
-            try:
-                await with_timeout(self.start_seq(seq), _STALL_CSR_TIMEOUT_NS, "ns")
-            except SimTimeoutError:
+            seq = SepAxiAccessSeq(
+                op=SepAxiOp.READ, addr=addr, allow_timeout=True, allow_ungraded_read_resp=True
+            )
+            await self.start_seq(seq)
+            if seq.timed_out:
                 self.logger.error(
                     "entropy stall: %s (0x%08x) = <no AXI response within %d ns> -- the "
                     "CSR path is wedged too, not just the entropy chain; skipping the "
                     "remaining status reads",
                     label,
                     addr,
-                    _STALL_CSR_TIMEOUT_NS,
+                    self.cfg.axi_timeout_ns,
                 )
                 break
-            self.logger.error("entropy stall: %s (0x%08x) = 0x%08x", label, addr, seq.rdata)
+            self.logger.error(
+                "entropy stall: %s (0x%08x) = 0x%08x resp=%d",
+                label,
+                addr,
+                seq.rdata,
+                seq.resp_code,
+            )
 
     async def wait_genbits(self, timeout: int = 60_000) -> bool:
         """Wait until the CSRNG CTR_DRBG produces a genbits block."""

@@ -27,24 +27,37 @@ mode/strength breadth is standalone SW-key with an exact golden.
 
 Entropy: the KMAC engine has masking hardwired on (EnMasking=1) and requires EDN
 entropy (entropy_mode=EDN) before it produces output, so the test brings up the
-real ESRC->DRBG->EDN stack (+esrc_noise_force) or the engine stalls. OTBN/AES/HMAC
-are parked so KMAC is the only crypto EDN client: CHK1..CHK4 are bit-exact,
-CHK5_kmac is per-sink ROUTING golden. KM is unused.
+real ESRC->DRBG->EDN stack (+esrc_noise_force) or the engine stalls. CHK1..CHK4 are
+bit-exact, CHK5_kmac is per-sink ROUTING golden. KM is unused. The test writes the
+park bits of OTBN, AES and HMAC; it does not grade that they land or that no other
+client takes a word. CHK5_kmac does not depend on it: the scoreboard takes one AXIS1
+word for each grant of any client.
 
 One SepKmacCfg object drives both the DUT programming (CFG, KEY_LEN, PREFIX, key,
 message tail) and the golden. The (mode, strength, key length) cells are walked on
-every seed. The seed sets only the message and key content. The digest is read
-from STATE share0 ^ share1 (masking on).
+every seed. In the cell walk the seed sets only the message, the key and the key
+share split; it also picks the undefined ``KEY_LEN`` code, the message and the key
+of the last run. The digest is read from STATE share0 ^ share1 (masking on).
+
+Each KMAC cell writes a drawn non-zero word to every ``KEY_SHARE1`` register of its
+key length and the key word XOR that word to ``KEY_SHARE0``: the two shares
+"represent the secret key value when they are XORed together"
+(``programmers_guide.md`` lines 22-23). The golden takes the key. The
+KMAC-256/key512 cell has the longest S that the IP documents with N = "KMAC"
+(``vendor/lowRISC/opentitan/upstream/hw/ip/kmac/README.md``: S and N "up to 36
+bytes total"; ``kmac.hjson`` PREFIX: "up to 256-bit of S"), so its 41 prefix bytes
+reach all eleven PREFIX registers, the last one in its low byte only.
 
 Checkers:
   CHK-CELL       per cell (one log line): engine digest == independent
                  Keccak/SP800-185 golden
-  CHK-DONE-RW1C  per cell (sep_kmac_seq.run_family): INTR_STATE.kmac_done set ->
-                 W1C -> reads 0; CMD DONE returns to idle
+  CHK-DONE-RW1C  per cell (sep_kmac_seq.run_family): INTR_STATE.kmac_done reads 0
+                 before CMD.process -> set -> held -> W1C -> reads 0. A bounded
+                 idle wait after CMD DONE fails the leaf; it has no check line.
   CHK-ERR        per cell: ERR_CODE == 0 and INTR_STATE.kmac_err == 0
   CHK1..CHK4     bit-exact entropy golden (strict scoreboard report); PASS line
                  ``CHK-ENTROPY-CHAIN`` with the match/mismatch count per stage
-  CHK5_kmac      post-adapter KMAC beats == AXIS1 in order (single live crypto sink);
+  CHK5_kmac      post-adapter KMAC beats == AXIS1 in order;
                  PASS line ``CHK-KMAC-ROUTING`` with the beat counts (floor 3)
   CHK-RAND-REP   every discrete cell produced its own golden-matching digest,
                  and all digests are distinct (seed logged)
@@ -60,13 +73,15 @@ Checkers:
                  "Write 1 to trigger one alert event of this kind",
                  ``vendor/lowRISC/opentitan/overlay/regs/kmac/regs/gen/adoc/kmac.adoc``
                  lines 84-92): bit 5 or bit 6 rises within ``_ALERT_LIVE_CLK``
-                 clocks of the write, and over the two writes bit 5 and bit 6
+                 clocks of the write response (``clk=`` counts from just before
+                 the write is issued), and over the two writes bit 5 and bit 6
                  each rise at least once: the two KMAC alerts occupy the two
                  indices [6:5]. This is the control of CHK-KMAC-ALERT-QUIET: the
                  same watcher sees each of the two receivers live.
 
 Log-only: ``INFO-KMAC-ALERT-BIT`` logs, per ``ALERT_TEST`` field, the rises and
-high clocks of bit 5 and bit 6 in the ``_ALERT_LIVE_CLK`` window after the write,
+high clocks of bit 5 and bit 6 from just before the write is issued to
+``_ALERT_LIVE_CLK`` clocks after its response (``window_clk=`` is that length),
 and for ``fatal_fault_err`` also the rises up to the end of the KMAC reset that
 follows it. No text states which receiver index each field reaches, or whether
 the fatal sender repeats. ``INFO-KMAC-KEYLEN-UNDEF``, one KMAC-256 run after the walk with ``KEY_LEN``
@@ -120,6 +135,7 @@ from seq_lib.sep_kmac_seq import (
     KMAC_KEY_LEN,
     KMAC_KEY_SHARE0,
     KMAC_KEY_SHARE1,
+    KMAC_PREFIX,
     KMAC_STATUS,
     KMAC_STATUS_SQUEEZE,
     SepKmac,
@@ -144,17 +160,25 @@ CELLS = (
         ("kmac", 256, 64, 256, b"My Tagged Application"),
         ("kmac", 256, 32, 192, b""),
         ("kmac", 256, 32, 384, b"Key384"),
-        ("kmac", 256, 32, 512, b"Key512"),
+        ("kmac", 256, 32, 512, b"SEP KMAC-256 key512 PREFIX 0..10"),
         ("cshake", 256, 32, None, b""),
     ]
 )
 assert {c[3] for c in CELLS if c[0] == "kmac"} == set(KMAC_KEY_LENGTHS)
+# One cell writes a non-zero word to every PREFIX register.
+_PREFIXES = [SepKmacCfg(m, sec, [], o, s=s).prefix_bytes() for m, sec, o, _, s in CELLS]
+assert any(
+    len(p) > 4 * (len(KMAC_PREFIX) - 1) and all(any(p[i : i + 4]) for i in range(0, len(p), 4))
+    for p in _PREFIXES
+)
 
 # KEY_LEN.len codes 5 to 7: "Other values are reserved."
 # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/registers.md lines 695-703).
 UNDEF_KEY_LEN_CODES = range(5, 8)
 _CMD_ERR_PROCESSED = KMAC.field_mask("CMD", "err_processed")
-# Outer limit, in clk_i cycles, of the squeeze-or-error wait of the undefined KEY_LEN run.
+# Outer limit of the squeeze-or-error wait of the undefined KEY_LEN run:
+# _UNDEF_BOUND_CLK / _POLL_CLK polls, each poll _POLL_CLK clk_i cycles plus two
+# register reads.
 _UNDEF_BOUND_CLK = 80_000
 _POLL_CLK = 20
 # Minimum scored CHK5_kmac beats of the walk (see the set_min_matches call).
@@ -165,8 +189,8 @@ _CHK5_KMAC_MIN = 3
 KMAC_ALERT_IDX = {"a5": 5, "a6": 6}
 _ALERT_TEST = KMAC.addr("ALERT_TEST")
 _ALERT_FIELDS = ("recov_operation_err", "fatal_fault_err")
-# Clocks after an ALERT_TEST write in which a receiver pulse must rise, and the
-# INFO-KMAC-ALERT-BIT window. A testbench bound, not a spec value.
+# Clocks after the response of an ALERT_TEST write in which a receiver pulse must
+# rise, and the end of the INFO-KMAC-ALERT-BIT window. A testbench bound, not a spec value.
 _ALERT_LIVE_CLK = 256
 _RESET_EDGE_CLK = 200
 # clk_i edges the pass label stays 1: the edge that registers the write and one
@@ -192,14 +216,14 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         await self.bring_up_no_cpu(park=("otbn", "aes", "hmac"))
-        # Every other crypto-EDN client is JTAG-held across rst_ni release, then
-        # parked in SW_RESET_N, so CHK5_kmac golden routing is in order (one live
-        # sink). KMAC stays released for the masking reseed.
+        # KMAC stays released for the masking reseed. The park of the other engines is
+        # not graded: the scoreboard takes one AXIS1 word for each grant of any client,
+        # so CHK5_kmac stays in order without it.
         await self.bring_up_entropy(strict=True, score_km=False, score_sinks={"kmac": "golden"})
-        # KMAC draws entropy once per operation rather than per block, so this
-        # walk scores about six routed beats where the AES sweep scores over a
-        # hundred. 3 sits well above the default floor of 1 and keeps margin if a
-        # later seed or reseed shifts the draw count.
+        # KMAC requests one seed from the EDN when CFG_SHADOWED.entropy_ready is first
+        # set after reset (kmac registers.md:258). No automatic reseed follows, because
+        # ENTROPY_REFRESH_THRESHOLD_SHADOWED keeps its reset value 0 (:530). The floor is
+        # a testbench minimum below the beats of that one seed.
         self.drbg_sb.set_min_matches(CHK5_kmac=_CHK5_KMAC_MIN)
         self.start_fifo_drain()
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"
@@ -278,6 +302,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
     ) -> tuple[int, ...]:
         msg = self._rand_words(self.rng.randrange(1, 9))
         key = self._rand_words(key_bits // 32) if mode == "kmac" else None
+        share1 = [self.rng.randrange(1, 1 << 32) for _ in key] if key else None
         cfg = SepKmacCfg(
             mode=mode,
             sec=sec,
@@ -286,6 +311,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             key_words=key,
             key_bits=key_bits,
             s=s,
+            key_share1=share1,
         )
         empty_prefix = mode == "cshake" and not s
         cell = (
@@ -294,8 +320,8 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             + ("/S-empty" if empty_prefix else "")
         )
 
-        # run_family also proves CHK-DONE-RW1C (kmac_done set -> W1C -> reads 0).
-        digest = await self.kmac.run_family(cfg, tag=cell)
+        # run_family also proves CHK-DONE-RW1C.
+        digest = await self.kmac.run_family(cfg, tag=cell, check_done_low=True)
         if empty_prefix:
             golden = cshake_empty_prefix_words(msg, sec, outb)
         else:
@@ -310,10 +336,12 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
         await self.kmac.check_status_clean(cell)  # CHK-ERR
         self.logger.info(
             "CHK-CELL PASS %s: digest==golden, DONE-RW1C, ERR clean, "
-            "non-vacuous (out=%dB, msg=%d words)",
+            "non-vacuous (out=%dB, msg=%d words) prefix_bytes=%d share1_nonzero=%d",
             cell,
             outb,
             len(msg),
+            len(cfg.prefix_bytes()),
+            sum(w != 0 for w in share1 or ()),
         )
         set_kmac_mode_pass(True, self.logger)
         await ClockCycles(cocotb.top.clk_i, _LABEL_EDGES)
@@ -341,6 +369,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             mark = alert.mark()
             await self.kmac._wr(_ALERT_TEST, KMAC.field_mask("ALERT_TEST", field))
             await ClockCycles(cocotb.top.clk_i, _ALERT_LIVE_CLK)
+            window = alert.clk - mark.clk
             a5 = alert.rise_clks_since(mark, "a5")
             a6 = alert.rise_clks_since(mark, "a6")
             a5_high = alert.high_clocks_since(mark, "a5")
@@ -369,7 +398,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
                 len(a6),
                 a5_high,
                 a6_high,
-                _ALERT_LIVE_CLK,
+                window,
                 to_reset,
             )
         bits = " ".join(f"{bit}_fields={','.join(f) or 'none'}" for bit, f in rose_by.items())
@@ -413,9 +442,12 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
         # without failing the leaf.
         try:
             await kmac._wait_idle("keylen-undef")
-        except AssertionError:
+        except AssertionError as exc:
+            # Only the expired idle wait ends the cell. Any other error fails the leaf.
+            if "timeout" not in str(exc):
+                raise
             self.logger.info(
-                "INFO-KMAC-KEYLEN-UNDEF-SKIP key_len=%d: no idle before the run", key_len
+                "INFO-KMAC-KEYLEN-UNDEF-SKIP key_len=%d: no idle before the run: %s", key_len, exc
             )
             return
         await kmac._wr(KMAC_CMD, KMAC_CMD_START)

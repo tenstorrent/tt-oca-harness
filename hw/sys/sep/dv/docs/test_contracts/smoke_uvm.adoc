@@ -645,7 +645,8 @@ both registers read back as 0 (CHK-MISALIGN-CLEAR).
 |Same as the cocotb procedure, over sixteen seeded passes by default
 (`+SEP_TEST_LOOPS`, `+SEP_SYSTEM_TEST_LOOPS`,
 `+SEP_CLOCK_UVM_WDT_RST_INPUT_RESET_PATH_TEST_LOOPS`). Adds a second CHK-ASSERT read after a seeded extra hold of
-0 to 15 system clocks. Each pass releases the main reset after the
+0 to 15 system clocks. CHK-ISOLATION grades the hold by a value-change watch on
+`sep_reset_n` and reads of 1 before and after it, with no per-clock sample. Each pass releases the main reset after the
 CHK-ISOLATION control, and the next pass's CHK-BASELINE proves both resets
 recovered. Does not run the cocotb-only parts: the arming of the watchdog
 registers (CTRL-WDT-ARM), the read during the watchdog reset

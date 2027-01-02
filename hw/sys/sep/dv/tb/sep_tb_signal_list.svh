@@ -1054,6 +1054,12 @@
 `SEP_TB_OUT(logic, edn_csrng_cmd_valid_o)
 `SEP_TB_OUT(logic, edn_csrng_cmd_ready_o)
 `SEP_TB_OUT(logic [31:0], edn_csrng_cmd_bus_o)
+// Genbits block that CSRNG returns to EDN on the same port (u_drbg edn_csrng_rsp,
+// ready in edn_csrng_req): a block transfers on a clk_i rising edge with valid and
+// ready both high. Read-only; no force.
+`SEP_TB_OUT(logic, edn_csrng_genbits_valid_o)
+`SEP_TB_OUT(logic, edn_csrng_genbits_ready_o)
+`SEP_TB_OUT(logic [127:0], edn_csrng_genbits_bus_o)
 // Write strobe of the endpoint FIFO of internal DRBG stream i: the EDN endpoint
 // acknowledge into drbg_edn_axis_adapter (u_drbg edn_axis_endpoint_rsp[i].edn_ack)
 // that pushes one word. Read-only; no force.

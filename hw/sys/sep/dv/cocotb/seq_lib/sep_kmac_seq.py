@@ -2,10 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """OpenTitan KMAC run-control driver (direct AXI on the SEP CPU-LSU bus).
 
-Runs one keyed KMAC-256 (cSHAKE, PREFIX="KMAC") over a message, with the key
-either from the KM sideload port (CFG.sideload=1) or the public KEY_SHARE CSRs
-(SW-key path, sideload=0). Direct AXI, like SepAes/SepHmac. Masking is enabled
-(EnMasking), so the digest is read as STATE share0 ^ share1. 32-bit beats (size=2).
+``keyed_mac`` runs one keyed KMAC-256 (cSHAKE, PREFIX="KMAC") over a message, with
+the key either from the KM sideload port (CFG.sideload=1) or the public KEY_SHARE
+CSRs (SW-key path, sideload=0). ``run_family`` runs one SHA3, SHAKE, cSHAKE or
+SW-key KMAC operation of any strength from a ``SepKmacCfg``. Direct AXI, like
+SepAes/SepHmac. Masking is enabled (EnMasking), so the digest is read as STATE
+share0 ^ share1. 32-bit beats (size=2).
 
 KMAC register map (base from the generated SEP header; offsets from kmac.adoc):
   CFG_SHADOWED @ 0x014 (shadowed: written twice)   CMD @ 0x018   STATUS @ 0x01C
@@ -27,6 +29,7 @@ from env.sep_axi_agent import SepAxiOp
 # Shared SP800-185 encoders so the DUT PREFIX / KMAC right_encode(L) bytes match
 # the golden by construction.
 from env.sep_kmac_golden import encode_string, right_encode
+from ocah_axi_vip import RESP_OKAY
 from sep_reg_meta import KMAC, sym
 
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -211,9 +214,11 @@ def build_kmac_cfg(*, mode: int, kstrength: int, kmac_en: bool, sideload: bool =
 class SepKmacCfg:
     """Single source of truth for one KMAC-engine cell: drives BOTH the DUT
     programming (CFG + KEY_LEN + PREFIX + key + message tail) AND the golden
-    (env/sep_kmac_golden.kmac_family_words). ``mode`` in {sha3,shake,cshake,kmac};
-    ``sec`` is the keccak strength (a KMAC_STRENGTH key); ``outlen_bytes`` the
-    digest size."""
+    (env/sep_kmac_golden.kmac_family_words). That golden does not apply to cSHAKE
+    with N and S empty: it gives SHAKE, and the engine keeps the cSHAKE construction
+    (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/programmers_guide.md:16).
+    ``mode`` in {sha3,shake,cshake,kmac}; ``sec`` is the keccak strength (a
+    KMAC_STRENGTH key); ``outlen_bytes`` the digest size."""
 
     mode: str
     sec: int
@@ -223,6 +228,7 @@ class SepKmacCfg:
     key_bits: int | None = None  # KMAC only (a KMAC_KEYLEN key)
     n: bytes = b""  # cSHAKE function-name (usually empty)
     s: bytes = b""  # cSHAKE/KMAC customization string
+    key_share1: list[int] | None = None  # KEY_SHARE1 words (len = key_words); None = all 0
 
     @property
     def kmac_en(self) -> bool:
@@ -362,8 +368,9 @@ class SepKmac(SepAxiRegDriver):
 
     async def _write_prefix(self, prefix: bytes) -> None:
         """Program PREFIX_0..10 from encode_string(N)||encode_string(S) bytes (LE
-        words); zero the unused registers (the encoded lengths self-delimit, so
-        trailing zero-padding of the last word is ignored by the HW)."""
+        words) and zero the unused registers. The engine uses PREFIX as written
+        (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/programmers_guide.md:18);
+        the zeros equal the zero padding of bytepad (NIST SP 800-185)."""
         words = [
             int.from_bytes(prefix[i : i + 4].ljust(4, b"\x00"), "little")
             for i in range(0, len(prefix), 4)
@@ -392,24 +399,32 @@ class SepKmac(SepAxiRegDriver):
                 size=self._AXI_SIZE,
             )
             await self.test.start_seq(seq)
-            if not seq.resp_ok:
-                raise AssertionError(f"KMAC partial MSG_FIFO write ({rem}B) not OKAY")
+            if seq.resp_code != RESP_OKAY:
+                raise AssertionError(self._resp_text("partial write", KMAC_MSG_FIFO, seq, val))
 
     async def run_family(
-        self, cfg: "SepKmacCfg", *, tag: str = "", hold: bool = False
+        self,
+        cfg: "SepKmacCfg",
+        *,
+        tag: str = "",
+        hold: bool = False,
+        check_done_low: bool = False,
     ) -> list[int]:
         """Run one KMAC-family op (sha3/shake/cshake/kmac SW-key) per ``cfg``;
         return the digest words (STATE share0 ^ share1, masking on). Proves the
-        INTR_STATE.kmac_done RW1C contract (observed set -> W1C -> reads 0) before
-        CmdDone."""
+        INTR_STATE.kmac_done RW1C contract (set on two reads -> W1C -> reads 0)
+        before CmdDone. With ``check_done_low`` it also reads INTR_STATE after the
+        message and before CMD.process, and requires kmac_done = 0 there; the bit must
+        be clear, or KMAC just reset, when the op starts."""
         if cfg.kmac_en:
             await self._wr(KMAC_KEY_LEN, KMAC_KEYLEN[cfg.key_bits])
         await self._write_prefix(cfg.prefix_bytes())
         if cfg.kmac_en:
             assert cfg.key_words is not None, "kmac needs sw key_words"
-            for i, word in enumerate(cfg.key_words):
-                await self._wr(KMAC_KEY_SHARE0[i], word & 0xFFFF_FFFF)
-                await self._wr(KMAC_KEY_SHARE1[i], 0)
+            share1 = cfg.key_share1 or [0] * len(cfg.key_words)
+            for i, (word, mask) in enumerate(zip(cfg.key_words, share1, strict=True)):
+                await self._wr(KMAC_KEY_SHARE0[i], (word ^ mask) & 0xFFFF_FFFF)
+                await self._wr(KMAC_KEY_SHARE1[i], mask & 0xFFFF_FFFF)
         cfg_word = cfg.cfg_word()
         await self._wr(KMAC_CFG_SHADOWED, cfg_word)
         await self._wr(KMAC_CFG_SHADOWED, cfg_word)
@@ -420,6 +435,13 @@ class SepKmac(SepAxiRegDriver):
         if cfg.kmac_en:
             msg += right_encode(cfg.outlen_bytes * 8)  # spec-correct KMAC tail
         await self._push_msg_bytes(msg)
+        before = None
+        if check_done_low:
+            before = await self._rd(KMAC_INTR_STATE)
+            assert (before & KMAC_INTR_KMAC_DONE) == 0, (
+                f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done set before CMD.process "
+                f"(0x{before:08x})"
+            )
         await self._wr(KMAC_CMD, KMAC_CMD_PROCESS)
         await self._wait_squeeze()
 
@@ -429,7 +451,7 @@ class SepKmac(SepAxiRegDriver):
             s0 = await self._rd(KMAC_STATE_S0 + i * 4)
             s1 = await self._rd(KMAC_STATE_S1 + i * 4)
             digest.append((s0 ^ s1) & 0xFFFF_FFFF)
-        await self._check_done_rw1c(tag)
+        await self._check_done_rw1c(tag, before)
         if hold:
             # Leave STATE in squeeze so a later re-read is the held result.
             return digest
@@ -451,27 +473,39 @@ class SepKmac(SepAxiRegDriver):
         """Read STATUS (sha3_idle[0], sha3_squeeze[2], fifo_empty, ...)."""
         return await self._rd(KMAC_STATUS)
 
-    async def _check_done_rw1c(self, tag: str) -> None:
+    async def _check_done_rw1c(self, tag: str, before: int | None) -> None:
         """CHK-DONE-RW1C: after the message is absorbed (squeeze ready) the
-        INTR_STATE.kmac_done status bit must be set; write 1 to clear it and prove
-        it reads back 0. kmac_done is a sticky RW1C status bit, independent of
-        INTR_ENABLE (INTR_STATE row, kmac_done[0] RW1C:
+        INTR_STATE.kmac_done status bit must be set and read 1 again; write 1 to
+        clear it and prove it reads back 0. kmac_done is a sticky RW1C status bit,
+        independent of INTR_ENABLE (INTR_STATE row, kmac_done[0] RW1C:
         vendor/lowRISC/opentitan/overlay/regs/kmac/regs/gen/adoc/kmac.adoc:57;
         integration/rdl/sep/kmac.rdl:13-18, onwrite = woclr), so it latches even
-        though the no_cpu path leaves the PIC unreached."""
+        though the no_cpu path leaves the PIC unreached. ``before`` is the
+        INTR_STATE word that run_family graded before CMD.process, or None when it
+        took none; the PASS line names the 0 only with a word."""
         pre = await self._rd(KMAC_INTR_STATE)
         assert pre & KMAC_INTR_KMAC_DONE, (
-            f"KMAC INTR_STATE.kmac_done not set after absorb [{tag}] (0x{pre:08x})"
+            f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done not set after absorb (0x{pre:08x})"
+        )
+        # A read has no side effect on the bit (kmac.rdl: onwrite = woclr, no onread).
+        # Without this read a clear on read passes as the W1C.
+        held = await self._rd(KMAC_INTR_STATE)
+        assert held & KMAC_INTR_KMAC_DONE, (
+            f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done not held until the W1C "
+            f"(0x{pre:08x} -> 0x{held:08x})"
         )
         await self._wr(KMAC_INTR_STATE, KMAC_INTR_KMAC_DONE)
         post = await self._rd(KMAC_INTR_STATE)
         assert (post & KMAC_INTR_KMAC_DONE) == 0, (
-            f"KMAC INTR_STATE.kmac_done not cleared by W1C [{tag}] (0x{post:08x})"
+            f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done not cleared by W1C (0x{post:08x})"
         )
         self.log.info(
-            "CHK-DONE-RW1C PASS [%s]: INTR_STATE.kmac_done set (0x%08x) -> W1C -> reads 0 (0x%08x)",
+            "CHK-DONE-RW1C PASS [%s]: INTR_STATE.kmac_done %sset (0x%08x) -> held (0x%08x) "
+            "-> W1C -> reads 0 (0x%08x)",
             tag,
+            "" if before is None else f"0 before CMD.process (0x{before:08x}) -> ",
             pre,
+            held,
             post,
         )
 
@@ -498,10 +532,10 @@ class SepKmac(SepAxiRegDriver):
     async def check_status_clean(self, tag: str = "EOT") -> None:
         """Assert KMAC raised no error: ERR_CODE == 0 and INTR_STATE.kmac_err == 0."""
         err = await self._rd(KMAC_ERR_CODE)
-        assert err == 0, f"KMAC ERR_CODE=0x{err:08x} [{tag}]"
+        assert err == 0, f"CHK-ERR FAIL [{tag}]: ERR_CODE=0x{err:08x}"
         intr = await self._rd(KMAC_INTR_STATE)
         assert (intr & KMAC_INTR_KMAC_ERR) == 0, (
-            f"KMAC INTR_STATE.kmac_err set [{tag}] (0x{intr:08x})"
+            f"CHK-ERR FAIL [{tag}]: INTR_STATE.kmac_err set (0x{intr:08x})"
         )
         self.log.info(
             "CHK-ERR PASS [%s]: ERR_CODE=0, INTR_STATE.kmac_err=0",
