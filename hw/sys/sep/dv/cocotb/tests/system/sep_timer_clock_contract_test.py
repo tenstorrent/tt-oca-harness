@@ -2856,15 +2856,15 @@ class sep_timer_clock_contract_test(sep_base_test):
             pat = cfg.patterns("INTR")[pi]
             await self._wr(INTR_STATE, M32)
             await self._poll_eq("INTR_STATE", INTR_STATE, 0, INTR_FIELDS, "CHK-WDT-SHAPE")
-            await self._wr(INTR_TEST, pat)
+            await self._wr_logged("WDT-INTR-WRITE", INTR_TEST, pat, "reg=INTR_TEST")
             r_test = await self._poll_eq(
                 "INTR_STATE", INTR_STATE, pat & INTR_FIELDS, INTR_FIELDS, "CHK-WDT-SHAPE"
             )
-            await self._wr(INTR_TEST, M32)
+            await self._wr_logged("WDT-INTR-WRITE", INTR_TEST, M32, "reg=INTR_TEST")
             r_all = await self._poll_eq(
                 "INTR_STATE", INTR_STATE, INTR_FIELDS, INTR_FIELDS, "CHK-WDT-SHAPE"
             )
-            await self._wr(INTR_STATE, pat)
+            await self._wr_logged("WDT-INTR-WRITE", INTR_STATE, pat, "reg=INTR_STATE")
             r_clr = await self._poll_eq(
                 "INTR_STATE", INTR_STATE, INTR_FIELDS & ~pat, INTR_FIELDS, "CHK-WDT-SHAPE"
             )
