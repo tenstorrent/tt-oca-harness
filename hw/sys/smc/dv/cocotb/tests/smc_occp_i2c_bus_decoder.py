@@ -2,20 +2,20 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Bus-level record of the address bytes on the two shared I2C channels of the dual-SMC top.
 
-Watches the resolved open-drain SCL and SDA of each channel and, after every START and
-repeated START, records the address byte with the level of SDA at the ninth SCL rise. The
-record also says which instance pulled SDA low at that rise: the dual top resolves each line
-as the wired-AND of the target's and the controller's pad output enables, and both enables are
-sampled with the bus. Data bytes are not decoded.
+Samples the resolved open-drain SCL and SDA of each channel on a clock
+(``smc_occp_bus_sampler``) and, after every START and repeated START, records the address byte
+with the level of SDA at the ninth SCL rise. The record also says which instance pulled SDA low
+at that rise: the dual top resolves each line as the wired-AND of the target's and the
+controller's pad output enables, and both enables are sampled with the bus. Data bytes are not
+decoded.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-import cocotb
-from cocotb.triggers import First, ValueChange
 from cocotb.utils import get_sim_time
+from smc_occp_bus_sampler import BusSampler, levels, start_sampler
 from smc_occp_dual_defs import SHARED_I2C_CHANNELS
 
 # Seven address bits, the direction bit and the acknowledge bit.
@@ -51,69 +51,53 @@ class AddressRecord:
         )
 
 
-class I2cBusDecoder:
-    """Start ``run()`` before either CPU leaves reset."""
+class I2cBusDecoder(BusSampler):
+    """Start ``run()`` before either CPU leaves reset; await ``finish()`` before reading."""
 
     def __init__(self, dut) -> None:
-        self.scl = dut.i2c_scl_bus
-        self.sda = dut.i2c_sda_bus
+        super().__init__(dut, "i2c", list(SHARED_I2C_CHANNELS))
         self.target_sda_low = dut.i2c_sda_dut_low
         self.controller_sda_low = dut.i2c_sda_bfm_low
-        self.channels = list(SHARED_I2C_CHANNELS)
-        count = len(self.channels)
-        self._bits: list[list[int] | None] = [None] * count
+        self._bits: list[list[int] | None] = [None] * len(self.channels)
         self.records: list[AddressRecord] = []
-        self._scl = self._sda = (1 << count) - 1
 
-    @staticmethod
-    def _level(signal, unresolved: int) -> int:
-        value = signal.value
-        return int(value) if value.is_resolvable else unresolved
+    def _on_start(self, pos: int) -> None:
+        self._bits[pos] = []
 
-    def _bus(self, signal) -> int:
-        # An unresolved net reads as the pulled-up idle level.
-        return self._level(signal, (1 << len(self.channels)) - 1)
+    def _on_stop(self, pos: int) -> None:
+        self._bits[pos] = None
 
-    def step(self, scl: int, sda: int) -> None:
-        """Take the next SCL and SDA levels of every channel, one bit per channel position."""
-        for pos, channel in enumerate(self.channels):
-            was_scl, was_sda = (self._scl >> pos) & 1, (self._sda >> pos) & 1
-            is_scl, is_sda = (scl >> pos) & 1, (sda >> pos) & 1
-            if was_scl and is_scl and was_sda != is_sda:
-                # SDA falling is a START or repeated START, SDA rising a STOP.
-                self._bits[pos] = None if is_sda else []
-            elif not was_scl and is_scl and self._bits[pos] is not None:
-                bits = self._bits[pos]
-                bits.append(is_sda)
-                if len(bits) == _ADDRESS_BITS:
-                    byte = 0
-                    for bit in bits[:8]:
-                        byte = (byte << 1) | bit
-                    self.records.append(
-                        AddressRecord(
-                            channel,
-                            byte >> 1,
-                            bool(byte & 1),
-                            not is_sda,
-                            bool((self._level(self.target_sda_low, 0) >> pos) & 1),
-                            bool((self._level(self.controller_sda_low, 0) >> pos) & 1),
-                            get_sim_time("ns"),
-                        )
-                    )
-        self._scl, self._sda = scl, sda
+    def _pulls(self, pos: int, name: str, signal) -> bool:
+        level = levels(signal)[pos]
+        if level not in ("0", "1"):
+            self.note_unresolved(pos, name, level)
+        return level == "1"
 
-    async def run(self) -> None:
-        self._scl = self._bus(self.scl)
-        self._sda = self._bus(self.sda)
-        while True:
-            await First(ValueChange(self.scl), ValueChange(self.sda))
-            self.step(self._bus(self.scl), self._bus(self.sda))
+    def _on_scl_rise(self, pos: int, sda: int) -> None:
+        bits = self._bits[pos]
+        if bits is None:
+            return
+        bits.append(sda)
+        if len(bits) != _ADDRESS_BITS:
+            return
+        byte = 0
+        for bit in bits[:8]:
+            byte = (byte << 1) | bit
+        self.records.append(
+            AddressRecord(
+                self.channels[pos],
+                byte >> 1,
+                bool(byte & 1),
+                not sda,
+                self._pulls(pos, "target SDA enable", self.target_sda_low),
+                self._pulls(pos, "controller SDA enable", self.controller_sda_low),
+                get_sim_time("ns"),
+            )
+        )
 
     def summary(self) -> str:
         return "; ".join(record.describe() for record in self.records) or "no address byte"
 
 
 def start_i2c_decoder(dut) -> I2cBusDecoder:
-    decoder = I2cBusDecoder(dut)
-    cocotb.start_soon(decoder.run())
-    return decoder
+    return start_sampler(I2cBusDecoder(dut))

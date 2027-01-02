@@ -56,6 +56,7 @@ REQUIRED_EVIDENCE = (
     "CHK-ADDRSEL-CHIPLET-TYPE",
     "CHK-ADDRSEL-I2C-TARGET-ID",
     "CHK-ADDRSEL-I2C-PROBES-PUBLISHED",
+    "CHK-I2C-BUS-RECORD",
     "CHK-ADDRSEL-I2C-BUS-ACK",
     "CHK-ADDRSEL-I2C-BUS-NACK",
 )
@@ -132,9 +133,12 @@ async def smc_occp_i2c_addr_sel_bus_test(harness: SmcDualHarness) -> None:
     except AssertionError:
         # The exchange failed: log what the bus carried before the failure is raised.
         if decoders:
+            await decoders[0].finish()
+            verdicts.check_bus_record("CHK-I2C-BUS-RECORD", decoders[0])
             check_bus(verdicts, decoders[0].records, own_addr, probes)
             cocotb.log.info("%s bus address bytes: %s", CASE, decoders[0].summary())
         raise
+    await decoders[0].finish()
     records = decoders[0].records
 
     _, i2c_addr = await check_strap_fallback_premises(verdicts, harness, result.dut_csr, addr_sel)
@@ -158,6 +162,7 @@ async def smc_occp_i2c_addr_sel_bus_test(harness: SmcDualHarness) -> None:
         f"{[f'{word:#010x}' for word in words]}",
     )
 
+    verdicts.check_bus_record("CHK-I2C-BUS-RECORD", decoders[0])
     channels = check_bus(verdicts, records, own_addr, probes)
 
     cocotb.log.info("%s bus address bytes: %s", CASE, decoders[0].summary())

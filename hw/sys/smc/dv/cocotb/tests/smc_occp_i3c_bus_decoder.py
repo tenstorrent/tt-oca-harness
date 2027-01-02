@@ -2,10 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Bus-level record of the CCCs on the three shared I3C channels of the dual-SMC top.
 
-Watches the resolved open-drain SCL and SDA of each channel, frames SDR transfers between
-START and STOP, and records each CCC with, for a direct CCC, the address after the repeated
-START and whether a target acknowledged it. Only the framing the OCCP address-assignment
-checks need is decoded; data bytes after the CCC header are not.
+Samples the resolved open-drain SCL and SDA of each channel on a clock
+(``smc_occp_bus_sampler``), frames SDR transfers between START and STOP, and records each CCC
+with, for a direct CCC, the address after the repeated START and whether a target acknowledged
+it. A repeated START followed by 0x7E with RnW = 0 opens the header of the next CCC in the same
+frame. Only the framing the OCCP address-assignment checks need is decoded; data bytes after the
+CCC header are not.
 """
 
 from __future__ import annotations
@@ -13,8 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import cocotb
-from cocotb.triggers import First, ValueChange
 from cocotb.utils import get_sim_time
+from smc_occp_bus_sampler import BusSampler, start_sampler
 from smc_occp_dual_defs import SHARED_I3C_CHANNELS
 from smc_reg import (
     OCA_I3C_WRAP_I3C_CSR_0__I3C_EC_STDBYCTRLMODE_STBY_CR_DEVICE_ADDR_REG_ADDR,
@@ -37,7 +39,8 @@ _HEADER_BITS = 9
 class CccRecord:
     channel: int
     ccc: int
-    # Direct CCC only: the 7-bit address after the repeated START and its ACK.
+    # Direct CCC only: the 7-bit address after the repeated START and its ACK, None when the
+    # CCC ended without one.
     address: int | None
     acked: bool | None
     time_ns: float
@@ -56,28 +59,23 @@ def _byte(bits: list[int], start: int) -> int:
     return value
 
 
-class I3cBusDecoder:
-    """Start ``run()`` before either CPU leaves reset; call ``finish()`` before reading."""
+class I3cBusDecoder(BusSampler):
+    """Start ``run()`` before either CPU leaves reset; await ``finish()`` before reading."""
 
     def __init__(self, dut) -> None:
-        self.scl = dut.i3c_scl_bus
-        self.sda = dut.i3c_sda_bus
         # Labels from the TB, so a record names the instance whose wires it watched.
-        self.channels = [
-            int(getattr(dut, f"tb_i3c_channel_id_{pos}").value)
-            for pos in range(len(SHARED_I3C_CHANNELS))
-        ]
+        super().__init__(
+            dut,
+            "i3c",
+            [
+                int(getattr(dut, f"tb_i3c_channel_id_{pos}").value)
+                for pos in range(len(SHARED_I3C_CHANNELS))
+            ],
+        )
         count = len(self.channels)
         self._segments: list[list[list[int]]] = [[] for _ in range(count)]
         self._bits: list[list[int] | None] = [None] * count
         self.records: list[CccRecord] = []
-        self._scl = self._sda = (1 << count) - 1
-
-    @staticmethod
-    def _level(signal) -> int:
-        value = signal.value
-        # An unresolved net reads as the pulled-up idle level.
-        return int(value) if value.is_resolvable else (1 << len(value)) - 1
 
     def _close(self, pos: int) -> None:
         if self._bits[pos]:
@@ -87,49 +85,47 @@ class I3cBusDecoder:
     def _transfer_done(self, pos: int) -> None:
         self._close(pos)
         segments, self._segments[pos] = self._segments[pos], []
-        if not segments:
-            return
-        head = segments[0]
-        if len(head) < 2 * _HEADER_BITS or _byte(head, 0) != BROADCAST_WRITE or head[8] != 0:
-            return
-        ccc = _byte(head, _HEADER_BITS)
         now = get_sim_time("ns")
         channel = self.channels[pos]
-        if ccc < DIRECT_CCC_MIN:
-            self.records.append(CccRecord(channel, ccc, None, None, now))
-            return
-        for segment in segments[1:]:
+        direct: int | None = None  # the direct CCC whose target addresses follow
+        targets = 0
+
+        def end_direct() -> None:
+            if direct is not None and not targets:
+                self.records.append(CccRecord(channel, direct, None, None, now))
+
+        for segment in segments:
             if len(segment) < _HEADER_BITS:
                 continue
-            address = _byte(segment, 0) >> 1
-            if address == BROADCAST_WRITE >> 1:
-                continue
-            self.records.append(CccRecord(channel, ccc, address, segment[8] == 0, now))
+            first = _byte(segment, 0)
+            if first == BROADCAST_WRITE:
+                end_direct()
+                direct, targets = None, 0
+                if segment[8] == 0 and len(segment) >= 2 * _HEADER_BITS:
+                    ccc = _byte(segment, _HEADER_BITS)
+                    if ccc < DIRECT_CCC_MIN:
+                        self.records.append(CccRecord(channel, ccc, None, None, now))
+                    else:
+                        direct = ccc
+            elif first >> 1 == BROADCAST_WRITE >> 1:
+                continue  # 0x7E with RnW = 1: a round of a running ENTDAA, not a new CCC
+            elif direct is not None:
+                targets += 1
+                self.records.append(CccRecord(channel, direct, first >> 1, segment[8] == 0, now))
+        end_direct()
 
-    def step(self, scl: int, sda: int) -> None:
-        """Take the next SCL and SDA levels of every channel, one bit per channel position."""
-        for pos in range(len(self.channels)):
-            was_scl, was_sda = (self._scl >> pos) & 1, (self._sda >> pos) & 1
-            is_scl, is_sda = (scl >> pos) & 1, (sda >> pos) & 1
-            if was_scl and is_scl and was_sda != is_sda:
-                if is_sda:
-                    self._transfer_done(pos)  # STOP
-                else:
-                    self._close(pos)  # START or repeated START
-                    self._bits[pos] = []
-            elif not was_scl and is_scl and self._bits[pos] is not None:
-                self._bits[pos].append(is_sda)
-        self._scl, self._sda = scl, sda
+    def _on_start(self, pos: int) -> None:
+        self._close(pos)
+        self._bits[pos] = []
 
-    async def run(self) -> None:
-        self._scl = self._level(self.scl)
-        self._sda = self._level(self.sda)
-        while True:
-            await First(ValueChange(self.scl), ValueChange(self.sda))
-            self.step(self._level(self.scl), self._level(self.sda))
+    def _on_stop(self, pos: int) -> None:
+        self._transfer_done(pos)
 
-    def finish(self) -> None:
-        """Record any transfer still open, e.g. one the run ended inside."""
+    def _on_scl_rise(self, pos: int, sda: int) -> None:
+        if self._bits[pos] is not None:
+            self._bits[pos].append(sda)
+
+    def _on_finish(self) -> None:
         for pos in range(len(self.channels)):
             self._transfer_done(pos)
 
@@ -141,9 +137,7 @@ class I3cBusDecoder:
 
 
 def start_decoder(dut) -> I3cBusDecoder:
-    decoder = I3cBusDecoder(dut)
-    cocotb.start_soon(decoder.run())
-    return decoder
+    return start_sampler(I3cBusDecoder(dut))
 
 
 # The draw range of +fuse_i3c_static_addr in randomize_efuse.py.
@@ -208,13 +202,24 @@ class Verdicts:
             f"{I3C_STATIC_ADDR_MIN:#04x}..{I3C_STATIC_ADDR_MAX:#04x}",
         )
 
+    def check_bus_record(self, check_id: str, decoder: BusSampler) -> None:
+        """The decoder read a known level at every sample and saw what the bench counted."""
+        faults = decoder.faults()
+        self.check(
+            check_id, not faults, f"{decoder.activity()}; faults of the record: {faults or 'none'}"
+        )
+
     def check_no_entdaa(self, decoder: I3cBusDecoder) -> None:
+        self.check_bus_record("CHK-I3C-BUS-RECORD", decoder)
         entdaa = decoder.with_ccc(CCC_ENTDAA)
+        # An absence counts only from a decoder that did decode the CCCs of this run.
         self.check(
             "CHK-I3C-NO-ENTDAA",
-            not entdaa,
+            not entdaa and not decoder.faults() and bool(decoder.records),
             f"bus CCC 0x07 records on I3C {decoder.channels}: "
-            f"{[rec.describe() for rec in entdaa] or 'none'}",
+            f"{[rec.describe() for rec in entdaa] or 'none'}; other CCC records "
+            f"{len(decoder.records) - len(entdaa)}, faults of the record "
+            f"{len(decoder.faults())}",
         )
 
     def raise_on_failure(self) -> None:

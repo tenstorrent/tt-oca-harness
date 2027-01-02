@@ -50,6 +50,7 @@ REQUIRED_EVIDENCE = (
     "CHK-ADDRSEL-OTHER-DIE-PUBLISHED",
     "CHK-ADDRSEL-I3C-OTHER-DIE-NACK",
     "CHK-I3C-SETDASA-FAIL-VERDICT",
+    "CHK-I3C-BUS-RECORD",
     "CHK-I3C-NO-ENTDAA",
 )
 
@@ -87,7 +88,7 @@ async def smc_occp_i3c_addr_sel_other_die_nack_test(harness: SmcDualHarness) -> 
             break
     bfm_console.flush()
     dut_console.flush()
-    decoder.finish()
+    await decoder.finish()
 
     verdicts = Verdicts(CASE)
     own_addr, _ = await check_strap_fallback_premises(verdicts, harness, dut_csr, addr_sel)
