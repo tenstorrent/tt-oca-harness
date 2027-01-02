@@ -15,12 +15,24 @@
 #include "rom_mmio.h"
 #include "sep.h"
 #include "errors.h"
+#include "harden.h"
 #include "rom_virt_console.h"
 
 void lock_fuse_secrets(void) {
-    // LOCKS register is SET_ONLY: writing 1 bits sets them, 0 bits are ignored.
-    // No need to read-modify-write — just write the bits we want to set.
-    mmio_write32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR, FUSE_SECRET_READ_LOCK_MASK);
+    // Secure test mode refuses every LOCKS write with a bus error, which the core takes as an
+    // NMI, so the ROM writes only when a lock bit is missing. Writing 1 sets a bit and 0 leaves
+    // it unchanged, so the write carries the whole mask. Secure test mode does not lift the
+    // read locks, so a part in that mode with a bit missing must stop: the faulting write
+    // stops it. Skipping the write takes two reads that both show every bit set, so one misread
+    // cannot leave a secret readable.
+    uint32_t locks_lo = mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR);
+    uint32_t locks_lo2 =
+        harden_u32(mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR));
+    if ((locks_lo & FUSE_SECRET_READ_LOCK_MASK) != FUSE_SECRET_READ_LOCK_MASK ||
+        (locks_lo2 & FUSE_SECRET_READ_LOCK_MASK) != FUSE_SECRET_READ_LOCK_MASK) {
+        mmio_write32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR,
+                     FUSE_SECRET_READ_LOCK_MASK);
+    }
 }
 
 bool check_fuse_secrets_locked(void) {
