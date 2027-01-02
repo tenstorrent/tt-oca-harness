@@ -1056,6 +1056,20 @@ target = "default"
 args = ["+skip_fuse_sense", "+sep_edn_jtag_reset_waive", "+sep_require_full_cpu"]
 
 [[tests]]
+# The documented read of the 64-bit wakeup count at the carry into the high word: read sets
+# at each position of a fixed grid around the carry, at prescaler 0 and 2. The seed draws
+# the order of the grid, the high words and the clk_wdt_i phase. No reseed: every run
+# runs every cell.
+name = "sep_wkup_count_carry_read_test"
+module = "system.sep_wkup_count_carry_read_test"
+seed = 1
+timeout_sec = 1800
+tags = ["wdt", "aon_timer", "clock", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
 # The CPU LSU and the Secure DMA toward the outbound port, singly and together, under
 # seed-drawn responder READY and VALID delays: path, LSU/DMA requests outstanding at the
 # port at once, same-ID order, exactly-once B and R, response routing, AxUSER, AxPROT and

@@ -86,7 +86,8 @@ this order, over the CPU-LSU master on ``s_axi``:
 * Leg P. A pet restarts the watchdog count and holds off the bark; bark
   threshold 0 barks once enabled; a bark and then a bite threshold written at or
   below the running count fire; a bite threshold below the bark threshold bites
-  with the bark line and status at 0 (CHK-WDT-BITE-FIRST,
+  at most ``CLKSTOP_PAST`` counts above it, with the bark line and status at 0
+  (CHK-WDT-BITE-FIRST,
   ``hw/sys/sep/doc/watchdog.adoc:29``).
 * Leg K. The wakeup timer at prescaler 4095 with threshold 0 and the count
   preloaded 16 below the low-word carry: periods per count, the expired status
@@ -591,7 +592,9 @@ PRESC_RUN = 32  # N: count steps between the two bracketed steps of CHK-WKUP-PRE
 # Leg K count preload: 16 counts below the low-word carry, so the CHK-WKUP-PRESC-MAX run
 # crosses the carry. It is written with the timer disabled (<aon>/doc/programmers_guide.md:55-56).
 WKUP_K_PRELOAD = 0xFFFF_FFF0
-CLKSTOP_PAST = 8  # clk_wdt_i periods of the leg H hold past the bite threshold (at least 4)
+# clk_wdt_i periods of the leg H hold past the bite threshold (at least 4), and the counts past
+# the threshold that CHK-WDT-BITE-FIRST allows at the bite rise.
+CLKSTOP_PAST = 8
 CLKSTOP_RUN = 8  # clk_i cycles after the leg H restart before the first read
 # Least E_wdt of the leg H hold at which a stopped count (dcount 0) and a half-rate count
 # both miss the bound of 1 of CHK-WDT-CLKSTOP-COUNT.
@@ -3663,13 +3666,17 @@ class sep_timer_clock_contract_test(sep_base_test):
         watchdog count reaches its own threshold, whether or not the other has
         fired." (``hw/sys/sep/doc/watchdog.adoc:29``). With the bite threshold
         ``BITE_FIRST_BITE`` below the bark threshold ``BITE_FIRST_BARK``, the bite
-        request rises within the bound, the count tap ``wdt_wdog_count_o`` on the
-        ``clk_i`` edge of the first rise is at or above the bite threshold, the
-        bark line (tap ``wdt_bark_probe_o``) reads 0 on every ``clk_i`` edge from
-        the enable write to the end of the status read, and that read shows the
-        bark status 0. Control: a ``WDOG_COUNT`` read after the status read is
-        below the bark threshold, so the bark is not due at the status read
-        (CTRL-MISSING otherwise).
+        request rises, the count tap ``wdt_wdog_count_o`` on the ``clk_i`` edge of
+        the first rise is at or above the bite threshold and at most
+        ``CLKSTOP_PAST`` counts above it, the bark line (tap ``wdt_bark_probe_o``)
+        reads 0 on every ``clk_i`` edge from the enable write to the end of the
+        status read, and that read shows the bark status 0. Control: a
+        ``WDOG_COUNT`` read after the status read is below the bark threshold, so
+        the bark is not due at the status read (CTRL-MISSING otherwise). No text
+        states the latency from the threshold to the rise: ``CLKSTOP_PAST`` is the
+        allowance that CHK-WDT-CLKSTOP-BITE gives the same path. The wait of 64
+        periods past the threshold is a limit for a bite that never rises; it
+        grades no latency.
         """
         dut = cocotb.top
         chk = "CHK-WDT-BITE-FIRST"
@@ -3687,8 +3694,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         }
         tap = cocotb.start_soon(self._rise_counts(rise, events))
         await self._wr(WDOG_CTRL, WDOG_EN)
-        bound = (BITE_FIRST_BITE + 64) * P_W * 4
-        for _ in range(bound):
+        for _ in range((BITE_FIRST_BITE + 64) * P_W):
             await RisingEdge(dut.clk_i)
             if watch.rises_since(mw):
                 break
@@ -3697,11 +3703,13 @@ class sep_timer_clock_contract_test(sep_base_test):
         bark_high = bark.high_clocks_since(mb)
         cnt = await self._rd(WDOG_COUNT)
         bite_cnt = rise.get("bite")
+        count_bound = BITE_FIRST_BITE + CLKSTOP_PAST
         line = (
             f"seed={self.tcfg.seed} bite_thold=0x{BITE_FIRST_BITE:x} "
             f"bark_thold=0x{BITE_FIRST_BARK:x} "
             f"bite_rise_clk={watch.rise_clks_since(mw)[:1] or 'none'} "
             f"count_at_bite_rise={'none' if bite_cnt is None else f'0x{bite_cnt:x}'} "
+            f"count_bound=0x{count_bound:x} "
             f"bark_line_high_clk={bark_high} bark_status={int(bool(st & BARK_BIT))} "
             f"count_after_status=0x{cnt:x}"
         )
@@ -3712,7 +3720,8 @@ class sep_timer_clock_contract_test(sep_base_test):
             await self._bite_clear("bite_first")
         if cnt >= BITE_FIRST_BARK:
             raise AssertionError(f"CTRL-MISSING {chk}: count reached the bark threshold: {line}")
-        if bite_cnt is None or bite_cnt < BITE_FIRST_BITE or bark_high or st & BARK_BIT:
+        bite_ok = bite_cnt is not None and BITE_FIRST_BITE <= bite_cnt <= count_bound
+        if not bite_ok or bark_high or st & BARK_BIT:
             raise AssertionError(f"{chk} FAIL: {line}")
         self.logger.info("%s PASS: %s", chk, line)
         await self._regraded(was)

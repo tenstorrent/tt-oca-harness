@@ -435,12 +435,16 @@ Observation probe groups:
   request `wkup_intr_o` and bits 31:0 the low word of the wakeup count
   `wkup_count` of the watchdog AON timer core
   (`u_sep_wdt_wrap.u_wdt_aon_timer.u_core`), clocked by `clk_wdt_i`. No bus
-  read shows the count on the clock the request rises. Read-only. Users:
+  read shows the count on the clock the request rises. A bus read returns a
+  delayed copy of the count, so it does not give the time of the carry into
+  the high word. Read-only. Users:
   `sep_wdt_aon_timer_internals_test`, which logs the count at the first
   `clk_wdt_i` edge with the request high (INFO-WKUP-EXPIRE-COUNT) and grades
-  the count steps (CHK-WDT-COUNT-TICK), and
+  the count steps (CHK-WDT-COUNT-TICK),
   `sep_timer_clock_contract_test`, which grades that the count is at or above
-  the threshold at the rise of the request (CHK-WKUP-WIDE).
+  the threshold at the rise of the request (CHK-WKUP-WIDE), and
+  `sep_wkup_count_carry_read_test`, which takes the time of the carry from the
+  tap and aims the reads; no bound uses it.
 * `TIMEOUT_INTERRUPT` read-source tap (`timeout_interrupt_probe_o`): the
   hardware input `sep_cpu_ctrl_hwif_in.TIMEOUT_INTERRUPT.reserved.next` of
   the `SEP_CPU_CTRL` register block in `u_sep_system_csr`. The field has no
