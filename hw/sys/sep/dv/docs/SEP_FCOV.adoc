@@ -1610,12 +1610,14 @@ holds on the real core; its twins fail with a replayed trace.
 The file also holds two formal-proof entries on the system CSR scratch banks.
 `SEP-SCRATCH-COLD-FORMAL` excludes the cold bank W condition with W valid and
 AW not valid: the system CSR address demultiplexer gives the bank a W only
-after the bank's AW. `SEP-SCRATCH-WARM-FORMAL` excludes the warm bank AR and W
-conditions that need the bank to hold a request when the next one arrives: the
-bank sits behind an `axi_lite_demux` with `MaxTrans` 1, and every reset of the
-demultiplexer also resets the bank. The twins of each proof fail with a
-replayed trace. The warm bank W condition with W valid and AW not valid stays
-graded.
+after the bank's AW. It also excludes the cold bank AR and W conditions that
+need the bank to hold a request when the next one arrives: the demultiplexer
+has `MaxTrans` 1 and resets with the bank. `SEP-SCRATCH-WARM-FORMAL` excludes
+the warm bank AR and W conditions that need the bank to hold a request when
+the next one arrives: the bank sits behind an `axi_lite_demux` with `MaxTrans`
+1, and every reset of the demultiplexer also resets the bank. The twins of
+each proof fail with a replayed trace. The warm bank W condition with W valid
+and AW not valid stays graded.
 
 The wrapper-key register blocks and the KM `km_csr`, `km_drbg_sampler` and
 `km_mailbox_*` blocks decode errors, so their error responses stay graded.
@@ -1919,7 +1921,7 @@ stays graded.
 `SEP-BASE-ADDR-4K-ZERO` excludes bits [11:0] of every net that carries
 `SEP_GLOBAL_BASE_ADDR` or `SEP_LOCAL_BASE_ADDR`. The system CSR block builds
 each base address from its register field and the literal `12'h0`
-(`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:767`, `:768`),
+(`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:769`, `:770`),
 so bits [11:0] are 0 for every register value and every input. The register
 descriptions state the same: bits [11:0] read as zero and ignore writes
 (`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:181-185`, `:195-202`).

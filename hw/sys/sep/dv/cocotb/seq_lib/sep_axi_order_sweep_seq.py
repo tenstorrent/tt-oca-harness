@@ -1446,13 +1446,13 @@ HELD_BLOCK_REG = "INTR_ENABLE"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_PAGE = 0x1000
-# The system-CSR leg: writes held unanswered in the scratch register bank on
+# The system-CSR leg: writes to the scratch register bank held unanswered on
 # two IDs, then reads to the same bank while BREADY is low.
 SYSCSR_BLOCK = BRIDGE_ID_BLOCK
 SYSCSR_HOLD_CYCLES = 256
 SYSCSR_READS = 3
 # (register slot, ID slot) of each write in issue order. Slot 0 is written
-# twice on one ID, so the bank must keep same-ID writes in order (IHI 0022 A6).
+# twice on one ID, so same-ID writes must reach the bank in order (IHI 0022 A6).
 SYSCSR_WRITE_PLAN: tuple[tuple[int, int], ...] = ((0, 0), (1, 1), (0, 0), (2, 1), (3, 0), (4, 1))
 # Accepted before the first B. Three AW hold both writes of slot 0 in flight, and
 # three of either is one more than a two-entry register stage at the port takes.
@@ -1928,7 +1928,7 @@ class SepReadyPressure:
         )
 
     async def run_syscsr_held_b(self) -> None:
-        """Writes held unanswered in the scratch bank, then reads to the same bank."""
+        """Writes to the scratch bank held unanswered, then reads to the same bank."""
         bus = "m_axi"
         cfg = self.cfg
         await self._prime(bus, cfg.sys_words, "SYSCSR")

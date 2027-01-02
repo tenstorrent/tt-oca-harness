@@ -88,9 +88,9 @@ takes the same accesses. No specification states an AxPROT[0] or AxPROT[2] rule
 at these registers. CTRL-SLOT-SIPROT: each m_axi handshake carried its AxPROT,
 each access answered in the bounded wait, and each write to an unlocked slot made
 one W beat at the slot register-block ports. INFO-SLOT-SIPROT: each response and
-read datum. CHK-SLOT-SILOCK (graded): each locked entry reads back its model value
-after the two m_axi writes of its model value with the lowest writable bit
-inverted, and each of those writes answers SLVERR
+read datum. CHK-SLOT-SILOCK (graded): the FILTER_CONFIG of each locked entry reads
+back its model value after the two m_axi writes of that value with the lowest
+writable bit inverted, and each of those writes answers SLVERR
 (hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84 locked).
 
 FCOV: owner window of this leaf (sep_filter_match_cg.cp_locked_range_write)
@@ -603,7 +603,7 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         CTRL-SLOT-SIPROT: each m_axi handshake carried the access's AxPROT, each
         access answered in the bounded wait, and each write to an unlocked slot
         made one W beat at the slot register-block ports. CHK-SLOT-SILOCK: a
-        write to a locked filter entry leaves it unchanged. INFO-SLOT-SIPROT:
+        write to a locked FILTER_CONFIG leaves it unchanged. INFO-SLOT-SIPROT:
         each response and read datum.
         Each locked write must also answer SLVERR.
         """
@@ -673,8 +673,8 @@ class sep_fabric_slot_csr_strobe_rand_test(sep_base_test):
         self.logger.info("%s LOG: %s; every handshake carried its AxPROT", chk, line)
         self._verdict(sweep, "CHK-SLOT-SILOCK")
         self.logger.info(
-            "CHK-SLOT-SILOCK PASS: %d locked filter entries kept their model value after "
-            "two m_axi writes each; slverr=%d of %d locked writes",
+            "CHK-SLOT-SILOCK PASS: FILTER_CONFIG of %d locked filter entries kept its model "
+            "value after two m_axi writes each; slverr=%d of %d locked writes",
             len(locks),
             n_lock_slverr,
             len(locks) * len(SI_PROTS),

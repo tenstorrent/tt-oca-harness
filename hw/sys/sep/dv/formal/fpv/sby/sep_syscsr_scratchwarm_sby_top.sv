@@ -4,10 +4,10 @@
 // Formal top for sep_syscsr_scratchwarm.sby: the warm scratch register bank of sep_system_csr with
 // its access path and the SEP reset logic that drives both of its resets.
 //   u_rst_warm_sync, u_scratch_warm_axil_demux, u_scratch_warm_err_slv, u_bank
-//       wired as hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:853-929 wires
+//       wired as hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:855-931 wires
 //       u_rst_warm_sync, u_scratch_warm_axil_demux, u_scratch_warm_err_slv and
 //       u_sep_scratch_reg_warm: the demux (MaxTrans 1) and the SLVERR slave reset on rst_ni, the
-//       bank resets on rst_warm_ni (sep_system_csr.sv:906). The demux slave request is a free
+//       bank resets on rst_warm_ni (sep_system_csr.sv:908). The demux slave request is a free
 //       input; in sep_system_csr it comes from the system CSR demux, which a free input
 //       over-approximates.
 //   u_sep_reset_sync, u_sep_cpu_rst_and, u_sep_cpu_rst_scan_bypass
