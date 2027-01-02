@@ -34,10 +34,9 @@ schema_version = 1
 #     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`,
 #     `reset_uvm_extended`, `zeroer_uvm_extended`) and runs on demand.
 #     `uvm_extended` (not scope-named) collects the UVM leaves that run on Verilator or VCS;
-#     four are left out of it. Two are kept on VCS, a four-state simulator, because each
+#     three are left out of it. Two are kept on VCS, a four-state simulator, because each
 #     samples DUT taps on every clock of its watch window with `$isunknown` as a check term of
-#     its own; `smc_zeroer_reset_during_operation_test` runs on VCS only; and
-#     `smc_uart_log_engine_clock_gate_test` has not been run on Verilator.
+#     its own, and `smc_zeroer_reset_during_operation_test` runs on VCS only.
 #
 # `ci` marks the leaves a hosted runner can run to PASS; no entry here carries
 # it.
@@ -187,13 +186,12 @@ expect_fail_match = "CHK-SPM-WRITE-CUT-BY-WARM-RESET FAIL"
 
 [[tests]]
 # Checks UART log fetches across UART clock-gate requests with a held SYS_OUT response.
-# SV-UVM only and kept on VCS: it has not been run on Verilator. No check term of its own
-# needs a four-state simulator.
+# SV-UVM only; runs on Verilator or VCS.
 name = "smc_uart_log_engine_clock_gate_test"
 module = { uvm = "smc_uart_log_engine_clock_gate_test" }
 seed = 1
 timeout_sec = 1800
-tools = ["vcs"]
+tools = ["vcs", "verilator"]
 tags = ["uvm", "clock"]
 args = ["+SMC_UART_LOG_ENGINE_CLOCK_GATE_TEST_LOOPS=2"]
 
@@ -286,7 +284,7 @@ tests = [
 [[groups]]
 # Every SV-UVM-only leaf that also runs on a two-state simulator; run on demand.
 name = "uvm_extended"
-expected_count = 8
+expected_count = 9
 tests = [
     "smc_regblock_sparse_strobe_test",
     "smc_lock_pipelined_write_test",
@@ -296,6 +294,7 @@ tests = [
     "smc_wdt_core_awake_gate_test",
     "smc_mailbox_cool_reset_recovery_test",
     "smc_ingress_reset_inflight_test",
+    "smc_uart_log_engine_clock_gate_test",
 ]
 
 [[groups]]
