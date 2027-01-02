@@ -106,19 +106,23 @@ module smc_cool_reset_wrap (
   logic [31:0]                 isolate_req_reg_wr_mask;
   logic                        isolate_req_reg_wr_en;
   logic [31:0]                 isolate_req_reg;
+  logic [31:0]                 isolate_req_nxt;
 
   logic [31:0]                 isolate_req_pinen_reg_wr_data;
   logic [31:0]                 isolate_req_pinen_reg_wr_mask;
   logic                        isolate_req_pinen_reg_wr_en;
   logic [31:0]                 isolate_req_pinen_reg;
+  logic [31:0]                 isolate_req_pinen_nxt;
 
   logic                        isolate_req_smc_reg_wr_en;
   logic                        isolate_req_smc_reg;
+  logic                        isolate_req_smc_nxt;
 
   logic [31:0]                 isolate_req_smcen_reg_wr_data;
   logic [31:0]                 isolate_req_smcen_reg_wr_mask;
   logic                        isolate_req_smcen_wr_en;
   logic [31:0]                 isolate_req_smcen_reg;
+  logic [31:0]                 isolate_req_smcen_nxt;
 
   logic [31:0]                 flr_set_cnt_wr_data;
   logic [31:0]                 flr_set_cnt_wr_mask;
@@ -315,51 +319,52 @@ module smc_cool_reset_wrap (
   ///////////////////////////////
 
   // SMC implements isolate_req_reg[] for SMC SW to assert isolation request to subsystems.
-  `OCAH_FFL(
-      isolate_req_reg,
-      (isolate_req_reg & ~isolate_req_reg_wr_mask) | (isolate_req_reg_wr_data & isolate_req_reg_wr_mask),
-      isolate_req_reg_wr_en, '0, clk_smc_i, rst_cold_smc_ni)
+  assign isolate_req_nxt = isolate_req_reg_wr_en ?
+      (isolate_req_reg & ~isolate_req_reg_wr_mask) | (isolate_req_reg_wr_data & isolate_req_reg_wr_mask) :
+      isolate_req_reg;
+  `OCAH_FF(isolate_req_reg, isolate_req_nxt, '0, clk_smc_i, rst_cold_smc_ni)
 
   // Section 4.9 - Implements isolate_req_pinen_reg[] to enable isolate_req_o[] to be impacted by isolate_req_pin.
   // Reset to 0 by PRESETn_extended when isolate_req_pin = 0; No reset when isolate_req_pin = 1.
+  assign isolate_req_pinen_nxt = isolate_req_pinen_reg_wr_en ?
+      (isolate_req_pinen_reg & ~isolate_req_pinen_reg_wr_mask) | (isolate_req_pinen_reg_wr_data & isolate_req_pinen_reg_wr_mask) :
+      isolate_req_pinen_reg;
   always_ff @(posedge clk_smc_i) begin
     if (~rst_cold_smc_ni && ~isolate_req_pin_sync_smc) begin
       isolate_req_pinen_reg <= '0;
     end else begin
-      if (isolate_req_pinen_reg_wr_en) begin
-        isolate_req_pinen_reg <= (isolate_req_pinen_reg & ~isolate_req_pinen_reg_wr_mask) | (isolate_req_pinen_reg_wr_data & isolate_req_pinen_reg_wr_mask);
-      end
+      isolate_req_pinen_reg <= isolate_req_pinen_nxt;
     end
   end
 
-  always_ff @(posedge clk_smc_i or negedge rst_cold_smc_ni) begin
-    if (~rst_cold_smc_ni) begin
-      isolate_req_smc_reg <= 1'b0;
-    end else begin
-      if (isolate_sequence_trigger_sync_smc_posedge) begin
-        isolate_req_smc_reg <= 1'b1;
-      end else if (isolate_req_smc_reg_wr_en &&
-                   hwif_out_i.ISOLATE_REQ_SMC_REG.wr_biten.isolate_req_smc_reg &&
-                   hwif_out_i.ISOLATE_REQ_SMC_REG.wr_data.isolate_req_smc_reg) begin
-        isolate_req_smc_reg <= 1'b0;  // De-assertion of isolate_req_smc_reg depends on SMC SW
-      end
-    end
-  end
-
-  `OCAH_FFL(
-      isolate_req_smcen_reg,
-      (isolate_req_smcen_reg & ~isolate_req_smcen_reg_wr_mask) | (isolate_req_smcen_reg_wr_data & isolate_req_smcen_reg_wr_mask),
-      isolate_req_smcen_wr_en, '0, clk_smc_i, rst_cold_smc_ni)
-
-  // Isolate request control logic (OR of SW request, pin request, and isolation sequence request)
   always_comb begin
-    for (int i = 0; i < 32; i++) begin
-      isolate_req_o[i] = isolate_req_reg[i] | (isolate_req_pinen_reg[i] & isolate_req_pin_sync_smc) | (isolate_req_smcen_reg[i] & isolate_req_smc_reg);
+    isolate_req_smc_nxt = isolate_req_smc_reg;
+    if (isolate_sequence_trigger_sync_smc_posedge) begin
+      isolate_req_smc_nxt = 1'b1;
+    end else if (isolate_req_smc_reg_wr_en &&
+                 hwif_out_i.ISOLATE_REQ_SMC_REG.wr_biten.isolate_req_smc_reg &&
+                 hwif_out_i.ISOLATE_REQ_SMC_REG.wr_data.isolate_req_smc_reg) begin
+      isolate_req_smc_nxt = 1'b0;  // De-assertion of isolate_req_smc_reg depends on SMC SW
     end
   end
+  `OCAH_FF(isolate_req_smc_reg, isolate_req_smc_nxt, 1'b0, clk_smc_i, rst_cold_smc_ni)
+
+  assign isolate_req_smcen_nxt = isolate_req_smcen_wr_en ?
+      (isolate_req_smcen_reg & ~isolate_req_smcen_reg_wr_mask) | (isolate_req_smcen_reg_wr_data & isolate_req_smcen_reg_wr_mask) :
+      isolate_req_smcen_reg;
+  `OCAH_FF(isolate_req_smcen_reg, isolate_req_smcen_nxt, '0, clk_smc_i, rst_cold_smc_ni)
+
+  // Isolate request control logic (OR of SW request, pin request, and isolation sequence request).
+  // The output flops keep a hand-over between two requests free of glitches. They have no reset,
+  // so a pin request stays high through a cold reset. They take the next register values, so a
+  // request appears on the same edge as its register.
+  `OCAH_FFNR(
+      isolate_req_o,
+      isolate_req_nxt | (isolate_req_pinen_nxt & {32{isolate_req_pin_sync_smc}}) | (isolate_req_smcen_nxt & {32{isolate_req_smc_nxt}}),
+      clk_smc_i)
 
   // Skip memory repair & MBIST while the pin or the isolation sequence latch is set
-  assign skip_mem_repair_o = isolate_req_pin_sync_smc | isolate_req_smc_reg;
+  `OCAH_FFNR(skip_mem_repair_o, isolate_req_pin_sync_smc | isolate_req_smc_nxt, clk_smc_i)
 
   ////////////////////////////
   // Reset Timeout Counters //

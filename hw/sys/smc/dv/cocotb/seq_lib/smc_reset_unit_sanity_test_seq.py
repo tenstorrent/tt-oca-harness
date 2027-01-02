@@ -99,9 +99,9 @@ _SS_SWEEP_REGS = (
 _SS_PATTERN = 0x5A5A_A5A5
 # ISOLATE_REQ_REG gets a stronger check than write/readback: its value is
 # observable on a DUT output pin, so the CSR-to-pin path is checked too.
-# hw/sys/smc/doc/clk_rst.adoc:458 states that software-set `ISOLATE_REQ_REG`
-# bits reach `isolate_req_o` directly; with the PINEN/SMCEN masks at reset the
-# OR at clk_rst.adoc:369-376 reduces to isolate_req_o[i] = ISOLATE_REQ_REG[i],
+# hw/sys/smc/doc/clk_rst.adoc, "Isolation Controls", states that `isolate_req_o`
+# is the registered OR of three requests; with the PINEN/SMCEN masks at reset
+# the OR reduces to isolate_req_o[i] = ISOLATE_REQ_REG[i],
 # so the pin is expected to equal the register value bit for bit. A
 # single bit is driven, and one that is not bit 0, so a tie-off or an
 # off-by-one on the bus would not satisfy it.
