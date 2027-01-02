@@ -208,6 +208,8 @@ package aou_t1_env_pkg;
   `include "aou_t1_sw_reset_chk.svh"
   `include "aou_t1_lp_cfg_fc_bins.svh"
   `include "aou_t1_lp_cfg_chk.svh"
+  `include "aou_t1_dest_rp_lock_fc_bins.svh"
+  `include "aou_t1_dest_rp_lock_chk.svh"
   `include "aou_t1_dbg_fifo_chk.svh"
   `include "aou_t1_rp_map_fc_bins.svh"
   `include "aou_t1_rp_map_chk.svh"
@@ -225,9 +227,12 @@ package aou_t1_env_pkg;
   `include "aou_t1_rx_fifo_chk.svh"
   `include "aou_t1_force_deact_chk.svh"
   `include "aou_t1_rx_align_chk.svh"
+  `include "aou_t1_tx_drain_chk.svh"
   `include "aou_t1_rx_granule_chk.svh"
   `include "aou_t1_stim_fc_bins.svh"
   `include "aou_t1_stim_ctl.svh"
+  `include "aou_t1_tx_lane_fc_bins.svh"
+  `include "aou_t1_tx_lane_cov.svh"
   // Checkers and performance model classes the virtual sequences compose
   // (uvm/env/chk, uvm/env/perf); the tests that configure them live in uvm/tests.
   `include "aou_t1_mshape_fc_bins.svh"

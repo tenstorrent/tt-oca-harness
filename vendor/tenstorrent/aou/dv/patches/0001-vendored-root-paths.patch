@@ -129,7 +129,7 @@ index 32032c7..c7e4777 100644
 +work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_l3_unit/default"
  defines = []
 diff --git a/hw/ip/aou/dv/aou_reg_sim_cfg.toml b/hw/ip/aou/dv/aou_reg_sim_cfg.toml
-index 82e78b4..b0e5f8b 100644
+index e733d41..4f06e2b 100644
 --- a/hw/ip/aou/dv/aou_reg_sim_cfg.toml
 +++ b/hw/ip/aou/dv/aou_reg_sim_cfg.toml
 @@ -31,27 +31,27 @@ timeout_sec = 1800
@@ -172,8 +172,8 @@ index 82e78b4..b0e5f8b 100644
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/tests/reg/aou_reg_test_pkg.sv",
  ]
  
- 
-@@ -85,153 +85,153 @@ defines = ["AOU_AXI_DATA_BYTES=64", "AOU_FDI_DATA_W=512"]
+ [build.vcs]
+@@ -84,174 +84,174 @@ defines = ["AOU_AXI_DATA_BYTES=64", "AOU_FDI_DATA_W=512"]
  # time. Standalone builds use the Makefile's build/<sim>-<tb>-<target> instead.
  [targets.1x512-sp64]
  description = "Default: one RP, the usual data path"
@@ -274,7 +274,7 @@ index 82e78b4..b0e5f8b 100644
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1", "AOU_RX_FIFO_ALT"]
  
  [targets.1x1024-sp128]
- description = "One 1024-bit RP on a 128-byte FDI (RX latency reference, fdi-rx-plan 13)"
+ description = "One 1024-bit RP on a 128-byte FDI (RX latency reference)"
 -build_dir = "hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
 -work_dir = "hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
 +build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
@@ -299,6 +299,15 @@ index 82e78b4..b0e5f8b 100644
 +work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp256-nxt"
  defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "AOU_TX_NXT_PACKING=1"]
+ 
+ [targets.2x1024-sp256]
+ description = "Two 1024-bit RPs on a 256-byte FDI: the ports offer more than one flit per cycle"
+-build_dir = "hw/ip/aou/dv/build/uvm_reg/2x1024-sp256"
+-work_dir = "hw/ip/aou/dv/build/uvm_reg/2x1024-sp256"
++build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256"
++work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256"
+ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5"]
  
  [targets.4xmix-sp256]
  description = "Mixed widths, every local width, 256-byte FDI"
@@ -371,8 +380,26 @@ index 82e78b4..b0e5f8b 100644
 +work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp256-assert"
  defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+ 
+ [targets.4xmix-sp256-assert]
+ description = "4xmix-sp256 with the RTL's ASSERTION_ON checks"
+-build_dir = "hw/ip/aou/dv/build/uvm_reg/4xmix-sp256-assert"
+-work_dir = "hw/ip/aou/dv/build/uvm_reg/4xmix-sp256-assert"
++build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/4xmix-sp256-assert"
++work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/4xmix-sp256-assert"
+ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
+            "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+ 
+ [targets.2x1024-sp256-assert]
+ description = "2x1024-sp256 with the RTL's ASSERTION_ON checks"
+-build_dir = "hw/ip/aou/dv/build/uvm_reg/2x1024-sp256-assert"
+-work_dir = "hw/ip/aou/dv/build/uvm_reg/2x1024-sp256-assert"
++build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256-assert"
++work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256-assert"
+ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
 diff --git a/hw/ip/aou/dv/aou_sim_cfg.toml b/hw/ip/aou/dv/aou_sim_cfg.toml
-index 505930c..97007b6 100644
+index b218849..892f2da 100644
 --- a/hw/ip/aou/dv/aou_sim_cfg.toml
 +++ b/hw/ip/aou/dv/aou_sim_cfg.toml
 @@ -6,14 +6,14 @@ schema_version = 1
@@ -446,7 +473,7 @@ index 505930c..97007b6 100644
  ]
  # Compile order is load-bearing (each package imports the ones before it):
  # the generated register model (make ral) -> the rule ledger -> functional
-@@ -77,35 +77,35 @@ incdirs = [
+@@ -77,36 +77,36 @@ incdirs = [
  # checkers, aou_base_test_seq) -> the sequence library -> the FDI bring-up
  # tests -> tb_top.sv, which `include`s uvm/tests/aou_tests.sv under UVM.
  sources = [
@@ -472,6 +499,7 @@ index 505930c..97007b6 100644
 -  "hw/ip/aou/dv/tb/aou_rst_if.sv",
 -  "hw/ip/aou/dv/tb/aou_wdt_if.sv",
 -  "hw/ip/aou/dv/tb/aou_rx_gs_if.sv",
+-  "hw/ip/aou/dv/tb/aou_tx_lane_if.sv",
 -  "hw/ip/aou/dv/tb/aou_axi4pc_ctl_if.sv",
 -  "hw/ip/aou/dv/tb/aou_axi4pc_gate.sv",
 -  "hw/ip/aou/dv/uvm/env/axi4pc/aou_axi4pc_pkg.sv",
@@ -501,6 +529,7 @@ index 505930c..97007b6 100644
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/tb/aou_rst_if.sv",
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/tb/aou_wdt_if.sv",
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/tb/aou_rx_gs_if.sv",
++  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/tb/aou_tx_lane_if.sv",
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/tb/aou_axi4pc_ctl_if.sv",
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/tb/aou_axi4pc_gate.sv",
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/axi4pc/aou_axi4pc_pkg.sv",
@@ -510,7 +539,7 @@ index 505930c..97007b6 100644
 +  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/tests/fdi/aou_fdi_test_pkg.sv",
  ]
  
- 
+ [build.vcs]
 @@ -234,66 +234,66 @@ defines = ["AOU_AXI_DATA_BYTES=64", "AOU_FDI_DATA_W=512", "AOU_T1_AXI_AGENTS"]
  # their models coexist. Standalone builds use build/<sim>-<tb>-<target> instead.
  [targets.1x512-sp64]
@@ -590,16 +619,16 @@ index 505930c..97007b6 100644
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1", "AOU_RX_FIFO_ALT"]
  
 @@ -301,7 +301,7 @@ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
- # docs/fdi-rx-plan.md 13.2 (4xmix4211-sp128 mixes RP widths).
+ # (4xmix4211-sp128 mixes RP widths).
  [targets.1x1024-sp128]
- description = "One 1024-bit RP on a 128-byte FDI (RX latency reference, fdi-rx-plan 13)"
+ description = "One 1024-bit RP on a 128-byte FDI (RX latency reference)"
 -build_dir = "hw/ip/aou/dv/build/uvm"
 +build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm"
  defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=2"]
  
-@@ -310,25 +310,25 @@ defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
- # (docs/fdi-rx-plan.md 7). No AOU_FDI_CHECKER (32/64/128 B only).
+@@ -311,31 +311,31 @@ defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
+ # (MAS 3.2). No AOU_FDI_CHECKER (32/64/128 B only).
  [targets.1x1024-sp256]
  description = "One 1024-bit RP on a 256-byte FDI (one flit per cycle)"
 -build_dir = "hw/ip/aou/dv/build/uvm"
@@ -613,6 +642,13 @@ index 505930c..97007b6 100644
 +build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm"
  defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "AOU_TX_NXT_PACKING=1"]
+ 
+ [targets.2x1024-sp256]
+ description = "Two 1024-bit RPs on a 256-byte FDI: the ports offer more than one flit per cycle"
+-build_dir = "hw/ip/aou/dv/build/uvm"
++build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm"
+ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5"]
  
  [targets.4xmix-sp256]
  description = "Mixed widths, every local width, 256-byte FDI"
@@ -628,7 +664,7 @@ index 505930c..97007b6 100644
  defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
             "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "AOU_RX_FIFO_ALT"]
  
-@@ -336,36 +336,36 @@ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
+@@ -343,37 +343,37 @@ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
  # ASSERTION_ON regression covers).
  [targets.1x256-sp32-assert]
  description = "1x256-sp32 with the RTL's ASSERTION_ON checks"
@@ -670,6 +706,22 @@ index 505930c..97007b6 100644
 -build_dir = "hw/ip/aou/dv/build/uvm"
 +build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm"
  defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+ 
+@@ -386,12 +386,12 @@ defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
+ # the RTL's assertions on.
+ [targets.4xmix-sp256-assert]
+ description = "4xmix-sp256 with the RTL's ASSERTION_ON checks"
+-build_dir = "hw/ip/aou/dv/build/uvm"
++build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm"
+ defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
+            "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+ 
+ [targets.2x1024-sp256-assert]
+ description = "2x1024-sp256 with the RTL's ASSERTION_ON checks"
+-build_dir = "hw/ip/aou/dv/build/uvm"
++build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm"
+ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
             "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
 diff --git a/hw/ip/aou/dv/vip/ucie_fdi/uvm/sources.toml b/hw/ip/aou/dv/vip/ucie_fdi/uvm/sources.toml
 index fd7d63e..162ce03 100644

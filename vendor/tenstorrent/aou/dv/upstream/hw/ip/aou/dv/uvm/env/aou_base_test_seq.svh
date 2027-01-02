@@ -210,6 +210,11 @@ class aou_base_test_seq extends ocah_sequence;
       default: dut_activate(who);
     endcase
     env.l3.model.kick();
+    wait_activated();
+  endtask
+
+  // Waits until both sides report ENABLED after a start.
+  task wait_activated();
     fork
       wait_l3(AOU_LS_ENABLED, cfg.act_timeout);
       env.status.wait_act_state(1'b1, cfg.act_timeout);
@@ -387,7 +392,6 @@ class aou_base_test_seq extends ocah_sequence;
     last_prog = f;
     if (undo != null) write_cfg(undo);
     write_cfg(f);
-    agg_split_fit(f);
   endtask
 
   // A test that sets part of the QoS, low-power or time-out group takes the
@@ -435,23 +439,6 @@ class aou_base_test_seq extends ocah_sequence;
     feat_epoch = int'(env.n_core_resets);
     `uvm_info(get_type_name(), {"features: ", cfg.feat_summary()}, UVM_LOW)
     write_cfg(cfg.feat);
-  endtask
-
-  // The same rule as aou_t1_env_cfg::pin(), for features the DUT already
-  // holds: a test that sets a split longer than 16 beats on an RP whose
-  // aggregator the draw turned on turns it off, and one that turns the
-  // aggregator on where a drawn split longer than 16 beats is already written
-  // writes the reset split. pin() covers a draw not yet written.
-  protected task agg_split_fit(aou_t1_feature_cfg f);
-    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
-      uvm_reg_field agg = p_sequencer.regs.aou_con0.get_field_by_name(
-          $sformatf("rp%0d_axi_aggregator_en", r));
-      uvm_reg_field aw = p_sequencer.regs.get_reg_by_name($sformatf("axi_split_tr_rp%0d", r))
-                             .get_field_by_name("max_awburstlen");
-      if (agg.get_mirrored_value() != 1 || aw.get_mirrored_value() <= 15) continue;
-      if (f.split_aw[r] > 15 && cfg.pinned.aggregator[r] < 0) write_field(agg, 0);
-      else if (f.aggregator[r] == 1 && cfg.pinned.split_aw[r] < 0) write_field(aw, 15);
-    end
   endtask
 
   protected task write_cfg(aou_t1_feature_cfg f);
@@ -585,7 +572,7 @@ class aou_base_test_seq extends ocah_sequence;
 
   // Back-pressure on the DUT's TX: pl_trdy low from the next flit boundary on
   // every PHY until release_tx(), so the DUT's requests back up behind its
-  // ring buffer and arbiters. Returns once the hold is in force.
+  // flit buffer and arbiters. Returns once the hold is in force.
   task hold_tx();
     foreach (cfg.fdi_cfg[p]) cfg.fdi_cfg[p].tx_hold = 1'b1;
     repeat (cfg.fdi_cfg[0].bpf() + 2) @(env.lsm_vif.mon_cb);

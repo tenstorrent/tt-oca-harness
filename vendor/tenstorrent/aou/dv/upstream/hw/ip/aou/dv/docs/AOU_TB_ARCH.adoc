@@ -159,9 +159,9 @@ packages, and calls `run_test()`. `tb/aou_waves.sv` is bound for `WAVES=1`.
 | `aou_t1_l4a_adapter` | Implements L3's `aou_l4a_if_c` responder over `aou_remote_axi_model.execute()`
 | `aou_t1_remote_mgr` | Remote managers: AXI transactions that originate on the remote die and travel through L3 to the DUT's M ports
 | `aou_fdi_chk_adapter` | Turns `AOU_FDI_CHECKER`'s status ports into `AOU-R*` rule reports
-| T1 checkers | `aou_t1_attr_chk` (attributes, exclusives, FLEX across the link), `aou_t1_crd_flow_chk` (T1-C01/C02/C43), `aou_t1_crd_rr_chk` (T1-C03), `aou_t1_dbg_fifo_chk` (debug FIFO prediction), `aou_t1_early_tbl_chk` (FEAT-R15/R16), `aou_t1_wdt_chk` (write watchdog, FEAT-R23 to R28), `aou_t1_mo_chk`, `aou_t1_rx_align_chk` (T1-C42, RX flit framing; also in the FDI-only env; flits the Adapter delivers while the DUT's bring-up controller reports LinkError are not judged), `aou_t1_rx_fifo_chk`, `aou_t1_sw_reset_chk`, `aou_t1_lp_cfg_chk` (T1-LP03, TX low-power mode is programmed only while DISABLED), `aou_t1_axi4pc_ctl` (holds and releases the Axi4PC checkers on link events, expects the rules an injected orphan response trips); test-owned checkers in `uvm/env/chk/` (`aou_split_chk`, `aou_early_bresp_chk`, `aou_qos_order_chk`, `aou_mrp_chk`, `aou_flit_counter`)
+| T1 checkers | `aou_t1_attr_chk` (attributes, exclusives, FLEX across the link), `aou_t1_crd_flow_chk` (T1-C01/C02/C43), `aou_t1_crd_rr_chk` (T1-C03), `aou_t1_dbg_fifo_chk` (debug FIFO prediction), `aou_t1_early_tbl_chk` (FEAT-R15/R16), `aou_t1_wdt_chk` (write watchdog, FEAT-R23 to R28), `aou_t1_mo_chk`, `aou_t1_rx_align_chk` (T1-C42, RX flit framing; also in the FDI-only env; flits the Adapter delivers while the DUT's bring-up controller reports LinkError are not judged), `aou_t1_tx_drain_chk` (T1-C48, counts TX transfers in LinkError: no more than the interrupted flit had left, and no acknowledge before those beats finish; a core reset cancels the remaining beats, the progress timeout is a bench limit, and beat contents are not checked; also in the FDI-only env), `aou_t1_rx_fifo_chk`, `aou_t1_sw_reset_chk`, `aou_t1_lp_cfg_chk` (T1-LP03, TX low-power mode is programmed only while DISABLED), `aou_t1_dest_rp_lock_chk` (FEAT-R38, duplicate DEST_RP values and the DEST_RP lock), `aou_t1_axi4pc_ctl` (holds and releases the Axi4PC checkers on link events, expects the rules an injected orphan response trips); test-owned checkers in `uvm/env/chk/` (`aou_split_chk`, `aou_early_bresp_chk`, `aou_qos_order_chk`, `aou_mrp_chk`, `aou_flit_counter`)
 | `perf/` | `aou_perf_mon`, `aou_perf_chk`, `aou_perf_targets.svh`: throughput and latency windows for `aou_perf_test`, judged against targets from the d2d model (`scripts/perf_model.py`)
-| `aou_t1_xfer_cov` and the layer coverage classes | The covergroups and their copies in the coverage service (`AOU_FCOV.adoc`)
+| `aou_t1_xfer_cov`, `aou_t1_tx_lane_cov` and the layer coverage classes | The covergroups and their copies in the coverage service (`AOU_FCOV.adoc`); `aou_t1_tx_lane_cov` reads the TX core's flit buffer entry and request arbiters through the white-box tap `aou_tx_lane_if`, for coverage only
 |===
 
 The sequence library (`uvm/seq_lib/aou_seq_lib_pkg.sv`) holds every virtual
@@ -238,8 +238,9 @@ weights struct (`uvm/env/aou_t1_profile.svh`):
   the share of seeds on which it announces non-basic profiles (5% in `default`,
   15% in `stress`, none in `perf`);
 * remote-die responses (`aou_t1_resp_wts_t`): latency bound, WriteResp batches, a
-  concurrent responder, WriteData ahead of the WriteReq, and the remote managers'
-  USER pattern (random, or none, all ones or a walking one);
+  concurrent responder, WriteData ahead of the WriteReq, the remote managers'
+  USER pattern (random, or none, all ones or a walking one), and WriteData and
+  ReadData sent in turn or oldest first;
 * stress phases (`aou_t1_phase_wts_t`);
 * DUT features and random traffic shape (`aou_t1_feat_wts_t`): per RP the split
   length (`MAX_AxBURSTLEN`, every legal value, in every profile), the aggregator,
@@ -289,12 +290,11 @@ The profile stays the main steer, and two plusargs refine it for every T1 test
   heartbeat threshold, as low-power mode with threshold 0 is the reset value;
   `lp` also takes `mode0`, `short` or `long`, a setting on every seed;
   `tmo` never all three time-outs at reset). Only a feature forced on changes
-  the draw (`feat_on`), so a run without `+feat` draws as before. On an RP with
-  the aggregator, `split:on` can leave the write split at 16 beats, and `dest`
+  the draw (`feat_on`), so a run without `+feat` draws as before. `dest`
   does nothing on a 1-RP DUT or a remote die with fewer RPs. It does not pin the
   field the way a test does (`pin()`), because a pinned field means "the test
   programs this itself" to the base sequence and the env (the early-response
-  checker is built for it, the aggregator/split fit-up is skipped). The draw's safety rules still apply.
+  checker is built for it). The draw's safety rules still apply.
 
 Same seed, one thing changed: an override changes only what it names. Each knob
 group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
@@ -332,8 +332,7 @@ configuration: the base sequence writes them while the DUT is DISABLED, at
 bring-up and again after each core reset (`program_features()`). A test that sets
 a feature itself (its `aou_dp_knobs.feat`, or any `program_cfg()`) takes it out of
 the draw (`pin()`; a QoS, low-power or time-out field takes its whole group),
-`+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
-within 16 beats, the aggregator's W FIFO; exclusives stay off the remote die's
+`+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. Exclusives stay off the remote die's
 managers whose RP splits below 16 beats and, until GitHub issue #193 is fixed,
 whose RP has the aggregator on, as the read aggregator promotes a narrow
 exclusive read into an illegal exclusive burst (`excl_rules()`, applied at
@@ -855,7 +854,7 @@ L3 API (`aou_l3_agent`, `aou_l3_cfg` set directly or via `uvm_config_db` key `"c
 | `hold_responses()`, `release_responses()`, `n_held[2]` | Hold back the response of every request L3 has executed until the release; messages queued with `send()` still go. `n_held` counts the write ([0]) and read ([1]) responses waiting at the hold. A reset ends the hold.
 | `cfg.spec_rev`, `rp_count`, `fdid`, `dest_rp[]` | v0.7 or v0.8 (the DUT environment's default; the 4-granule ActivateReq with the profile fields, `cfg.profile_*` per RP); RP count; FDId; DEST_RP map for responses.
 | `cfg.rx_depth[]`, `ret_policy[]`, `ret_delay`, `tx_cred_max` | Modelled RX buffer per class (= credits advertised), return policy (immediate, on consume, delayed, withheld), TX saturation.
-| `cfg.pol` (`aou_packer_policy`) | Layout: `set_dut_like/sparse/min_density/max_density/random`, `start_granule`, `split_at`, `hole_pct`, `max_msgs_per_flit`, `allow_span`, `random_order`, `cred_method`, `misc_per_half_max` (v0.8 4.4: at most 2; an Activation always travels alone), `hold_credited`, `prof_pct` (random FLEX in AXI messages to the DUT; v0.8 FLEX = USER[15:0], the name predates it), `zero_grants` (extra zero-credit CrdtGrants).
+| `cfg.pol` (`aou_packer_policy`) | Layout: `set_dut_like/sparse/min_density/max_density/random`, `start_granule`, `split_at`, `hole_pct`, `max_msgs_per_flit`, `allow_span`, `random_order`, `data_alternate` (WriteData and ReadData in turn while both wait; drawn per run from the stimulus profile, `aou_t1_resp_wts_t::data_alt_pct`), `cred_method`, `misc_per_half_max` (v0.8 4.4: at most 2; an Activation always travels alone), `hold_credited`, `prof_pct` (random FLEX in AXI messages to the DUT; v0.8 FLEX = USER[15:0], the name predates it), `zero_grants` (extra zero-credit CrdtGrants).
 | `cfg.chk` (`aou_l3_rule_chk`) | Rule reporting: findings are `uvm_error` "AOU-R*n*: ..." unless `expect_rule()` declared them (in the L3 unit tests, an expected rule's illegal coverage bin is demoted too); `count(rule, src)`.
 |===
 
@@ -986,7 +985,7 @@ depends on this API, so a change to it is a change to every test.
 | `rst` | reset agent driving `I_RESETN`/`I_PRESETN` through `aou_rst_if` (config_db key `rst`)
 | `sb`, `status`, `fdi_chk`, `expect` | scoreboard, interrupt/status watcher, FDI checker adapter, expectation registry
 | `dbg_chk` | `aou_t1_dbg_fifo_chk`: predicts each RP's response error debug FIFO and checks every debug-window read and pop
-| `crd_rr`, `early_tbl` | `aou_t1_crd_rr_chk`: round-robin MsgCredit order in a window a test opens (T1-C03); `aou_t1_early_tbl_chk`: early-table backpressure on RPs with EARLY_BRESP_EN (FEAT-R15/R16)
+| `crd_rr`, `early_tbl` | `aou_t1_crd_rr_chk`: in a window a test opens, every RP owed credit gets a header MsgCredit (T1-C03); the order across RPs is coverage (`cg_crd_order`); `aou_t1_early_tbl_chk`: early-table backpressure on RPs with EARLY_BRESP_EN (FEAT-R15/R16)
 | `wdt_chk` | `aou_t1_wdt_chk`: the write-transaction watchdog of every RP, from a model of its count (FEAT-R23 to R28)
 | `crd_chk` | `aou_t1_crd_flow_chk`: an RP with credit and queued work is not held back by another RP without credit (T1-C01), the DUT uses the credit it holds (T1-C02), and no RP with credit that is next in a class's order waits too long for its message (T1-C43)
 | `vseqr` | `aou_t1_vseqr`: sequencer handles for all of the above, plus `env`
@@ -1008,7 +1007,7 @@ Every test's virtual sequence extends this and composes these tasks:
 | `drain(timeout)` | wait until nothing is outstanding anywhere
 | `link_event(kind)` | PL-initiated Retrain, LinkError, L1 entry/exit, Reset, inband_pres drop, clk_req wake
 | `lp_mode(en, threshold)` | TX low-power mode; static configuration, only while the DUT is DISABLED (T1-LP03)
-| `hold_tx()` / `release_tx()` | back-pressure on the DUT's TX: L1 holds pl_trdy low from the next flit boundary (`ucie_fdi_cfg.tx_hold`), so requests back up behind the DUT's ring buffer and arbiters
+| `hold_tx()` / `release_tx()` | back-pressure on the DUT's TX: L1 holds pl_trdy low from the next flit boundary (`ucie_fdi_cfg.tx_hold`), so requests back up behind the DUT's flit buffer and arbiters
 | `hold_rx(where)` / `release_rx()` | stops the Adapter's flits toward the DUT at a known place: before the first beat of a flit, between its two halves or inside a half (`ucie_fdi_cfg.rx_hold`; the last two are bubbles, which UCIe r3.0 10.2.4 allows the Adapter), for a test that times an event against the RX flit position; `rx_hold_ok` says whether the stream got there
 | `hold_remote_tx()` / `release_remote_tx()` | the remote die's counterpart: L3 holds back credited messages (`pol.hold_credited`), then packs the backlog densely
 | `inject(kind, args)` | L3 error injection (bad type, reserved bits, credit violations, out-of-state Activate/Deactivate, MsgStart, placement, over-grant, ...) and AXI error responses from memories

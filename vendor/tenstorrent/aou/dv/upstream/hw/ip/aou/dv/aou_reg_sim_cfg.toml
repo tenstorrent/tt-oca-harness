@@ -54,7 +54,6 @@ sources = [
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/tests/reg/aou_reg_test_pkg.sv",
 ]
 
-
 [build.vcs]
 # The simulator-shipped UVM closest to the pinned uvm-core 2020.3.1 the standalone
 # flow compiles (docs/DECISIONS.md D2). It reproduces the standalone runs seed for
@@ -160,7 +159,7 @@ defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_R
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=1", "AOU_RX_FIFO_ALT"]
 
 [targets.1x1024-sp128]
-description = "One 1024-bit RP on a 128-byte FDI (RX latency reference, fdi-rx-plan 13)"
+description = "One 1024-bit RP on a 128-byte FDI (RX latency reference)"
 build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
 work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp128"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
@@ -179,6 +178,13 @@ build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x102
 work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp256-nxt"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "AOU_TX_NXT_PACKING=1"]
+
+[targets.2x1024-sp256]
+description = "Two 1024-bit RPs on a 256-byte FDI: the ports offer more than one flit per cycle"
+build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256"
+work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256"
+defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5"]
 
 [targets.4xmix-sp256]
 description = "Mixed widths, every local width, 256-byte FDI"
@@ -234,4 +240,18 @@ description = "1x1024-sp256 with the RTL's ASSERTION_ON checks"
 build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp256-assert"
 work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/1x1024-sp256-assert"
 defines = ["AOU_RP_COUNT=1", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
+           "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+
+[targets.4xmix-sp256-assert]
+description = "4xmix-sp256 with the RTL's ASSERTION_ON checks"
+build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/4xmix-sp256-assert"
+work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/4xmix-sp256-assert"
+defines = ["AOU_RP_COUNT=4", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=512",
+           "AOU_RP2_DATA_W=256", "AOU_RP3_DATA_W=512", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]
+
+[targets.2x1024-sp256-assert]
+description = "2x1024-sp256 with the RTL's ASSERTION_ON checks"
+build_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256-assert"
+work_dir = "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/build/uvm_reg/2x1024-sp256-assert"
+defines = ["AOU_RP_COUNT=2", "AOU_RP_DATA_W=1024", "AOU_RP0_DATA_W=1024", "AOU_RP1_DATA_W=1024",
            "AOU_RP2_DATA_W=1024", "AOU_RP3_DATA_W=1024", "AOU_FDI_CONFIG=5", "ASSERTION_ON"]

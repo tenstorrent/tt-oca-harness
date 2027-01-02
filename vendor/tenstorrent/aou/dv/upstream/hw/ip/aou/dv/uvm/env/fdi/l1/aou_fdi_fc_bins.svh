@@ -19,6 +19,7 @@
 // lp_stallack can't be held for only one cycle: it may not fall while
 // pl_stallreq is high (FDI-R09), and pl_stallreq may fall only after it has
 // seen lp_stallack high (FDI-R08), so the acknowledge lasts at least 2 cycles.
+// These bounds assume a complete handshake without abandonment or reset.
 `define AOU_FDI_FC_HOLD(B) `B``_IGN(h1, 1, 1) `B``_BIN(h2_4, 2, 4) `B``_BIN(h5_up, 5, 5)
 `define AOU_FDI_FC_WHERE(B) `B``_BIN(boundary, 0, 0) `B``_BIN(mid_flit, 1, 1)
 `define AOU_FDI_FC_TRDY_AT_REQ(B) `B``_BIN(trdy_high, 0, 0) `B``_BIN(trdy_low, 1, 1)
@@ -28,10 +29,15 @@
 // acknowledge latency is the DUT's choice: it answers a request at a flit
 // boundary in 2 cycles and one inside a flit in 3 or more (it can't
 // acknowledge inside a flit, FDI-R13), so the other latencies can't be reached
-// by stimulus.
+// by stimulus. These bounds assume a complete handshake without abandonment or
+// reset.
 `define AOU_FDI_FC_X_WHERE_LAT(B) \
   `B``_XIGN("boundary,l3|l4_6|l7_up") \
   `B``_XIGN("mid_flit,l2")
 `define AOU_FDI_FC_X_WHERE_TRDY(B) `B``_XIGN("boundary,trdy_low")
 `define AOU_FDI_FC_TX_STALLED(B) `B``_BIN(tx_running, 0, 0) `B``_BIN(tx_stalled, 1, 1)
 `define AOU_FDI_FC_ABANDON(B) `B``_BIN(tx_flit, 0, 0) `B``_BIN(rx_flit, 1, 1)
+// An RX NOP flit the Adapter forwarded: presented whole without pl_flit_cancel,
+// which the DUT must discard itself, or a first half (or the transfer) of NOPs
+// cancelled (UCIe r3.0 Table 3-5, Table 10-3 pl_flit_cancel).
+`define AOU_FDI_FC_NOP(B) `B``_BIN(uncancelled, 0, 0) `B``_BIN(cancelled, 1, 1)

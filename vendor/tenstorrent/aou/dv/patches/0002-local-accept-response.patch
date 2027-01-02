@@ -3,10 +3,10 @@ element inside an expression as an assignment through a const reference, which
 g++ rejects; accept() into a local and copy it into the array instead.
 
 diff --git a/hw/ip/aou/dv/uvm/env/aou_t1_l4a_adapter.svh b/hw/ip/aou/dv/uvm/env/aou_t1_l4a_adapter.svh
-index 6464bcd..4fd5393 100644
+index c81b29a..01d3129 100644
 --- a/hw/ip/aou/dv/uvm/env/aou_t1_l4a_adapter.svh
 +++ b/hw/ip/aou/dv/uvm/env/aou_t1_l4a_adapter.svh
-@@ -206,7 +206,11 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
+@@ -207,7 +207,11 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
      bflex = '0;
      // Every piece lands before the call first waits, so a later same-ID write,
      // which L3 starts after this one (aou_l4a_if_c), lands after all of them.
@@ -19,7 +19,7 @@ index 6464bcd..4fd5393 100644
      foreach (rs[i]) begin
        remote.complete(rs[i], tk[i]);
        if (rs[i].bresp > bresp) bresp = rs[i].bresp;
-@@ -245,7 +249,11 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
+@@ -246,7 +250,11 @@ class aou_t1_l4a_adapter extends aou_l4a_if_c;
      // Every piece reaches the subordinate before the call first waits, as for
      // writes, so the pieces of same-ID reads never interleave.
      rs = new[q.size()];
