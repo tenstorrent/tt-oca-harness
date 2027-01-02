@@ -125,23 +125,33 @@ Checks:
                        scratch word, keeps the cold one and moves the
                        ``sep_cpu_reset_n`` tap, and the second cold reset drops
                        ``sep_fuse_sense_done_o``.
-  CHK-NDMRESET-RESTART: after the last scope leg, at a quiet point, ``dmcontrol``
-                       is written ``dmactive`` | ``ndmreset`` and then
-                       ``dmactive`` only. No instruction retires in the hold
+  CHK-NDMRESET-RESTART: in two places, with the TDR at ``A2`` (after
+                       CTRL-TDR-ARM) and with the TDR at its default (after the
+                       last scope leg), at a quiet point, ``dmcontrol`` is
+                       written ``dmactive`` | ``ndmreset`` and then ``dmactive``
+                       only. No instruction retires in the hold
                        window: from the completion of the first write to the
                        clk_i sample in which ``dmi_req_probe_o`` shows the DTM
                        write strobe of the second to ``dmcontrol`` (the
                        debug module takes ``ndmreset`` = 0 on the next edge),
                        so the window covers the ``dmcontrol`` read and the
                        whole second write. After that strobe the first PR-IFU
-                       read request covers 0x1004_0000, the first retired PC
-                       is 0x1004_0000 and the marker is ``M_ROM`` (EL2 PRM cited at
-                       cpu.adoc:23, Debug Support, ``dmcontrol.ndmreset``:
-                       "Signal resets hart, but not DM"; cpu.adoc Reset Vector:
-                       the TDR persists across a CPU reset, and the
-                       Test-Logic-Reset of the last scope leg left it at its
-                       default). Positive probes in the same line: instructions
-                       retire in the window before the first write, the hold
+                       read request covers the vector that the TDR holds, the
+                       first retired PC is that vector and the marker is ``M2``
+                       for ``A2``, ``M_ROM`` for the default 0x1004_0000 (EL2 PRM
+                       cited at cpu.adoc:23, Debug Support,
+                       ``dmcontrol.ndmreset``: "Signal resets hart, but not DM";
+                       cpu.adoc:367-369: ``ndmreset`` resets the core complex
+                       only, and the TAP is not in the list; cpu.adoc:265-266:
+                       TRST, Test-Logic-Reset, a SEP cold reset and a disabled
+                       SEP core debug level reset the TDR). Each line names the
+                       place (``tdr=programmed`` or ``tdr=default``), and the leaf
+                       fails when one of the two places did not run. Control
+                       CTRL-NDMRESET-DBG-OPEN at ``A2``: ``dbg_disable_stap_sep_o``
+                       reads 0 before the first write and after the restart, the
+                       condition under which the CPU uses the TDR
+                       (cpu.adoc:261-263). Positive probes in the same line:
+                       instructions retire in the window before the first write, the hold
                        window has samples, and the strobe of the second write
                        is seen (``clear_wr_seen=1``). ``ndmreset`` does not
                        move the ``sep_cpu_reset_n`` tap, so the restart is
@@ -339,10 +349,11 @@ leaf (CHK-STORE-NO-ERR-NMI). ``sep_reset_wdt_sanity_test`` grades the NMI and
 the ``mcause`` of a store that does get an error response (CHK-STORE-ERR-NMI).
 The retention compares decide whether a register holds its value.
 
-The ``ndmreset`` leg runs after the last scope leg. The restarted core runs the
-ROM entry and the routine again, so the later legs start from a routine pass
-as the earlier legs do. In the main entry the WDT store leg runs after the
-``ndmreset`` leg. The bench sets a flag word in the SRAM with a 64-bit
+The ``ndmreset`` leg runs with the TDR at ``A2``, before the last scope leg, and
+with the TDR at its default, after it. The restarted core runs the
+entry that the TDR selects and the routine again, so the later legs start from a
+routine pass as the earlier legs do. In the main entry the WDT store leg runs
+after the second ``ndmreset`` leg. The bench sets a flag word in the SRAM with a 64-bit
 debug-module system-bus write; the routine reads it after each spin and jumps to the store routine,
 which issues the (b) and (c) stores, reads each register back and stores the
 read value to the mailbox, then stores an end record and idles in a self-loop.
@@ -2034,7 +2045,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         )
         return mark
 
-    async def _ndmreset_leg(self) -> None:
+    async def _ndmreset_leg(self, tdr: str, vector: int, marker_name: str) -> int:
         """A ``dmcontrol.ndmreset`` pulse at a quiet point: the hart restarts, the DM stays active.
 
         ``dmactive`` is written 1 first, because the ``ndmreset`` bit is held in
@@ -2045,10 +2056,17 @@ class sep_cpu_reset_entry_test(sep_base_test):
         strobe on ``dmi_req_probe_o``; the sampler then opens ``release``.
         The leg grades through ``_grade`` and does not raise on a missing
         restart; a DMI error raises, as in the other legs.
+
+        ``vector`` is the value that the TDR holds, and ``marker_name`` the marker
+        of the code there. Returns the mailbox index after the restart marker, so
+        a wait from it cannot take a record of the run before the pulse.
         """
         from env.sep_jtag_dmi import DM_DMCONTROL, DMCONTROL_DMACTIVE, DMCONTROL_NDMRESET
 
         dut = cocotb.top
+        where = f"tdr={tdr} vector=0x{vector:08x}"
+        programmed = vector != DEFAULT_RESET_PC
+        dis_before = await self._dbg_disable() if programmed else None
         dut.dmi_core_enable_i.value = 1
         await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
         dm_pre, word_pre = await self._dmactive()
@@ -2078,10 +2096,22 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 r = await self._poll_rec(marker.seq + 1, off, PASS_BOUND)
                 entry[k] = None if r is None else r.val
         self.ndm = None
+        if programmed:
+            dis_after = await self._dbg_disable()
+            line = (
+                f"{where} dbg_disable_stap_sep_o before={dis_before} after_restart={dis_after} "
+                "(expect 0 and 0: cpu.adoc Reset Vector, the CPU uses the TDR only while SEP "
+                "core debug is permitted)"
+            )
+            opened = (dis_before, dis_after) == (0, 0)
+            tag = "CTRL-NDMRESET-DBG-OPEN" if opened else "CTRL-MISSING NDMRESET-DBG-OPEN"
+            self.logger.info("%s: %s", tag, line)
+            if not opened:
+                self._fail(f"{tag}: {line}")
 
         set_ok = bool(word_held & DMCONTROL_NDMRESET) and not word_after & DMCONTROL_NDMRESET
         line = (
-            f"dmcontrol pre=0x{word_pre:08x} held=0x{word_held:08x} after=0x{word_after:08x} "
+            f"{where} dmcontrol pre=0x{word_pre:08x} held=0x{word_held:08x} after=0x{word_after:08x} "
             f"ndmreset held={int(bool(word_held & DMCONTROL_NDMRESET))} "
             f"after={int(bool(word_after & DMCONTROL_NDMRESET))} expect held=1 after=0"
         )
@@ -2092,7 +2122,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self._grade(
             "CHK-NDMRESET-DM",
             dm_held == 1 and dm_after == 1,
-            f"dmactive_pre={dm_pre} dmactive_held={dm_held} dmactive_after={dm_after} (exp 1/1)",
+            f"{where} dmactive_pre={dm_pre} dmactive_held={dm_held} dmactive_after={dm_after} (exp 1/1)",
         )
 
         pc = None if nw.first_retire is None else nw.first_retire[1]
@@ -2102,9 +2132,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
             and nw.held_clk > 0
             and nw.release_clk is not None
             and not nw.held_retire
-            and self._fetch_covers(nw, DEFAULT_RESET_PC)
-            and pc == DEFAULT_RESET_PC
-            and name == "M_ROM"
+            and self._fetch_covers(nw, vector)
+            and pc == vector
+            and name == marker_name
         )
         lat = (
             "none"
@@ -2112,22 +2142,22 @@ class sep_cpu_reset_entry_test(sep_base_test):
             else str(nw.first_retire[0] - nw.release_clk)
         )
         text = (
-            f"tdr=default pre_retire={nw.pre_retire} held_clk={nw.held_clk} "
+            f"{where} pre_retire={nw.pre_retire} held_clk={nw.held_clk} "
             f"held_clear_clk={nw.held_clear_clk} held_end=dmcontrol_wr "
             f"clear_wr_seen={int(nw.release_clk is not None)} "
             f"held_retire={len(nw.held_retire)} first_held={nw.held_retire[:4]} "
             f"{self._fetch_text(nw)} first_pc={'none' if pc is None else f'0x{pc:08x}'} "
-            f"marker={name or 'none'} m_rom_seen={int(name == 'M_ROM')} "
-            f"retire_after_release_clk={lat} window={W_OBS}"
+            f"marker={name or 'none'} retire_after_release_clk={lat} window={W_OBS}"
         )
         if not ok:
             text += (
                 f" expected pre_retire>0 held_clk>0 clear_wr_seen=1 held_retire=0 first_fetch covering "
-                f"0x{DEFAULT_RESET_PC:08x} first_pc=0x{DEFAULT_RESET_PC:08x} marker=M_ROM"
+                f"0x{vector:08x} first_pc=0x{vector:08x} marker={marker_name}"
             )
         self._grade("CHK-NDMRESET-RESTART", ok, text)
         self.logger.info(
-            "INFO-NDMRESET held_ifu_req_clk=%d (logged)",
+            "INFO-NDMRESET %s held_ifu_req_clk=%d (logged)",
+            where,
             nw.held_fetch,
         )
 
@@ -2149,9 +2179,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
             v != rv & 0xFFFF_FFFF for (_n, _a, _m, v), rv in zip(ARMED, resets)
         )
         tag = "CTRL-NDMRESET-SCOPE-ARMED" if armed_ok else "CTRL-MISSING NDMRESET-SCOPE-ARMED"
-        self.logger.info("%s: before_pass=%s %s", tag, before_txt, regs)
+        self.logger.info("%s: %s before_pass=%s %s", tag, where, before_txt, regs)
         if not armed_ok:
-            self._fail(f"{tag}: before_pass={before_txt} {regs}")
+            self._fail(f"{tag}: {where} before_pass={before_txt} {regs}")
         self._grade(
             "CHK-NDMRESET-SCOPE",
             marker is not None
@@ -2160,12 +2190,23 @@ class sep_cpu_reset_entry_test(sep_base_test):
             and nw.sep_rst[1:] == [0, 0]
             and nw.held_clk > 0
             and nw.held_cpu_tap_low == nw.held_cpu_tap_x == 0,
-            f"marker={name or 'none'} {regs} sep_reset_n_clk={nw.sep_rst[0]} "
+            f"{where} marker={name or 'none'} {regs} sep_reset_n_clk={nw.sep_rst[0]} "
             f"sep_reset_n_low={nw.sep_rst[1]} sep_reset_n_x={nw.sep_rst[2]} "
             f"held_clk={nw.held_clk} held_sep_cpu_reset_n_low={nw.held_cpu_tap_low} "
             f"held_sep_cpu_reset_n_x={nw.held_cpu_tap_x} "
             f"expect entry=written sep_reset_n=1 held sep_cpu_reset_n=1 ({NDM_SCOPE_CITE})",
         )
+        self.ndm_places.append(tdr)
+        return len(self._mbx()) if marker is None else marker.seq + 1
+
+    async def _dbg_disable(self) -> int | None:
+        """``dbg_disable_stap_sep_o`` on a settled ``clk_i`` edge; None when not 0 or 1."""
+        dut = cocotb.top
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        dis = self._rd_or_none(dut.dbg_disable_stap_sep_o)
+        await RisingEdge(dut.clk_i)
+        return dis
 
     def _grade_dbg_attr(self) -> None:
         """CHK-DBG-AX*: every debug-master AW and AR beat of the system-bus leg, per field."""
@@ -2331,8 +2372,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self.result_pass(TEST, self.random_seed(), self.n_checks)
 
     async def _graded_steps(self) -> None:
-        """Steps 4-12 and the ``ndmreset`` leg inside the graded window; it closes after the last leg."""
+        """Steps 4-12 and both ``ndmreset`` legs inside the graded window; it closes after the last leg."""
         dut = cocotb.top
+        self.ndm_places: list[str] = []
         # Steps 4-6: three cold resets with the TDR at its default at the release.
         # The first loads A1 into the TDR and applies the power-on TAP reset
         # before the CPU reset releases; TRST then rises with TCK idle, so the
@@ -2368,7 +2410,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await self._debug_open_control(ep)
 
         await self._jtag_legs()
-        await self._ndmreset_leg()
+        await self._ndmreset_leg("default", DEFAULT_RESET_PC, "M_ROM")
 
         # Step 12: park the routine, then the system-bus accesses for the CHK-DBG-AX* checks.
         await self._store_legs((self._park_leg, self._sba_store_leg))
@@ -2378,6 +2420,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 self.logger.info(
                     "INFO-STORE-LEG-ERROR %s (CHK-DBG-AX* grade the beats that reached the tap)", e
                 )
+        if self.ndm_places != ["programmed", "default"]:
+            self._fail(f"CTRL-MISSING NDMRESET-PLACES: ndmreset legs run: {self.ndm_places}")
 
     async def _wdt_store_steps(self) -> None:
         """The ``_wdt_store`` entry: first cold reset, TRST release, then the WDT store leg."""
@@ -2486,6 +2530,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         tap.bus.tdo = self.tdoen
 
     async def _jtag_legs(self) -> None:
+        from env.sep_jtag_dmi import DM_DMCONTROL
+
         # Step 7: TAP reset with the default TDR, by TRST and by Test-Logic-Reset.
         await self._tap_then_cpu_reset("TRST", "default")
         await self._tap_then_cpu_reset("TLR", "default")
@@ -2558,7 +2604,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         mark = await self._scope_leg("TRST", "default", mark)
         ep, mark = await self._cpu_reset(_arm_a2)
         pc, marker, _ = await self._entry(ep, mark, "re-arm A2")
-        # Precondition of the last sub-leg: the TDR holds A2 before its TAP reset.
+        # Precondition of the ndmreset leg and of the last sub-leg: the TDR holds A2.
         armed = (pc, marker, ep.dis_at_rise) == (self.a2, "M2", 0) and self._fetch_covers(
             ep, self.a2
         )
@@ -2576,6 +2622,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
             marker,
             ep.dis_at_rise,
         )
+        mark = await self._ndmreset_leg("programmed", self.a2, "M2")
+        # The last sub-leg starts with the debug module inactive.
+        dut = cocotb.top
+        dut.dmi_core_enable_i.value = 1
+        await self.dmi.dmi_write(DM_DMCONTROL, 0)
+        dut.dmi_core_enable_i.value = 0
         await self._scope_leg("TLR", "programmed", mark)
 
     # ---------------------------------------------------------------- WDT stores
