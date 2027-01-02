@@ -172,8 +172,8 @@ container and names it `kroki`, so Antora can reach it at `http://kroki:8001`.
 `OCAH_ANTORA_KROKI_OFFLINE=true` tells `doc-html` to pass that URL as the
 `kroki-server-url` Antora attribute.
 
-By default `doc-kroki` exposes Kroki on host port 8001 (`http://localhost:8001`).
-Override with `OCAH_KROKI_PORT`:
+`doc-kroki` also publishes Kroki on the local machine only, by default at
+`http://localhost:8001`. Override the port with `OCAH_KROKI_PORT`:
 
 ```bash
 OCAH_ANTORA_KROKI_OFFLINE=true OCAH_KROKI_PORT=9000 scripts/docker-run.sh doc-kroki
@@ -187,8 +187,8 @@ In a nix dev shell the `kroki` binary is available directly. Start it in one ter
 kroki
 ```
 
-It listens on `http://localhost:8001` by default. Then build with `KROKI_SERVER_URL`
-pointing at it — the `ocah-antora` wrapper picks this up automatically:
+It listens on the local machine only, at `http://localhost:8001`. Then build with
+`KROKI_SERVER_URL` pointing at it — the `ocah-antora` wrapper picks this up automatically:
 
 ```bash
 KROKI_SERVER_URL=http://localhost:8001 make doc-trm-serve

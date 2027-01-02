@@ -40,7 +40,7 @@ stdenv.mkDerivation (finalAttrs: {
     cp build/libs/ditaa${finalAttrs.version}.jar $out/lib/ditaa.jar
     cat > $out/bin/ditaa << 'EOF'
     #!${stdenv.shell}
-    exec ${jre}/bin/java -jar $out/lib/ditaa.jar "$@"
+    exec ${jre}/bin/java -jar ${placeholder "out"}/lib/ditaa.jar "$@"
     EOF
     chmod a+x $out/bin/ditaa
   '';
