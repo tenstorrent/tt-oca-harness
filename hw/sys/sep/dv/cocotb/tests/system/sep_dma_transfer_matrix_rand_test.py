@@ -267,9 +267,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       not apply. The copy of n equal chunks takes exactly n
                       GO writes: software waits for CHUNK_DONE after each
                       chunk and starts the next one with GO=1
-                      (``sep-programming.adoc:785-787``). No text states
-                      another maximum TOTAL_DATA_SIZE: the size and the
-                      chunking are logged on INFO-DMA-SIZE-LARGE.
+                      (``sep-programming.adoc:785-787``). The maximum of
+                      TOTAL_DATA_SIZE (``secure_dma.rdl:176``) is graded by
+                      CHK-DMA-TOTAL-MAX of sep_dma_irq_error_lock_rand_test.
+                      The size and the chunking are logged on
+                      INFO-DMA-SIZE-LARGE.
   CHK-DMA-SIZE-ONECHUNK the copy at width encoding 2 of 32768 to 36864
                       bytes with CHUNK_DATA_SIZE equal to TOTAL_DATA_SIZE, the
                       memory copy setting (``doc/programmer/src/
