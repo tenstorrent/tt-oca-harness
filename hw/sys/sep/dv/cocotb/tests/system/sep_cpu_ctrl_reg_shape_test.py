@@ -15,12 +15,20 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
 * ``SEP_VERSION_ID.version_id`` (R) reads its reset value 0xDEADBEEF after
   every write.
 * After ``SEP_NMI_VEC_LOCK.lock`` (RW1S) is 1, a ``SEP_NMI_VEC`` write does not
-  change ``nmi_vec`` (bits 31:1), bit 0 (``rsvd``, "always 0") reads 0, and a write of 0 or all-ones to the lock
-  leaves it at 1.
+  change ``nmi_vec`` (bits 31:1), bit 0 (``rsvd``, "always 0") reads 0, and a
+  write of 0 or all-ones to the lock leaves it at 1 and answers OKAY: ``lock``
+  is ``sw=rw`` with ``woset``
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:307-319``), so the
+  lock does not refuse the write (AMBA IHI 0022 Issue E, A3.4.4), and an error
+  code is a refusal of the access (``doc/trm/src/memory_map.adoc:82-93``).
 * ``SEP_FUSE_SENSE_STATUS`` and ``SMC_FUSE_SENSE_STATUS`` (R) ignore a write
   of the complement of bit 0. Every access gets a response. No TT text states
-  the response code of these writes, so ``INFO-CC-WR-RESP`` logs the code of
-  each ``SEP_NMI_VEC_LOCK`` and timeout write.
+  the response code of these writes, so the code is logged and not graded.
+* Each ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` write answers OKAY: software can
+  write the field (``sw=w``,
+  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:100-123``), and an
+  error code is a refusal of the access
+  (``doc/trm/src/memory_map.adoc:82-93``).
 * Each scratch register stores the low word of every write, for every write
   order and shape. Bits 63:32 have no field.
 * Each ``sw=rw`` field of ``PKA_CTRL``, ``TIMEOUT_ENABLE`` and the eight
@@ -34,8 +42,8 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   registers ``TIMEOUT_INTERRUPT``, ``DMA_BUS_ERR_STATUS`` and
   ``PERIPH_BUS_ERR_STATUS`` leaves them at their RDL reset 0; no access of
   this leaf raises a bus fault. A read of each ``sw=w`` register
-  ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` must get a response; its code and data
-  are not graded.
+  ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` must get a response. Its data is not
+  graded; the ``s_axi`` scoreboard requires OKAY.
 * ``REFERENCE_COUNTER.rc`` (RW, 63:0): after a write, polling reads it back at
   or just above the written value ("Write once, then poll this register until
   the readback reflects the written value"). Two writes run: one with bits 63:32
@@ -44,10 +52,15 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   byte of the stored word.
 
 Expected values come from the register description (the generated register
-metadata) and from a write model, never from a DUT read.
+metadata) and from a write model. Three compares are relations to an earlier
+read: the sense status bits are unchanged from their baseline read, the scratch
+neighbours start from a snapshot read, and a ``REFERENCE_COUNTER`` read before
+the load crosses follows the count read before the write.
 
 Checkers:
-  CHK-CC-RO       ``SEP_VERSION_ID[31:0]`` after each of the 8 writes.
+  CHK-CC-RO       ``SEP_VERSION_ID[31:0]`` after each of the 8 writes. Control
+                  CTRL-CC-RO-FIRST: the read before the first write shows the
+                  reset value, else CTRL-MISSING.
   CHK-NMI-DEFAULT ``SEP_NMI_VEC[31:0]`` on the first read after reset, before
                   any write, equals the RDL reset (``nmi_vec[31:1] =
                   0x6000_0080``, vector 0xC000_0100, and ``rsvd`` 0;
@@ -55,23 +68,37 @@ Checkers:
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:364-369``).
   CHK-NMI-LOCK    ``SEP_NMI_VEC[31:0]`` after each of the 8 locked writes
                   (bits 31:1 the vector before the write, bit 0 zero), and
-                  ``lock`` after each of the 4 lock writes.
+                  ``lock`` and the OKAY response after each of the 4 lock
+                  writes. At least 4 of the locked writes drive the low half
+                  and at least 4 drive non-zero bits 63:32.
   CHK-CC-INERT    bit 0 of both sense status registers after the complement
-                  write; every write response arrives, the 16 timeout writes
-                  included.
-  CHK-CC-TIMEOUT-INTR ``TIMEOUT_INTERRUPT[0]`` after the 16 timeout writes
-                  equals its RDL reset 0 (``R``, "timeout interrupt status not
-                  yet implemented";
+                  write; every write response arrives, each of the 16 timeout
+                  writes answers OKAY, and the read of ``TIMEOUT_CLEAR`` and
+                  of ``TIMEOUT_MODE`` gets a response.
+  CHK-CC-TIMEOUT-INTR ``TIMEOUT_INTERRUPT[0]`` after each of the 16 timeout
+                  writes equals its RDL reset 0 (``R``, "timeout interrupt
+                  status not yet implemented";
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:116``).
-  CHK-CC-FIELDS   the field bits of each register above after each write of
-                  the field-vector leg, against the write model. Each line
-                  logs the response of its write (``resp=``), so an inert
-                  write is shown to have arrived.
+                  At least one write to each register carries a 1 to bit 0
+                  (CTRL-MISSING CC-TIMEOUT-ONE otherwise).
+  CHK-CC-FIELDS   the field bits of each register above after each graded
+                  write of the field-vector leg, against the write model: first
+                  the written register, then the other registers of the leg, so a
+                  write that also lands in one of them fails. The ``sw=rw``
+                  registers hold 1 during one write of 0 to each of them
+                  (``write0_bg1``) and during the two lock writes of 0, so a
+                  landing of that 0 in one of them fails. A landing of a 0 in
+                  the locks, ``KM_WIPE_CTRL``, the clear or the status registers
+                  changes no field; the write of 1 on the same lane shows that
+                  decode for the ``sw=rw`` registers. Each line logs the response of
+                  its write (``resp=``), so an inert write is shown to have
+                  arrived.
   Each graded readback and response prints its own ``CHK-<name> PASS`` line.
   CHK-SCR-SHAPE   the low word of each written scratch register (64-bit
                   readback, and ``scratch_cold_probe_o`` for the cold bank);
                   in the high-half-first order also after the high-half
-                  write, against the value before it.
+                  write, against the value before it. Every write answers
+                  OKAY; the line gives each code as ``resp_<lane>=``.
   CHK-CSR-CONC-RW ``SEP_SW_DEBUG`` and ``TIMEOUT_COUNT_DMA`` (different 8-byte
                   words) after a write to the first and a read of the second
                   issued together, after a lone write (pair a) and after a
@@ -79,22 +106,35 @@ Checkers:
                   AW and W, then two writes issued back to back: every
                   response OKAY, the concurrent read returns the last write of
                   ``TIMEOUT_COUNT_DMA``, and each register reads back its last
-                  write under its RDL R/W mask. Both return to their RDL reset
-                  afterwards. CTRL-CSR-CONC-OVERLAP proves at the master port
-                  that each pair was outstanding together.
+                  write under its RDL R/W mask. Both read their RDL reset
+                  after a restore write that changes them.
+                  CTRL-CSR-CONC-OVERLAP proves at the master port
+                  that each pair was outstanding together and that AR rose
+                  at its offset.
   CHK-SCR-RESET   both banks after each reset event, against the write model:
                   a ``wdt_rst_ni`` pulse clears the warm bank and the cold
                   bank retains its data; a cold reset clears both
                   (``cpu.adoc``, Dual Scratch Register Banks). Both banks hold
                   non-reset words before each event.
-  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write: a poll read lands in
-                  [W, W + E + 2], E the ``clk_ref_i`` edges from the write
-                  issue to the read completion, within 400 reads.
+  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write, S and E the ``clk_ref_i``
+                  edges from the write response to the start and to the
+                  completion of a read: a poll read returns the loaded
+                  count, in [W + max(0, S - 5), W + E + 2]. Up to S = 5 a
+                  read may return the previous count instead: not below the
+                  read before it, and at most the ``clk_ref_i`` edges since
+                  the read before the write plus 2 above that read. Any
+                  other value fails at that read. 5 is 4 edges, the most in
+                  the stated crossing time of three reference-clock periods
+                  plus three CPU-clock periods, plus 1 for the readback.
   CHK-SCR-BYTE    each 1-byte read of a warm scratch register at offsets 1
                   and 3 against that byte of the written word, and the
                   64-bit readback after them against the written word.
-Controls (not counted): CTRL-NMI-STORE, CTRL-SCR-NEIGHBOUR, CTRL-CC-FIELDS-BASE (the
-status registers read their RDL reset before the field-vector leg writes them).
+                  CTRL-READ-BYTE-AR shows each read at the master port with
+                  AxSIZE 0.
+Controls (not counted): CTRL-NMI-STORE (the vector stores each write before the
+lock; at least 4 of these writes drive bit 0 to 1 and at least 4 drive non-zero
+bits 63:32), CTRL-SCR-NEIGHBOUR, CTRL-CC-FIELDS-BASE (the status registers read
+their RDL reset before the field-vector leg writes them).
 
 The graded window (owner code of this test) is open around the graded
 writes and their readbacks only. The first reads, the writes before the lock,
@@ -108,8 +148,9 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_edge_timer import SepPinEdgeCounter
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_fcov_gate import close_graded_window, open_graded_window
-from env.sep_field_compare import field_compare
+from env.sep_field_compare import FieldCompare, field_compare
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, RegBlock
@@ -131,8 +172,6 @@ NMI_RSVD0 = SEP_CPU_CTRL.field_mask("SEP_NMI_VEC", "rsvd")
 NMI_RESET = SEP_CPU_CTRL.reset("SEP_NMI_VEC")
 NMI_LOCK = SEP_CPU_CTRL.addr("SEP_NMI_VEC_LOCK")
 LOCK_FIELD = SEP_CPU_CTRL.field_mask("SEP_NMI_VEC_LOCK", "lock")
-TIMEOUT_CLEAR = SEP_CPU_CTRL.addr("TIMEOUT_CLEAR")
-TIMEOUT_MODE = SEP_CPU_CTRL.addr("TIMEOUT_MODE")
 TIMEOUT_INTERRUPT = SEP_CPU_CTRL.addr("TIMEOUT_INTERRUPT")
 TI_FIELD = SEP_CPU_CTRL.field_mask("TIMEOUT_INTERRUPT", "reserved")
 TI_RESET = SEP_CPU_CTRL.reset("TIMEOUT_INTERRUPT") & TI_FIELD
@@ -172,6 +211,8 @@ W1P_REGS = ("DMA_BUS_ERR_CLEAR", "PERIPH_BUS_ERR_CLEAR")
 RO_STATUS_REGS = ("TIMEOUT_INTERRUPT", "DMA_BUS_ERR_STATUS", "PERIPH_BUS_ERR_STATUS")
 WO_REGS = ("TIMEOUT_CLEAR", "TIMEOUT_MODE")
 KM_WIPE = "KM_WIPE_CTRL"
+# The registers of the field-vector leg's write model.
+CC_REGS = (*RW_FIELD_REGS, *LOCK_REGS, KM_WIPE, *W1P_REGS, *RO_STATUS_REGS)
 SCR_META = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_COLD")
 SCR_FIELD = SCR_META.field_mask("SCRATCH_0_", "data")
 SCR_RESET = SCR_META.reset("SCRATCH_0_") & SCR_FIELD
@@ -188,22 +229,23 @@ N_WRITES = 8  # writes per register class (fixed by the entry)
 LANES = ("64", "lo", "hi")
 # The lanes that reach bit 0 of a register (a high-half write carries no field bit).
 LOW_LANES = ("64", "lo")
+# The lanes that carry bits 63:32.
+HIGH_LANES = ("64", "hi")
+MIN_CLASS_WRITES = 4  # SEP_NMI_VEC writes that carry each drawn class of data bits
 # Bounded waits (environment choices, logged).
 RESET_BOUND = 2_000  # clk_i cycles for a reset tap to read 1 after a pulse
 PULSE_CYCLES = 16  # low width of a wdt_rst_ni or rst_ni pulse
 STATUS_GAP = 64  # idle gap between the two baseline status reads
-REFCNT_ALLOW = 2  # clk_ref_i edges above W + E a poll read may show
+REFCNT_ALLOW = 2  # clk_ref_i edges a read may differ from the edge count
+# A reload crosses in at most three reference-clock periods plus three CPU-clock periods
+# (doc/programmer/src/sep-smc-common.adoc:526-527).
+REFCNT_CROSS_REF = 3
+REFCNT_CROSS_CPU = 3
+# clk_ref_i edges for the way back: the count is synchronized into the CPU clock domain for
+# reads (doc/trm/src/clock_domains.adoc:105-106), with no stated latency (environment choice).
+REFCNT_READBACK = 1
 REFCNT_POLL = 400  # bound on the poll reads of one REFERENCE_COUNTER write
 BYTE_OFFSETS = (1, 3)  # byte offsets of the scratch byte reads
-
-
-def _lane_value(value: int, lane: str) -> int:
-    """The 64-bit image a lane write puts on the register (other bits untouched)."""
-    if lane == "64":
-        return value & M64
-    if lane == "lo":
-        return value & M32
-    return value & (M32 << 32)
 
 
 class _Cfg:
@@ -231,7 +273,7 @@ class _Cfg:
         ]
 
         # SEP_NMI_VEC before the lock: bit 0 set in at least 4 writes and bits
-        # 63:32 non-zero in at least 4.
+        # 63:32 non-zero in at least 4, each on a lane that carries those bits.
         idx = list(range(N_WRITES))
         rng.shuffle(idx)
         bit0 = set(idx[:4])
@@ -243,20 +285,26 @@ class _Cfg:
             if i in bit0:
                 v |= 1
             hi = rng.randrange(1, 1 << 32) if i in upper else 0
-            pre.append(((hi << 32) | v, rng.choice(LANES)))
+            lanes = [
+                x
+                for x in LANES
+                if (x in LOW_LANES or i not in bit0) and (x in HIGH_LANES or i not in upper)
+            ]
+            pre.append(((hi << 32) | v, rng.choice(lanes)))
         self.nmi_pre = pre
 
         # SEP_NMI_VEC after the lock: at least 4 writes on the 64-bit lane or the
-        # low half; bits 63:32 non-zero in at least 4. The low word is drawn
-        # against the stored vector when the leaf runs, so it always differs in
-        # bits 31:1 (``nmi_post_lo``).
+        # low half; bits 63:32 non-zero in at least 4 on a lane that carries
+        # them. The low word is drawn against the stored vector when the leaf
+        # runs, so it always differs in bits 31:1.
         rng.shuffle(idx)
         low_lane = set(idx[:4])
         rng.shuffle(idx)
         upper = set(idx[:4])
         self.nmi_post = []
         for i in range(N_WRITES):
-            lane = rng.choice(LOW_LANES) if i in low_lane else rng.choice(LANES)
+            lanes = LOW_LANES if i in low_lane else LANES
+            lane = rng.choice([x for x in lanes if x in HIGH_LANES or i not in upper])
             hi = rng.randrange(1, 1 << 32) if i in upper else rng.getrandbits(32)
             self.nmi_post.append((hi, rng.getrandbits(32), lane))
 
@@ -272,12 +320,17 @@ class _Cfg:
         self.rw_lane = {n: (rng.choice(LOW_LANES), rng.choice(LOW_LANES)) for n in RW_FIELD_REGS}
         self.lock0_lane = {n: rng.choice(LOW_LANES) for n in LOCK_REGS}
 
-        # TIMEOUT_CLEAR / TIMEOUT_MODE: 8 values each, one all-ones.
+        # TIMEOUT_CLEAR / TIMEOUT_MODE: 8 values each, one all-ones on a lane that
+        # reaches bit 0.
         self.timeout = {}
-        for name in ("TIMEOUT_CLEAR", "TIMEOUT_MODE"):
+        for name in WO_REGS:
             vals = [rand64() for _ in range(N_WRITES)]
-            vals[rng.randrange(N_WRITES)] = M64
-            self.timeout[name] = [(v, rng.choice(LANES)) for v in vals]
+            ones = rng.randrange(N_WRITES)
+            vals[ones] = M64
+            lanes = [rng.choice(LANES) for _ in vals]
+            if lanes[ones] not in LOW_LANES:
+                lanes[ones] = "lo"
+            self.timeout[name] = list(zip(vals, lanes))
 
         # Status registers: random upper bits of the complement write and a
         # lane that reaches bit 0.
@@ -397,13 +450,15 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- access primitives --------------------------------------------------
 
-    async def _write(self, addr: int, value: int, lane: str, *, tolerant: bool) -> int:
+    async def _write(
+        self, addr: int, value: int, lane: str, *, tolerant: bool, check: str = ""
+    ) -> int:
         """One full-strobe write on ``lane``. Returns the response code.
 
-        ``tolerant`` accepts any response code here: no TT text states the code
-        of these writes, so only their arrival is scored and the caller logs the
-        code. A missing response fails at the AXI response timeout
-        of the agent.
+        ``tolerant`` accepts any response code: the scoreboard and this method
+        score only its arrival, and the caller grades the code, or logs it when
+        no TT text states it. A missing response fails at the AXI response timeout
+        of the agent. ``check`` names the check that owns the response.
         """
         if lane == "64":
             a, data, n, size = addr, value & M64, 8, 3
@@ -421,10 +476,11 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             allow_unverified_write_resp=tolerant,
         )
         await self.start_seq(seq)
-        if seq.timed_out:
-            raise AssertionError(f"write @0x{a:08x} lane={lane} got no response")
         if not tolerant and not seq.resp_ok:
-            raise AssertionError(f"write @0x{a:08x} lane={lane} resp={seq.resp_code}")
+            owner = f"{check} FAIL: " if check else ""
+            raise AssertionError(
+                f"{owner}write @0x{a:08x} lane={lane} resp={seq.resp_code} expect=0"
+            )
         self.responses += 1
         return seq.resp_code
 
@@ -441,8 +497,8 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         cfg = self.tcfg
         first = await self._read64(VERSION_ID)
         fc = field_compare(first, VERSION_RESET, VERSION_FIELD)
-        assert fc.ok, f"CHK-CC-RO FAIL: first read before any write {fc.fields()}"
-        self.logger.info("INFO-CC-RO-FIRST: SEP_VERSION_ID %s", fc.fields())
+        assert fc.ok, f"CTRL-MISSING CC-RO-FIRST: SEP_VERSION_ID before any write {fc.fields()}"
+        self.logger.info("CTRL-CC-RO-FIRST seen: SEP_VERSION_ID before any write %s", fc.fields())
         open_graded_window(TEST, self.logger)
         for i, (v, lane) in enumerate(cfg.ver):
             resp = await self._write(VERSION_ID, v, lane, tolerant=True)
@@ -484,10 +540,17 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             line = f"write={i} lane={lane} wdata=0x{v:016x} {fc.fields()}"
             assert fc.ok, f"CTRL-NMI-STORE FAIL: {line}"
             self.logger.info("CTRL-NMI-STORE LOG: %s", line)
+        n_bit0 = sum(1 for v, lane in cfg.nmi_pre if v & NMI_RSVD0 and lane in LOW_LANES)
+        n_upper = sum(1 for v, lane in cfg.nmi_pre if v >> 32 and lane in HIGH_LANES)
+        counts = f"bit0_lane_writes={n_bit0} upper_lane_writes={n_upper}"
+        assert min(n_bit0, n_upper) >= MIN_CLASS_WRITES, (
+            f"CTRL-NMI-STORE FAIL: {counts}, at least {MIN_CLASS_WRITES} of each are needed"
+        )
         self.logger.info(
-            "CTRL-NMI-STORE: writes=%d bit0=0 bits31:1_exact model=0x%08x",
+            "CTRL-NMI-STORE: writes=%d bit0=0 bits31:1_exact model=0x%08x %s",
             len(cfg.nmi_pre),
             model,
+            counts,
         )
 
         # Step 5: lock (control: the readback shows both values).
@@ -516,6 +579,13 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             line = f"write={i} lane={lane} wdata=0x{v:016x} resp={resp} {fc.fields()}"
             assert fc.ok, f"CHK-NMI-LOCK FAIL: locked vector write changed bits 31:0: {line}"
             self.logger.info("CHK-NMI-LOCK PASS: %s", line)
+        n_low = sum(1 for _hi, _lo, lane in cfg.nmi_post if lane in LOW_LANES)
+        n_upper = sum(1 for hi, _lo, lane in cfg.nmi_post if hi and lane in HIGH_LANES)
+        counts = f"low_lane_writes={n_low} upper_lane_writes={n_upper}"
+        assert min(n_low, n_upper) >= MIN_CLASS_WRITES, (
+            f"CHK-NMI-LOCK FAIL: locked writes {counts}, at least {MIN_CLASS_WRITES} of each "
+            f"are needed"
+        )
 
         # Step 7: lock write cases.
         n0 = n1 = 0
@@ -523,17 +593,17 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             resp = await self._write(NMI_LOCK, k, lane, tolerant=True)
             got = await self._read64(NMI_LOCK)
             fc = field_compare(got, LOCK_FIELD, LOCK_FIELD)
-            line = f"wdata=0x{k:x} lane={lane} resp={resp} {fc.fields()}"
-            assert fc.ok, f"CHK-NMI-LOCK FAIL: lock write: {line}"
+            line = f"wdata=0x{k:x} lane={lane} resp={resp} expect_resp={RESP_OKAY} {fc.fields()}"
+            assert fc.ok and resp == RESP_OKAY, f"CHK-NMI-LOCK FAIL: lock write: {line}"
             self.logger.info("CHK-NMI-LOCK PASS: %s", line)
-            self.logger.info("INFO-CC-WR-RESP reg=SEP_NMI_VEC_LOCK wdata=0x%x resp=%d", k, resp)
             n0 += int(k == 0)
             n1 += int(k == M64)
         close_graded_window(self.logger)
         self.logger.info(
-            "CHK-NMI-LOCK PASS: locked_writes=%d vec=0x%08x unchanged lock write-0 x%d and "
+            "CHK-NMI-LOCK PASS: locked_writes=%d %s vec=0x%08x unchanged lock write-0 x%d and "
             "all-ones x%d stay 1",
             len(cfg.nmi_post),
+            counts,
             vec,
             n0,
             n1,
@@ -542,23 +612,43 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     async def _timeout_and_status(self) -> None:
         cfg = self.tcfg
         n_before = self.responses
+        ones = dict.fromkeys(WO_REGS, 0)
         open_graded_window(TEST, self.logger)
-        for name, addr in (("TIMEOUT_CLEAR", TIMEOUT_CLEAR), ("TIMEOUT_MODE", TIMEOUT_MODE)):
-            for v, lane in cfg.timeout[name]:
-                resp = await self._write(addr, v, lane, tolerant=True)
+        for name in WO_REGS:
+            addr, field = SEP_CPU_CTRL.addr(name), SEP_CPU_CTRL.mask_all(name)
+            for i, (v, lane) in enumerate(cfg.timeout[name]):
+                resp = await self._write(addr, v, lane, tolerant=False, check="CHK-CC-INERT")
                 self.logger.info(
-                    "INFO-CC-WR-RESP reg=%s wdata=0x%016x lane=%s resp=%d", name, v, lane, resp
+                    "CHK-CC-INERT PASS: reg=%s write=%d wdata=0x%016x lane=%s resp=%d expect=0",
+                    name,
+                    i,
+                    v,
+                    lane,
+                    resp,
                 )
+                ones[name] += int(lane in LOW_LANES and v & field != 0)
+                fc = field_compare(await self._read64(TIMEOUT_INTERRUPT), TI_RESET, TI_FIELD)
+                line = (
+                    f"reg=TIMEOUT_INTERRUPT after {name} write={i} wdata=0x{v:016x} "
+                    f"lane={lane} {fc.fields()}"
+                )
+                assert fc.ok, f"CHK-CC-TIMEOUT-INTR FAIL: {line}"
+                self.logger.info("CHK-CC-TIMEOUT-INTR PASS: %s", line)
         close_graded_window(self.logger)
         n_timeout = self.responses - n_before
         assert n_timeout == 2 * N_WRITES, (
             f"CHK-CC-INERT FAIL: timeout writes responses={n_timeout}/{2 * N_WRITES}"
         )
-        ti = await self._read64(TIMEOUT_INTERRUPT)
-        fc = field_compare(ti, TI_RESET, TI_FIELD)
-        line = f"reg=TIMEOUT_INTERRUPT after TIMEOUT_CLEAR and TIMEOUT_MODE writes {fc.fields()}"
-        assert fc.ok, f"CHK-CC-TIMEOUT-INTR FAIL: {line}"
-        self.logger.info("CHK-CC-TIMEOUT-INTR PASS: %s", line)
+        counts = " ".join(f"{name}_bit0_ones={n}" for name, n in ones.items())
+        assert min(ones.values()) >= 1, (
+            f"CTRL-MISSING CC-TIMEOUT-ONE: {counts}, at least 1 of each is needed"
+        )
+        self.logger.info(
+            "CHK-CC-TIMEOUT-INTR PASS: reg=TIMEOUT_INTERRUPT reads 0x%x after each of %d writes %s",
+            TI_RESET,
+            n_timeout,
+            counts,
+        )
 
         # Step 9: status registers.
         base: dict[str, int] = {}
@@ -599,21 +689,64 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- field-vector leg -----------------------------------------------------
 
-    def _fields_check(self, name: str, step: str, got: int, exp: int, resp: int) -> None:
-        field = SEP_CPU_CTRL.mask_all(name) & M32
-        fc = field_compare(got, exp & field, field)
+    async def _fields_read(self, name: str) -> FieldCompare:
+        """Read ``name`` and compare its field bits with the write model."""
+        got = await self._read64(SEP_CPU_CTRL.addr(name))
+        return field_compare(got, self.cc_model[name], SEP_CPU_CTRL.mask_all(name) & M32)
+
+    async def _fields_check(self, name: str, step: str, exp: int, resp: int) -> None:
+        """Grade ``name`` after a write to it, then every other register of the leg.
+
+        The sweep runs after each graded write, because a later write of 0 can clear a
+        wrong landing of an earlier write of 1.
+        """
+        self.cc_model[name] = exp
+        fc = await self._fields_read(name)
         line = f"reg={name} step={step} resp={resp} {fc.fields()}"
         assert fc.ok, f"CHK-CC-FIELDS FAIL: {line}"
         self.logger.info("CHK-CC-FIELDS PASS: %s", line)
         self.cc_fields += 1
+        seen = []
+        for other in CC_REGS:
+            if other == name:
+                continue
+            fc = await self._fields_read(other)
+            assert fc.ok, (
+                f"CHK-CC-FIELDS FAIL: reg={other} step=sweep after={name}/{step} {fc.fields()}"
+            )
+            seen.append(f"{other}=0x{fc.got & fc.mask:x}")
+        self.logger.info(
+            "CHK-CC-FIELDS PASS: step=sweep after=%s/%s unchanged=%d %s",
+            name,
+            step,
+            len(seen),
+            " ".join(seen),
+        )
+        self.cc_sweep += len(seen)
 
     async def _fields_step(self, name: str, step: str, value: int, lane: str, exp: int) -> None:
-        resp = await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
-        self._fields_check(name, step, await self._read64(SEP_CPU_CTRL.addr(name)), exp, resp)
+        resp = await self._write(
+            SEP_CPU_CTRL.addr(name), value, lane, tolerant=False, check="CHK-CC-FIELDS"
+        )
+        await self._fields_check(name, step, exp, resp)
+
+    async def _write_rw_fields(self, bit: int) -> None:
+        """Write ``bit`` to every ``sw=rw`` field of the leg.
+
+        The next sweep grades each value that no later write replaces.
+        """
+        cfg = self.tcfg
+        for name in cfg.rw_order:
+            value = SEP_CPU_CTRL.mask_all(name) & M32 if bit else 0
+            lane1, lane0 = cfg.rw_lane[name]
+            lane = lane1 if bit else lane0
+            await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
+            self.cc_model[name] = value
 
     async def _field_vectors(self) -> None:
-        """Write 1, hold under a high-half write, write 0, hold again; locks, W1P, RO, WO."""
+        """Write 1, hold, write 0, hold; write 0 over a background of 1; locks, W1P, RO, WO."""
         cfg = self.tcfg
+        self.cc_model = {name: SEP_CPU_CTRL.reset(name) for name in CC_REGS}
         for name in RO_STATUS_REGS:
             got = await self._read64(SEP_CPU_CTRL.addr(name))
             field = SEP_CPU_CTRL.mask_all(name) & M32
@@ -628,36 +761,62 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             await self._fields_step(name, "hold1/hi", M64, "hi", ones)
             await self._fields_step(name, f"write0/{lane0}", 0, lane0, 0)
             await self._fields_step(name, "hold0/hi", M64, "hi", 0)
+        # The other RW registers hold 1 during each write of 0 to an RW register or a
+        # lock, so a landing of the 0 shows. The write back to 1 uses the same lane.
+        await self._write_rw_fields(1)
+        for name in cfg.rw_order:
+            ones = SEP_CPU_CTRL.mask_all(name) & M32
+            lane0 = cfg.rw_lane[name][1]
+            await self._fields_step(name, f"write0_bg1/{lane0}", 0, lane0, 0)
+            await self._write(
+                SEP_CPU_CTRL.addr(name), ones, lane0, tolerant=False, check="CHK-CC-FIELDS"
+            )
+            self.cc_model[name] = ones
         for name in LOCK_REGS:
             lane = cfg.lock0_lane[name]
             await self._fields_step(name, f"write0/{lane}", 0, lane, 0)
+        await self._write_rw_fields(0)
         await self._fields_step(KM_WIPE, "hold0/hi", M64, "hi", 0)
         for name in W1P_REGS:
             await self._fields_step(name, "write1/64", M64, "64", 0)
             await self._fields_step(name, "hold0/hi", M64, "hi", 0)
         for name in RO_STATUS_REGS:
-            addr = SEP_CPU_CTRL.addr(name)
-            resp = await self._write(addr, M64, "64", tolerant=True)
+            resp = await self._write(SEP_CPU_CTRL.addr(name), M64, "64", tolerant=True)
             self.logger.info(
                 "INFO-CC-WR-RESP reg=%s wdata=0x%016x lane=64 resp=%d", name, M64, resp
             )
-            self._fields_check(
-                name, "write1/64", await self._read64(addr), SEP_CPU_CTRL.reset(name), resp
-            )
+            await self._fields_check(name, "write1/64", SEP_CPU_CTRL.reset(name), resp)
         close_graded_window(self.logger)
-        n_exp = 4 * len(RW_FIELD_REGS) + len(LOCK_REGS) + 1 + 2 * len(W1P_REGS)
+        n_exp = 5 * len(RW_FIELD_REGS) + len(LOCK_REGS) + 1 + 2 * len(W1P_REGS)
         n_exp += len(RO_STATUS_REGS)
         assert self.cc_fields == n_exp, (
             f"CHK-CC-FIELDS FAIL: {self.cc_fields} register checks, expected {n_exp}"
         )
-        self.logger.info("CHK-CC-FIELDS PASS: field-vector checks=%d", self.cc_fields)
+        n_sweep = n_exp * (len(CC_REGS) - 1)
+        assert self.cc_sweep == n_sweep, (
+            f"CHK-CC-FIELDS FAIL: {self.cc_sweep} sweep checks, expected {n_sweep}"
+        )
+        self.logger.info(
+            "CHK-CC-FIELDS PASS: field-vector checks=%d sweep checks=%d",
+            self.cc_fields,
+            self.cc_sweep,
+        )
+        n_wo = 0
         for name in WO_REGS:
             seq = SepAxiAccessSeq(
                 "ccshape_wo_rd", op=SepAxiOp.READ, addr=SEP_CPU_CTRL.addr(name), length=8, size=3
             )
             await self.start_seq(seq)
-            if seq.timed_out:
-                raise AssertionError(f"read of {name} got no response")
+            self.logger.info(
+                "CHK-CC-INERT PASS: reg=%s read response arrived resp=%d, rdata=0x%016x not graded",
+                name,
+                seq.resp_code,
+                seq.rdata,
+            )
+            n_wo += 1
+        line = f"write-only register read responses={n_wo}/{len(WO_REGS)}"
+        assert n_wo == len(WO_REGS), f"CHK-CC-INERT FAIL: {line}"
+        self.logger.info("CHK-CC-INERT PASS: %s", line)
 
     async def _csr_conc_rw(self) -> None:
         """CHK-CSR-CONC-RW on sep_cpu_ctrl_reg, with the graded window closed."""
@@ -675,14 +834,13 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     async def _read_all(self) -> dict[tuple[str, int], int]:
         return {(b, i): await self._read64(a) for b, i, a in self._all_regs()}
 
-    async def _write_scratch(self, addr: int, lo: int, hi: int, shape: str, order: str) -> None:
-        v = (hi << 32) | lo
-        if shape == "64":
-            await self._write(addr, v, "64", tolerant=False)
-        else:
-            lanes = ("lo", "hi") if order == "lo_first" else ("hi", "lo")
-            for lane in lanes:
-                await self._write(addr, v, lane, tolerant=False)
+    async def _write_lanes(self, addr: int, v: int, *lanes: str) -> str:
+        """Write a scratch register on each lane in order; return the OKAY codes as text."""
+        resps = []
+        for lane in lanes:
+            resp = await self._write(addr, v, lane, tolerant=False, check="CHK-SCR-SHAPE")
+            resps.append(f"resp_{lane}={resp}")
+        return " ".join(resps)
 
     def _probe_cold(self, i: int) -> int:
         return self.rd(cocotb.top.scratch_cold_probe_o, M32 << (32 * i)) >> (32 * i)
@@ -702,11 +860,11 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         64-bit readback and, for the cold bank, the probe word show the value
         from before that write.
         """
-        await self._write(addr, v, "hi", tolerant=False)
+        resp = await self._write_lanes(addr, v, "hi")
         mid = await self._read64(addr)
         fc = field_compare(mid, pre, SCR_FIELD)
         probe = await self._sample_cold(i) if bank == "cold" else None
-        text = f"after_hi: low_word=0x{mid & SCR_FIELD:08x} {fc.fields()}" + (
+        text = f"{resp} after_hi: low_word=0x{mid & SCR_FIELD:08x} {fc.fields()}" + (
             "" if probe is None else f" cold_probe=0x{probe:08x}"
         )
         assert fc.ok, f"CHK-SCR-SHAPE FAIL: high-half write changed the low word: {text}"
@@ -732,9 +890,10 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             mid = ""
             if hi_first:
                 mid = " " + await self._hi_first_mid(bank, i, addr, (hi << 32) | lo, pre)
-                await self._write(addr, (hi << 32) | lo, "lo", tolerant=False)
+                resps = await self._write_lanes(addr, (hi << 32) | lo, "lo")
             else:
-                await self._write_scratch(addr, lo, hi, shape, order)
+                lanes = ("64",) if shape == "64" else ("lo", "hi")
+                resps = await self._write_lanes(addr, (hi << 32) | lo, *lanes)
             got = await self._read64(addr)
             close_graded_window(self.logger)
             fc = field_compare(got, lo, SCR_FIELD)
@@ -742,7 +901,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             line = (
                 f"bank={bank} index={i} order={perm} shape={shape}"
                 f"{'' if shape == '64' else '(' + order + ')'} low_word=0x{got & SCR_FIELD:08x} "
-                f"upper32_written=0x{hi:08x} {fc.fields()}"
+                f"upper32_written=0x{hi:08x} {resps} {fc.fields()}"
                 + ("" if probe is None else f" cold_probe=0x{probe:08x}")
                 + (f" before_hi=0x{pre:08x}{mid}" if hi_first else "")
             )
@@ -836,31 +995,57 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- reference counter and scratch byte reads ------------------------------
 
+    def _refcnt_land(self) -> int:
+        """Last ``clk_ref_i`` edge after the write response at which a read that starts can
+        still return the previous count. The write is accepted at or before its response, and
+        a window of x periods holds at most floor(x) + 1 rising edges."""
+        period = self._clock_periods_ns()
+        ref = self._whole_ps(period["clk_ref_i"], "clk_ref_i period")
+        cpu = self._whole_ps(period["clk_i"], "clk_i period")
+        cross = REFCNT_CROSS_REF * ref + REFCNT_CROSS_CPU * cpu
+        return cross // ref + 1 + REFCNT_READBACK
+
     async def _refcnt(self) -> None:
         cfg = self.tcfg
+        land = self._refcnt_land()
         pins = SepPinEdgeCounter(("clk_ref_i",)).start()
         open_graded_window(TEST, self.logger)
         for i, w in enumerate(cfg.refcnt):
-            mark = pins.mark()
+            old = await self._read64(REFCNT) & REFCNT_FIELD
+            mark0 = pins.mark()
             await self._write(REFCNT, w, "64", tolerant=False)
-            v = 0
+            mark = pins.mark()
+            v = prev = old
             for polls in range(1, REFCNT_POLL + 1):
+                s = pins.since(mark, "clk_ref_i")
                 v = await self._read64(REFCNT) & REFCNT_FIELD
                 e = pins.since(mark, "clk_ref_i")
-                if w <= v <= w + e + REFCNT_ALLOW:
+                lo, hi = w + max(0, s - land), w + e + REFCNT_ALLOW
+                if lo <= v <= hi:
                     break
+                old_max = old + pins.since(mark0, "clk_ref_i") + REFCNT_ALLOW
+                assert s <= land and prev <= v <= old_max, (
+                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} read 0x{v:016x} "
+                    f"start_edges={s} edges={e} polls={polls} is not in "
+                    f"[0x{lo:016x}, 0x{hi:016x}] and not the previous count in "
+                    f"[0x{prev:016x}, 0x{old_max:016x}] (allowed up to start_edges={land})"
+                )
+                prev = v
             else:
                 raise AssertionError(
-                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} no readback in "
-                    f"[W, W + edges + {REFCNT_ALLOW}] within {REFCNT_POLL} reads "
-                    f"(last 0x{v:016x})"
+                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} not read back in "
+                    f"{REFCNT_POLL} reads (last 0x{v:016x})"
                 )
             self.logger.info(
-                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x readback=0x%016x edges=%d polls=%d",
+                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x old=0x%016x readback=0x%016x "
+                "start_edges=%d edges=%d land_bound=%d polls=%d",
                 i,
                 w,
+                old,
                 v,
+                s,
                 e,
+                land,
                 polls,
             )
         close_graded_window(self.logger)
@@ -892,6 +1077,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         self.responses = 0
         self.scr_shape_lines = 0
         self.cc_fields = 0
+        self.cc_sweep = 0
         self.logger.info("INFO-DRAW ver=%s", " ".join(f"0x{v:016x}/{lane}" for v, lane in cfg.ver))
         self.logger.info(
             "INFO-DRAW nmi_pre=%s", " ".join(f"0x{v:016x}/{lane}" for v, lane in cfg.nmi_pre)
@@ -938,11 +1124,12 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
                 )
         self.logger.info(
             "INFO-CC-SHAPE env: reset_bound=%d clk_i pulse=%d status_gap=%d "
-            "refcnt_allow=%d refcnt_poll=%d",
+            "refcnt_allow=%d refcnt_land=%d refcnt_poll=%d",
             RESET_BOUND,
             PULSE_CYCLES,
             STATUS_GAP,
             REFCNT_ALLOW,
+            self._refcnt_land(),
             REFCNT_POLL,
         )
 

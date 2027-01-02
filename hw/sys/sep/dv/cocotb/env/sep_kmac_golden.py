@@ -210,6 +210,7 @@ def kmac_family_words(
 # Cross-check the raw Keccak against the Python stdlib for SHA-3 and SHAKE.
 _T = b"The quick brown fox jumps over the lazy dog"
 assert sha3(b"", 256) == hashlib.sha3_256(b"").digest(), "SHA3-256 empty self-test failed"
+assert sha3(_T, 224) == hashlib.sha3_224(_T).digest(), "SHA3-224 self-test failed"
 assert sha3(_T, 256) == hashlib.sha3_256(_T).digest(), "SHA3-256 self-test failed"
 assert sha3(_T, 512) == hashlib.sha3_512(_T).digest(), "SHA3-512 self-test failed"
 assert sha3(_T, 384) == hashlib.sha3_384(_T).digest(), "SHA3-384 self-test failed"

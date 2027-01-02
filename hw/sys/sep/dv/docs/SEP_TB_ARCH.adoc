@@ -1062,13 +1062,19 @@ Observation probe groups:
   CHK-ERR-NOBEAT, and of each width copy with its WSTRB for CHK-WIDTH-BEATS),
   `sep_outbound_contention_rand_test`
   (the AR, AW and B handshakes of each DMA job, phase and run for CHK-B-COUNT,
-  CHK-R-COUNT and CHK-RESP-ROUTE), `sep_fabric_dma_endpoint_matrix_test`
-  (the pool read of CHK-DMA-NOTCONN, the filter-write AW and B of
-  CHK-DMA-FILT-WR), `sep_dma_zero_fill_rand_test` (the AR, AW, W and B beats
-  of each fill and copy window from GO to BUSY=0 for CHK-DMA-ZERO-BEAT,
-  CHK-DMA-ZERO-WIN-OK, CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-EXACT,
-  CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
-  CHK-DMA-ZERO-ABORT, CHK-DMA-ALIAS-FORM and CHK-DMA-ZF-BASELIM; no AR, AW
+  CHK-R-COUNT and CHK-RESP-ROUTE, and of the forward legs for
+  CHK-FWD-DMA-COUNT), `sep_fabric_dma_endpoint_matrix_test`
+  (the AR at the source word of CHK-DMA-KM-SRC, the AW or AR at the word of
+  CHK-DMA-KM-MBOX, the AR or AW at each target of CHK-DMA-NOTCONN, the
+  filter-write AW and B of CHK-DMA-FILT-WR, no AR, AW, W or B in the two edges
+  after the marks of each marker line for GUARD-DMA-EP-MARK, and, in the
+  `_slverr` entry, the AR, AW, W and B counts of each extension-port leg, logged
+  in INFO-DMA-BEATS-AFTER-ERR), `sep_dma_zero_fill_rand_test` (the AR, AW,
+  W and B beats of each fill and copy window from GO to BUSY=0 for
+  CHK-DMA-ZERO-BEAT, CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-LOCK,
+  CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS, CHK-DMA-ALIAS-FORM and
+  CHK-DMA-ZF-BASELIM; the AR and AW counts after the abort, logged in
+  INFO-DMA-ZERO-ABORT; no AR, AW
   or W of the rejected fill of CHK-DMA-ZERO-SRC-ASID, and the AW count of its
   control fill), `sep_dma_irq_error_lock_rand_test` (no AR, AW
   or W of CHK-DMA-ASID-ERR, CHK-DMA-ALIGN-ERR, CHK-DMA-ERR-MULTI and
@@ -1085,12 +1091,11 @@ Observation probe groups:
   INFO-DMA-CLR-BUSERR-AR, and the clear-word AW and AR counts before the reset
   fall of CTRL-DMA-CLR-WALK-RST), `sep_dma_zero_fill_continuation_test` (the AW
   addresses and WSTRB of each continuation beat of CHK-DMA-ZERO-CONT-LIMIT,
-  CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
-  `sep_outbound_contention_rand_test` (the AW and B handshakes of each DMA
-  job, of each phase and of the run for CHK-B-COUNT, and `b_to_dma` of
-  CHK-RESP-ROUTE), `sep_dma_no_bytes_left_start_test` (no AR or AW of a
-  refused start, and the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
-  CHK-DMA-NBL-HASH-CONT), `sep_fabric_all_master_traffic_rand_test` and its
+  CHK-DMA-ZERO-CONT-RANGE, CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
+  `sep_dma_no_bytes_left_start_test` (no AR or AW of a
+  refused start, the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
+  CHK-DMA-NBL-HASH-CONT, the WSTRB of each continuation beat, and the AW count
+  of its controls), `sep_fabric_all_master_traffic_rand_test` and its
   `_sba` entry (the AR, AW, W and B handshakes, addresses and AxLEN of each
   copy for CHK-MM-RESP, the W beats of CHK-MM-DMA and the word range of its
   register reads, the open DMA requests of CTRL-MM-OVERLAP, and in the main
@@ -1100,14 +1105,16 @@ Observation probe groups:
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the ERROR rises
   that mark the refused commands of CHK-ERR-NOBEAT and locate the width copies
-  of CHK-WIDTH-BEATS), `sep_dma_zero_fill_rand_test`,
+  of CHK-WIDTH-BEATS),
   `sep_dma_irq_error_lock_rand_test` (the
   DONE rise of the CHK-DMA-TIEOFF-BOTH window and its control, and the DONE or
   ERROR rise that ends each run of CHK-DMA-HASH-SLOW-B),
   `sep_spi_dma_handshake_rand_test` (the BUSY rise of CTRL-DMA-CLR-BUS0),
   `sep_dma_no_bytes_left_start_test` (no ERROR rise in the wait of
-  CHK-DMA-NBL-HS-WAIT), `sep_fabric_all_master_traffic_rand_test` and its
-  `_sba` entry (read for X/Z only).
+  CHK-DMA-NBL-HS-WAIT) and, read for X/Z only, `sep_dma_zero_fill_rand_test`,
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry,
+  `sep_outbound_contention_rand_test`, `sep_dma_zero_fill_continuation_test` and
+  `sep_fabric_dma_endpoint_matrix_test`.
 * Crypto alert receiver probe (`crypto_alert_pulse_probe_o`): bit i is the
   alert pulse of receiver index i (`u_sep_crypto.crypto_alert_pulse`). Owners:
   `sep_pic_pending_map_walk_rand_test` (CHK-ALERT-IDX, CTRL-HOLD-WINDOW),
@@ -1171,9 +1178,21 @@ Observation probe groups:
   `edn_csrng_cmd_bus_o`): the command request that EDN drives into the
   hardware application port of CSRNG (`edn_csrng_req` and the ready of
   `edn_csrng_rsp` in the DRBG). A command word transfers on a rising edge of
-  `clk_i` with valid and ready high; bits 2:0 are the acmd. Users: the EDN
-  auto-mode entry of the crypto and entropy area and the FCOV sampler
+  `clk_i` with valid and ready high; bits 3:0 are the acmd. Users: the EDN
+  auto-mode and Generate segmentation entries of the crypto and entropy area and the FCOV
+  sampler
   (`u_sep_fcov`, `sep_edn_mode_cg` `cp_auto_hw_cmd`).
+* CSRNG genbits port probe (`edn_csrng_genbits_valid_o`,
+  `edn_csrng_genbits_ready_o`, `edn_csrng_genbits_bus_o`): the 128-bit block
+  that CSRNG returns to EDN on the same application port (`edn_csrng_rsp` and
+  the ready of `edn_csrng_req` in the DRBG). A block transfers on a rising
+  edge of `clk_i` with valid and ready high. It is monitor-only: it drives
+  nothing and adds no force. `drbg_genbits_*` taps the CTR_DRBG output, before
+  the command stage of CSRNG, so it does not show a block that the command
+  stage loses or changes. Frontdoor alternative: none; the CSRNG `GENBITS`
+  register returns only the blocks of the software application interface, and
+  no register counts the blocks that EDN receives. User: CHK-SEGMENTATION of
+  `sep_drbg_gen_segmentation_test`.
 * DRBG stream-adapter push probe (`drbg_adapter_push_o`): bit i is the EDN
   endpoint acknowledge that writes one word into the endpoint FIFO of
   internal stream i of `drbg_edn_axis_adapter` (`edn_axis_endpoint_rsp[i].edn_ack`
@@ -1186,7 +1205,8 @@ Observation probe groups:
   FIFO of EDN (`sfifo_rescmd_depth` and `sfifo_gencmd_depth` in
   `u_edn.u_edn_core` of the DRBG). Read-only; no force. Users: the controls
   CTRL-EDN-FIFO-PRECLEAR and CTRL-EDN-FIFO-CLEARED of
-  `sep_drbg_fatal_err_inject_rand_test`.
+  `sep_drbg_fatal_err_inject_rand_test`, and CHK-SEGMENTATION of
+  `sep_drbg_gen_segmentation_test` (the `GENERATE_CMD` level).
 * ESRC lane 0 sample-clock probe (`esrc_sample_clk_lane0_o`): the sample clock
   of lane 0 after the source mux and the ripple divider
   (`u_generator_complex.u_sampler_clocks.sample_clk_o[0]`). Its period against
@@ -1243,7 +1263,8 @@ Observation probe groups:
   `sep_rom_entropy_health_fail_terminal_test` (CTRL-NOISE-ZERO-WHOLE-RUN), the
   stall report of `sep_base_test` (log only), and
   `SepDrbgScoreboard`, which compares it with the `RING_OSC_ENABLE.ENABLE`
-  readback twice in every entropy bring-up, with the generators off (0) and on
+  readback twice in `bring_up_entropy`, `drbg_bring_up` and
+  `sep_crypto_edn_round_robin_grant_test`, with the generators off (0) and on
   (0xFFF), and once, with the generators off, in the recovery of
   `sep_trng_reset_recovery_test` (CHK-CHK1-RO-ENABLE).
 * PIC read-data probe (`pic_rd_data_probe_o`): `picm_rd_data` of the VeeR
@@ -1329,7 +1350,11 @@ Observation probe groups:
    `sep_cpu_ndmreset_quiesce_test`, `sep_outbound_contention_rand_test`.
 ** PR-SMC (`pr_smc_*`): `sep_ext_to_smc_axi_req_o`, the same AW and AR fields
    and W beats of data, strobe and last. Owners:
-   `sep_fabric_smc_route_test`, `sep_fabric_dma_endpoint_matrix_test`.
+   `sep_fabric_smc_route_test`, `sep_fabric_dma_endpoint_matrix_test`,
+   `sep_fabric_remap_filter_csr_bank_test` (CHK-SMC-ONEBEAT,
+   CTRL-ONEBEAT-LAST), `sep_boot_release_terms_test` (log only,
+   INFO-SMC-PRESENSE-RESP), `sep_fabric_outbound_route_attr_test` (log only,
+   INFO-OUT-LOWADDR).
 ** PR-EXT (`pr_ext_*`): the AXI Extension port, wrapper net
    `u_dut.axi_extension_axi_req`, same fields; and its replies (monitor
    PR-EXT-RSP): B (`resp`, `id`) and R (`resp`, `id`, `last`, `data`) from
@@ -1510,8 +1535,9 @@ Observation probe groups:
    `sep_fabric_alias_remap_attr_rand_test`; `sep_fabric_outbound_route_attr_test`
    reads the output address (CHK-OUT-GAP-ALIAS); `sep_fabric_local_alias_offset_walk_test`
    reads the output AR address (CHK-ALIAS-CARRY); `sep_outbound_contention_rand_test`
-   reads the input AR and AW VALID and READY (CTRL-FWD-ORDER-RD and
-   CTRL-FWD-ORDER-WR).
+   reads the input AR and AW VALID and READY (the handshake count and the X or
+   Z guard of CTRL-FWD-ORDER-RD and CTRL-FWD-ORDER-WR, and the READY level of
+   OBS-FWD-ORDER-HOLD).
 * Fabric FCOV sampler taps (`cov/sv/sep_fcov.sv`, Phase 2 fabric and remap
   groups): the full request and response structs of the SMN-inbound port, the
   local crossbar `ext` initiator, the CPU LSU before and after its alias remap
@@ -2254,9 +2280,10 @@ Exceptions (a closed set):
   the clock on which AW, W and AR handshake together (CTRL-CONCURRENT-HELD-REACH,
   CHK-CONCURRENT-READ-FIRST); `drbg_csrng_fwd_o` / `drbg_edn_fwd_o` at each DUT lane adapter's
   AXI-Lite-32 request — no CSR shows a request the bridge answered without
-  error; users: `sep_drbg_axil_adapter_refusal_test` and
-  `sep_fabric_deadspace_decode_test` (CHK-CI-WSTRB), which require 0b00 on
-  every cycle of a refused access). The TB-owned `u_tbadp_vehicle` instance
+  error; users: `sep_drbg_axil_adapter_refusal_test`,
+  `sep_fabric_deadspace_decode_test` (CHK-CI-WSTRB) and the lane bus leg of
+  `sep_drbg_cmd_sequence_rand_test`, which require 0b00 on every cycle of a
+  refused access). The TB-owned `u_tbadp_vehicle` instance
   is idle and held in reset unless a vehicle leaf
   (`sep_drbg_axil_adapter_port_arbitration_test`,
   `sep_drbg_axil_adapter_refusal_test`) releases it; it and its
@@ -2313,11 +2340,25 @@ Exceptions (a closed set):
   `sep_spi_dma_handshake_rand_test`, `sep_dma_zero_fill_continuation_test`
   (status tap read for X/Z only), `sep_outbound_contention_rand_test` (the
   DMA master AR, AW and B handshakes of each DMA job, phase and run for
-  CHK-B-COUNT, CHK-R-COUNT and CHK-RESP-ROUTE), `sep_dma_zero_fill_rand_test` (the master
-  beats of each fill and copy window for CHK-DMA-ZERO-BEAT, the
-  CHK-DMA-ZERO-WIN checks, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
-  CHK-DMA-ZERO-ABORT, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and
-  CHK-DMA-ZF-BASELIM; status tap read for X/Z only),
+  CHK-B-COUNT, CHK-R-COUNT and CHK-RESP-ROUTE, and of the forward legs for
+  CHK-FWD-DMA-COUNT; status tap read for X/Z only),
+  `sep_fabric_dma_endpoint_matrix_test` (the AR at the source word of
+  CHK-DMA-KM-SRC, the AW or AR at the word of CHK-DMA-KM-MBOX, the AR or AW at
+  each target of CHK-DMA-NOTCONN, the filter-write AW and B of
+  CHK-DMA-FILT-WR, no AR, AW, W or B in the two edges after the marks of each
+  marker line for GUARD-DMA-EP-MARK, and, in the `_slverr` entry, the AR, AW, W
+  and B counts of each extension-port leg, logged in INFO-DMA-BEATS-AFTER-ERR;
+  status tap read for X/Z only),
+  `sep_dma_zero_fill_rand_test` (the master
+  beats of each fill and copy window for CHK-DMA-ZERO-BEAT,
+  CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC,
+  CHK-DMA-ZERO-HS, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and
+  CHK-DMA-ZF-BASELIM; the AR and AW counts after the abort, logged in
+  INFO-DMA-ZERO-ABORT; status tap read for X/Z only),
+  `sep_dma_no_bytes_left_start_test` (no AR or AW of a refused start, the AR
+  and AW offsets and WSTRB of CHK-DMA-NBL-COPY-CONT and CHK-DMA-NBL-HASH-CONT,
+  the AW count of its controls, and no ERROR rise in the wait of
+  CHK-DMA-NBL-HS-WAIT),
   `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry (the DMA master
   handshakes of each copy for CHK-MM-RESP, CHK-MM-DMA, CHK-MM-SHARED-WORD and
   CTRL-MM-OVERLAP; status tap read for X/Z only).
@@ -2329,7 +2370,8 @@ Exceptions (a closed set):
   of `dma_resp_r_hs_o` high. No CSR shows the USER field of a response beat.
   Read-only; no force. Users: `sep_fabric_dma_endpoint_matrix_test`,
   `sep_outbound_contention_rand_test` (`dma_resp_r_hs_o`: the R handshakes
-  and RLASTs at the DMA master for CHK-R-COUNT and CHK-RESP-ROUTE),
+  and RLASTs at the DMA master for CHK-R-COUNT, CHK-RESP-ROUTE and
+  CHK-FWD-DMA-COUNT),
   `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry
   (`dma_resp_r_hs_o`: the R handshakes and RLASTs of each copy for CHK-MM-RESP
   and the end of each DMA read for CTRL-MM-OVERLAP).
@@ -2408,7 +2450,10 @@ Exceptions (a closed set):
   CHK-R-COUNT, CHK-RESP-ROUTE, CHK-ATTR-USER, CHK-ATTR-PROT,
   CHK-LSU-DMA-OVERLAP, GUARD-NONVAC, GUARD-TIMEOUT-PATHS; its forward legs drive
   the stall and the hold directly: CHK-FWD-STALL, CHK-FWD-COLL, CHK-FWD-DMA,
-  CHK-FWD-DMA-LSU, and CHK-FWD-ORDER-RD and CHK-FWD-ORDER-WR, which hold the
+  CHK-FWD-DMA-LSU, CHK-FWD-ATTR, CHK-FWD-DMA-COUNT and GUARD-FWD-LIVE for all
+  of these legs, and CHK-FWD-ORDER-RD
+  and CHK-FWD-ORDER-WR (with CTRL-FWD-ORDER-RD, CTRL-FWD-ORDER-WR and
+  OBS-FWD-ORDER-HOLD), which hold the
   responses for the hold window and grade the read data against the
   `{~a, a}` responder word),
   `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
@@ -3144,20 +3189,20 @@ them.
 [[sep-tb-fail-names]]
 A bench wait that runs past its bound, or a bench precondition that fails,
 before a check can grade fails the leaf; it grades nothing on its own. The SEP
-AXI agent, `SepAxiRegDriver`, `SepDmaOps` and `sep_base_test` give the causes in
-this table a `FAIL-<NAME>` line, first in the text of the exception; a caller can
+AXI agent, `SepAxiRegDriver`, `SepDmaOps`, `sep_base_test` and `drbg_bring_up` give
+the causes in this table a `FAIL-<NAME>` line, first in the text of the exception; a caller can
 put its own text before it. Any other bench wait, precondition or helper fails
 the leaf with its own text. The names are:
 
 [cols="2,5",options="header"]
 |===
 |Name |Meaning
-|`FAIL-DMA-TIMEOUT` |A wait on a Secure DMA transfer ends without the STATUS value or the data that it waits for: its bound expires, the transfer needs more GO writes than the test allows, or another failure ends the wait and the line gives the text of that failure in brackets. `SepDmaOps` uses the name for its STATUS polls and gives the last STATUS value. A test that has its own wait loop, or that puts its own text on a failed wait, can use the same name.
+|`FAIL-DMA-TIMEOUT` |A wait on a Secure DMA transfer ends without the STATUS value or the data that it waits for: its bound expires, or the transfer needs more GO writes than the test allows. `SepDmaOps` uses the name for its STATUS polls and gives the last STATUS value. A test that has its own wait loop, or that puts its own text on a failed wait, can use the same name.
 |`FAIL-AXI-NO-RESP` |An access through the SEP AXI agent (`s_axi`, `m_axi`) or through `jtag_axil_op` (`j_axi`) gets no response within the bound of that access. The line gives the bus, the direction, the address and the bound.
 |`FAIL-REG-RESP` |An access through `SepAxiRegDriver` that must succeed gets a response other than OKAY. The line gives the driver, the address and the response code.
 |`FAIL-DMA-RESP` |A Secure DMA register access through `SepDmaOps` that must succeed gets a response other than OKAY. The line gives the address and the response code.
 |`FAIL-SRAM-INIT` |The SRAM interface stays in reset, or the reset zeroing of the SRAM does not end, within the bound.
-|`FAIL-ESRC-NO-SEED` |The entropy source gives no seed within the bound of `bring_up_entropy`.
+|`FAIL-ESRC-NO-SEED` |The entropy source gives no seed within the bound of `bring_up_entropy` or `drbg_bring_up`.
 |===
 
 Machine records keep their own names: `RUN-IDENTITY*`, `EVIDENCE_SUMMARY`,

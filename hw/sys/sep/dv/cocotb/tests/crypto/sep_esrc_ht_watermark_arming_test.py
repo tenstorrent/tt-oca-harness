@@ -33,12 +33,22 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
                    INFO-HT-WM-SOURCE logs it.
   INFO-HT-UNSUP-SEL the HT_WATERMARK_NUM readback after that write. Logged, not graded:
                    no text states the stored or read value of an unsupported selector.
-  CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and falls from it once health
-                   tests run. The arm line also grades that HT_WATERMARK_NUM reads
-                   back the low-mode selector (rdl:802, sw = rw), so a dropped
-                   selector write that leaves another low mode selected fails.
+  CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and, once health tests run,
+                   falls to at most the reset HEALTH_TEST_WINDOW_SIZE, within
+                   _FALL_TIMEOUT_CYCLES clk_i cycles of the start of the enable
+                   write, register reads included. The low modes track per-lane
+                   counts (rdl:372, :419, :793, :795) in a window of
+                   HEALTH_TEST_WINDOW_SIZE words (rdl:330), so no count exceeds
+                   the window. The cycle bound is a DV choice; no text states a
+                   latency. The arm line also
+                   grades that HT_WATERMARK_NUM reads back the low-mode selector
+                   (rdl:802, sw = rw), so a dropped selector write that leaves
+                   another low mode selected fails.
                    Control: HEALTH_TEST_CTRL.ENABLE reads back as written after the
                    enable write (CTRL-LOW-FALL-ENABLE).
+  CTRL-HT-OFF      HEALTH_TEST_CTRL.ENABLE reads back 0 after the hold-off before the
+                   arm legs and after the hold-off of each low-mode fall (rdl:311-316,
+                   sw = rw); its reset value is 0x7.
   CHK-RANDCFG      every encoding of enum WATERMARK_TEST (rdl:790-796) armed to its value.
   INFO-HT-WM-SOURCE for each of the five selectors and the unsupported value: the
                    selector readback, the arm value, the noise pattern, the word
@@ -85,6 +95,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, RisingEdge
+from cocotb.utils import get_sim_time
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
     NUM_LANES,
@@ -159,6 +170,17 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             return
         close_graded_window(self.logger)
         raise AssertionError(f"{chk} FAIL: {text}")
+
+    async def _hold_off(self, ht: SepHtWatermark, leg: str) -> None:
+        """Write HEALTH_TEST_CTRL.ENABLE = 0 and read it back (CTRL-HT-OFF)."""
+        await ht.hold_health_tests_off()
+        mask = ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]["bm"]
+        got = await ht.read_health_test_ctrl() & mask
+        if not self.chk.ctrl("HT-OFF", got == 0, leg=leg, enable_rb=f"0x{got:x}", expected="0x0"):
+            raise AssertionError(
+                f"CTRL-MISSING HT-OFF: HEALTH_TEST_CTRL.ENABLE reads 0x{got:x} at {leg}, "
+                "written 0x0"
+            )
 
     async def _force_polarity(self, ht: SepHtWatermark, *, high: bool) -> int:
         """Arm the opposite polarity so the next leg's expected value can fail.
@@ -280,8 +302,9 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             f"HT_WATERMARK_NUM sel_rb=0x{sel_rb:x} want 0x{sel:x}",
         )
         await ht.enable_sample_path()
+        start_ps = get_sim_time("ps")
         await ht.enable_health_tests()
-        # The leg runs from ENABLE = 0 (hold_health_tests_off), so a lost enable write is
+        # The leg runs from ENABLE = 0 (CTRL-HT-OFF), so a lost enable write is
         # shown here and not left to the watermark.
         meta = ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]
         want_en = (ENTROPY_SOURCE.value("HEALTH_TEST_CTRL") & meta["bm"]) >> meta["bp"]
@@ -299,22 +322,24 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
                 f"written 0x{want_en:x}"
             )
         dut = cocotb.top
+        clk_ps = self.cfg.sys_clk_period_ns * 1000
         got = armed
-        fell = False
+        elapsed = 0
         for cycle in range(_FALL_TIMEOUT_CYCLES):
             dut.esrc_noise_ext_i.value = cycle & 1
             await RisingEdge(dut.clk_i)
             if cycle % _FALL_POLL_EVERY != 0:
                 continue
             got = await ht.read_watermark()
-            if got < ARM_LOW:
-                fell = True
+            elapsed = int((get_sim_time("ps") - start_ps) // clk_ps)
+            if got < ARM_LOW or elapsed > _FALL_TIMEOUT_CYCLES:
                 break
         self._grade(
             "CHK-LOW-FALL",
-            fell,
-            f"{sel_name(sel)} HT_WATERMARK 0x{ARM_LOW:04x} -> 0x{got:04x} within "
-            f"{_FALL_TIMEOUT_CYCLES} cycles after ENABLE (want below 0x{ARM_LOW:04x})",
+            0 <= got <= _HT_WINDOW_WORDS and elapsed <= _FALL_TIMEOUT_CYCLES,
+            f"{sel_name(sel)} HT_WATERMARK 0x{ARM_LOW:04x} -> 0x{got:04x} read {elapsed} "
+            f"cycles after the start of the ENABLE write (want at most 0x{_HT_WINDOW_WORDS:04x}, "
+            f"the reset HEALTH_TEST_WINDOW_SIZE, within {_FALL_TIMEOUT_CYCLES})",
         )
 
     async def _observe_source(self, ht: SepHtWatermark, sel: int) -> None:
@@ -331,8 +356,8 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         if sel in SUPPORTED:
             try:
                 await ht.write_num(sel)
-            except AssertionError:
-                pass
+            except AssertionError as exc:
+                self.logger.info("source leg sel=%d: selector write failed: %s", sel, exc)
         else:
             await ht.write_unsupported(sel)
         sel_rb = await ht.read_num()
@@ -376,7 +401,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         ht = SepHtWatermark(self)
         self.logger.info("esrc ht watermark arming: %s", cfg.summary())
 
-        await ht.hold_health_tests_off()
+        await self._hold_off(ht, "arm")
         try:
             open_graded_window(TEST, self.logger)
             # Count only the selectors whose DUT readback matched the documented arm
@@ -398,7 +423,7 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
             for fall_sel in cfg.fall_sels:
                 await self._check_low_fall(ht, fall_sel)
                 close_graded_window(self.logger)
-                await ht.hold_health_tests_off()
+                await self._hold_off(ht, f"after_{sel_name(fall_sel)}")
                 if fall_sel != cfg.fall_sels[-1]:
                     open_graded_window(TEST, self.logger)
             for sel in (*SUPPORTED, cfg.unsupported):

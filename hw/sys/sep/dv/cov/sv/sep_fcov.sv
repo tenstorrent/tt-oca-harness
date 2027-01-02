@@ -30130,7 +30130,7 @@ module sep_fcov (
       bins apt_lo_armed_ffff = {3'd2};
       bins markov_lo_armed_ffff = {3'd4};
     }
-    cp_ht_unsup: coverpoint s.hu_v iff (s.hu_v) {bins resolves_repcnt_hi = {1'b1};}
+    cp_ht_unsup: coverpoint s.hu_v iff (s.hu_v) {bins armed_0000 = {1'b1};}
     cp_ht_no_rearm: coverpoint s.hn_v iff (s.hn_v) {bins selector_write_kept = {1'b1};}
   endgroup
 
@@ -34153,9 +34153,12 @@ module sep_fcov (
         if ((wr_data & CzLockMask) != 32'h0) begin
           if (!cz_lo_lock) cz_lo_after <= cz_lo_sel;
           cz_lo_lock <= 1'b1;
-        end else if (cz_lo_one) begin
-          cz_lo_w0 <= 1'b1;
         end
+      end
+      // A lock write of 0: any response counts here; CHK-SEL-LOCK requires OKAY.
+      if (cz_wr_any && (aw_addr_q == SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_LOCK_REG_ADDR) &&
+          ((wr_data & CzLockMask) == 32'h0) && cz_lo_one) begin
+        cz_lo_w0 <= 1'b1;
       end
       // A select write under the lock has no stated B code: any response counts.
       if (cz_w1_any && (cz_w1_a == SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_REG_ADDR) && cz_lo_one &&

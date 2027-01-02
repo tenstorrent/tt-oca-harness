@@ -23,7 +23,8 @@ Contract (``vendor/lowRISC/opentitan/overlay/regs/csrng/regs/gen/adoc/csrng.adoc
     ``SFIFO_RESCMD_ERR`` or ``SFIFO_GENCMD_ERR``, ``edn_fatal_err`` and a fatal
     alert (edn.adoc:225, :232, :241, :249, :318, :323), and ``FIFO_WRITE_ERR``,
     the type bit of a write to a full FIFO (edn.adoc:305). The drop of the 14th
-    word is not graded: no register reads the FIFO level or contents.
+    word is not graded: the level tap is read only before the first test data word,
+    and nothing reads the FIFO contents.
   * A write to ``RESEED_CMD`` or ``GENERATE_CMD`` fills its FIFO (edn.adoc:225,
     :241). The monitor tap ``edn_cmd_fifo_depth_o`` reads the level of both
     FIFOs for the controls of the FIFO trials.
@@ -52,7 +53,10 @@ Checkers:
                     EDN 0); the FIFO-error cells read the state 0 after the clear.
                     On the fatal-alert cells the state can read 1 before and after the
                     clear, so the check there grades only that the source bit
-                    stays set until reset, not that the clear landed.
+                    stays set until reset, not that the clear landed. On CSRNG 21
+                    and EDN 20 and 21 the forced error also holds the state machine
+                    of that source in its error state, which sets the bit again, so a
+                    clear of ERR_CODE with the state does not show there.
   CHK-DRBG-RESET    ERR_CODE reads 0 after a TRNG reset. Control: non-zero before.
   CHK-EDN-FIFO13    the FIFO holds k words, then a CTRL.CMD_FIFO_RST pulse
                     (edn.adoc:98-101), then 1, e and 13 words: ERR_CODE 0, INTR_STATE 0,

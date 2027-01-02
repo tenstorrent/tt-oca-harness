@@ -64,9 +64,6 @@ class SepClockGate(SepAxiRegDriver):
     async def write_enable(self, enable: int) -> None:
         await self._wr(CLOCK_GATE_CTRL, enable & CLOCK_GATE_MASK)
 
-    async def read_enable(self) -> int:
-        return (await self._rd(CLOCK_GATE_CTRL)) & CLOCK_GATE_MASK
-
     async def read_witness(self, addr: int) -> int:
         return await self._rd(addr)
 

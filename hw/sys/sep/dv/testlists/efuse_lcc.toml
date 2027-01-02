@@ -90,8 +90,9 @@ args = [
 ]
 
 [[tests]]
-# TEST_DEV JTAG allow leg for the two windows the PROD mux test denies. Real
-# fuse sense: the JTAG gate reads the sensed LC_STATE.
+# JTAG at TEST_DEV: the three eFuse windows and the shim window allow access; unbacked page
+# words and addresses outside the page and the shim window answer as specified; pipelined
+# read pairs switch windows. Real fuse sense: the JTAG gate reads the sensed LC_STATE.
 name = "sep_efuse_jtag_window_allow_test"
 module = "efuse.sep_efuse_jtag_window_allow_test"
 seed = 1

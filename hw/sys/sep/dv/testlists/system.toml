@@ -44,7 +44,8 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# Fabric remap and filter CSR-bank R/W breadth. CSR layer only;
+# Fabric remap and filter CSR-bank R/W breadth, and single-beat accesses to the
+# outbound routes and the SMC aperture;
 # sep_fabric_output_remap_datapath_proxy_test owns the live translation.
 name = "sep_fabric_remap_filter_csr_bank_test"
 module = "system.sep_fabric_remap_filter_csr_bank_test"
@@ -1058,8 +1059,8 @@ args = ["+skip_fuse_sense", "+sep_edn_jtag_reset_waive", "+sep_require_full_cpu"
 [[tests]]
 # The CPU LSU and the Secure DMA toward the outbound port, singly and together, under
 # seed-drawn responder READY and VALID delays: path, LSU/DMA requests outstanding at the
-# port at once, same-ID order, exactly-once B and R, response routing, AxUSER, AxPROT and
-# ID per initiator. The SMN inbound master issues alongside as the stimulus of the no-path
+# port at once, same-ID order, exactly-once B and R, response routing, AxUSER and AxPROT
+# per initiator. The SMN inbound master issues alongside as the stimulus of the no-path
 # check (fabric.adoc, Fabric Topology: DECERR, nothing at the port). RANDCFG.
 name = "sep_outbound_contention_rand_test"
 module = "system.sep_outbound_contention_rand_test"
