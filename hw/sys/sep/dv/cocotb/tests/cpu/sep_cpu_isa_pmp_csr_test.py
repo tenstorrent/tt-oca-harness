@@ -48,7 +48,9 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   value, the user-mode load from the PMP-denied SRAM region traps with
   ``mcause`` 5 and ``mscause`` 3, ``pmpcfg0`` and ``pmpaddr2`` read back the
   written rule, and the denied word does not reach its register; the
-  allowed-region load of the same run returns the stored word (control). Each
+  allowed-region load of the same run returns the stored word (control), and a
+  machine-mode read of the denied region after the load returns the word that
+  the run stored there, so a lost store fails. Each
   2-bit region field of a draw is 0b00, 0b01 or 0b10, a legal value of a R/W
   WARL field, so it reads back as written (VeeR EL2 PRM at bff44253,
   ``memory-map.md``, Region Access Control Register: fields "R/W", registers
@@ -803,11 +805,12 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             mc = int(kv["mcause"])
             rok = int(kv["rok"])
             rden = int(kv["rden"])
+            dword = int(kv["dword"])
             body = (
                 f"mrac=0x{cfg.mrac[j]:08x} mrac_readback=0x{int(kv['rb']):08x} denied "
                 f"mcause=0x{mc:x} traps={int(kv['traps'])} allowed_reg=0x{rok:08x} "
                 f"allowed_word=0x{cfg.aw[j]:08x} denied_reg=0x{rden:08x} "
-                f"denied_word=0x{cfg.dw[j]:08x}"
+                f"denied_word=0x{cfg.dw[j]:08x} denied_mem=0x{dword:08x}"
                 f" mscause=0x{int(kv['mscause']):x} cfg=0x{int(kv['cfg']):x}"
                 f" addr2=0x{int(kv['addr2']):08x}"
             )
@@ -821,6 +824,7 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
                 and int(kv["addr2"]) == want_addr2
                 and int(kv["traps"]) == 1
                 and rok == cfg.aw[j]
+                and dword == cfg.dw[j]
                 and rden != cfg.dw[j]
             )
             if not ok:

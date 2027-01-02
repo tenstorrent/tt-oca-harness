@@ -43,6 +43,7 @@ partial read costs far more time than a full one.
 | `flake.nix`, `ocah_deps.nix`, `nix/` | The nix-built container and dev shell: which packages and environment variables the image carries, including the VP's SystemC, CCI, Boost, OpenSSL and Whisper |
 | `virtual_platform/README.md` | Virtual platform: the three VP executables and which need Whisper, dependency resolution, the `sepvp` runner and pytest harness, container vs ambient build |
 | A testbench's own `README` — `hw/<ip\|sys>/<block>/dv/<tb dir>/README.md` or `.adoc` | Testbench usage, regression mechanics, log file locations |
+| `doc/verification/` | Design Verification Guide of the documentation site: each page includes a document from `tools/dv/doc/`, `hw/common/dv/docs/` or `hw/sys/*/dv/docs/`, so edit the document there |
 | `hw/common/dv/fw/` | Shared firmware build engine (`compile.mk`), link modes, toolchain checks |
 | `flows/cdc/README.md` | CDC/RDC sign-off collateral: where the block SDC, constraints and waivers live, the scenario and bounding knobs, replaying a block under a parent |
 | `nonfree/setup_env.sh` | Environment setup — *proprietary companion, only present with access* |
@@ -437,7 +438,7 @@ Whatever the testbench, these hold:
 | `hw/ip/` | Reusable IP blocks, grouped by family where applicable (`cross_trigger/`, `jtag/`, `uart/` hold sub-blocks) |
 | `hw/sys/` | Subsystems: `smc`, `sep`, `smu`, `dtp` |
 | `hw/top/` | Top-level integration and wrapper sources |
-| `doc/` | AsciiDoc products: `trm`, `integrator`, `programmer`, `user`, `appnotes`, `starting` |
+| `doc/` | AsciiDoc products: `trm`, `integrator`, `programmer`, `user`, `appnotes`, `starting`, `verification` |
 | `integration/` | Generated, grouped symlink indexes for integrator-facing RDL, IP-XACT and timing constraints |
 | `flows/` | Lint, format, synthesis and emulation flow makefiles; `synth/constraints/` shared SDC code, `synth/pdk/<tech>/` each technology's prim cell implementations and synthesis settings, and `cdc/` shared CDC/RDC sign-off collateral |
 | `virtual_platform/` | SystemC virtual platform: the `tt-oca-harness-model` submodule that provides `sep-vp`, `smc-vp` and `smu-vp`, the `sepvp` Python runner and its pytest suite, and the Makefile that builds them and their dependencies |

@@ -13,13 +13,14 @@ so the legs follow the image that runs:
   KM_UNREC_WIPE=1``): every leg except the DRBG stall and the key-path points,
   with the hooks HK-IRQSET, HK-CPUIRQ, HK-PAR and HK-KPV.
 * HOST walk (HOST image plus ``+km_host_walk=<k>``, k = 1 to 3): the clean
-  boot, then a fixed list of fatal points (WALK_IRQSET, WALK_PARITY) in place
-  of the HOST points. The ROM dispatches and reports a fatal source the same
+  boot, then a fixed list of fatal points (WALK_IRQSET, WALK_CPU, WALK_PARITY)
+  in place of the HOST points. The ROM dispatches and reports a fatal source the same
   way in both builds; only the sideload and SRAM shreds depend on the wipe
   predicate (``firmware.adoc``, "Error Recovery"). A walk point therefore
   grades the report and not the shreds: an HK-IRQSET point has no keys and
-  grades CHK-FATAL-SET and CHK-STATUS-HELD; a parity point grades CHK-PARITY,
-  CHK-PARITY-VAC and its twin's CHK-PARITY-CLEAN. A walk takes no value from
+  grades CHK-FATAL-SET and CHK-STATUS-HELD; a CPU-line point grades
+  CHK-CPU-TRAP; a parity point grades CHK-PARITY, CHK-PARITY-VAC and its twin's
+  CHK-PARITY-CLEAN. A walk takes no value from
   the seed: its clean boot runs to WALK_CLEAN_N reads, and it logs no DRAW
   line.
 
@@ -59,17 +60,24 @@ readback (``km_irqset_fired_o``, ``km_cpuirq_fired_o``, ``km_par_fired_o`` with
 Checks (HOST-UNREC unless marked):
   CHK-PRE-KEYVALID   (both) at each fatal point with keys, km_engine_key_valid_o
                      equals the transfer mask V before the fault
-                     (``firmware.adoc:504-506,1811``).
+                     (``firmware.adoc:504-506,1813``).
   CHK-FATAL-WIPE     a KM_WIPE_CTRL write gives exactly one fault frame
                      0xFFFFFFFF and PIC bit 30 rises (HOST: control=1).
+                     CHK-FATAL-WIPE, CHK-FLUSH-FIRST, CHK-FATAL-SET,
+                     CHK-DRBG-STALL and CHK-KEYPATH-FATAL count the frames at
+                     the rise and the frames of the trap window after it
+                     (late_frames, 0 expected), so a second frame that comes
+                     late fails too.
   CHK-FLUSH-FIRST    (both) the r unread responses are flushed: one frame after
                      the rise, no stale RESP_CMD.
   CHK-SRAM-SHRED     the SRAM write count rises by 8192 or more by the rise.
   CHK-SHRED-WITNESS  (control) the HMAC witness shows no key and the AES gives
                      no output within aes_w_clk after the report.
   CHK-NOSHRED-HOST   (HOST) with the ROM wipe off, the hardware wipe still clears
-                     the HMAC witness key.
-  CHK-NOSHRED-HOST-AES (HOST) and the AES gives no output within aes_w_clk.
+                     the HMAC witness key, and KM-VALID reads 0 for that bank in the
+                     clock of the bit-30 rise, before the wipe pulse of the trap.
+  CHK-NOSHRED-HOST-AES (HOST) and the AES gives no output within aes_w_clk, with
+                     the same KM-VALID sample for the AES bank.
   CHK-SHRED-FIRST-HOST (HOST) no bank key_valid and no shared key at the first
                      fault word of the real-wipe point (the wipe pulse).
   CHK-SK-AFTER-BOOT  (both) after a wipe, CMD_ABR_SK_TRANSFER of the pending
@@ -89,7 +97,9 @@ Checks (HOST-UNREC unless marked):
                      (control CTRL-TRAP-STAT-QUEUED: at every trap window the
                      inbound depth rises with the posted CMD_STAT frame.)
   CHK-RESTORE        (both, control) a warm reset restores CMD_STAT and bit 30 = 0.
-  CHK-PARITY-CLEAN   (both, control) a clean run and each no-flip twin raise no fault.
+  CHK-PARITY-CLEAN   (both, control) a clean run and each no-flip twin raise no
+                     fault, and every CMD_STAT of the run gets a well-formed
+                     RESP_CMD in sequence with KM_RC_SUCCESS (answered = stats).
   CHK-FATAL-SET      HK-IRQSET sets report the code of the first source, the
                      forced {drbg_err, axi_slverr} set included (-8).
   CHK-SHRED-FIRST    no bank key_valid and no shared key at the first fault word
@@ -98,6 +108,16 @@ Checks (HOST-UNREC unless marked):
                      set after the trap.
   CHK-KPV-TRAP       (control) the KPV words and CTRL read 0 after the trap.
   CHK-PARITY         a parity flip sets the memory's parity bit and reports -2 or -3.
+                     The outbound FIFO is read once here and at CHK-CPU-TRAP,
+                     and a KM warm reset follows a short time later. A second
+                     frame queued between the two stays in the FIFO through the
+                     reset. The host polls the FIFO from the reset release,
+                     before the ROM flushes the mailbox late in its boot, so
+                     the frame fails the next boot, where RESP_KM_READY must be
+                     the first frame. These two points do not grade a frame
+                     that would come after the reset starts: CHK-FATAL-SET
+                     (late_frames) and CHK-MAINCTX-FATAL grade the common
+                     fatal path for a later frame.
   CHK-PARITY-VAC     a flip that the CPU did not check is redrawn, at most 8 times.
   CHK-KEYCRC         a corrupt key word gives 0xFE key_slot_crc, then failure.
   CHK-KEYCRC-OUTSIDE-NOWRITE  the faulted transfer to an engine outside the
@@ -105,7 +125,8 @@ Checks (HOST-UNREC unless marked):
                      unchanged (``firmware.adoc:500,979``).
   CHK-CRC-FIRST      the CRC fault precedes the policy refusal.
   CHK-NOFLUSH        the key fault keeps the sequence counters.
-  CHK-GATE-AFTER     the fault repeats after CMD_RECOV_ACK; a sibling is gated.
+  CHK-GATE-AFTER     the fault repeats after CMD_RECOV_ACK; a sibling is gated,
+                     then its transfer takes AES key_valid from 0 to 1.
   CHK-KEYCRC-CLASS   after the drawn flip, a flip on the first and then on the last
                      used word of key A each give 0xFE key_slot_crc, then failure
                      with no argument, RECOVERABLE_ERR set (CMD_STAT recov_fault
@@ -115,6 +136,10 @@ Checks (HOST-UNREC unless marked):
                      read of that word (control: the HK-KPV count of the key-A
                      flip is above 0).
   CHK-CPU-TRAP       CPU lines 1 and 2 report -9 and -10 and rank above KMCSR.
+                     HOST walk 2 pulses both lines with WIPE_STATE (-9), then
+                     line 2 with WIPE_STATE (-10).
+                     The next boot fails on a second frame queued before its
+                     warm reset (CHK-PARITY gives the limit).
                      (control CTRL-CPU-TRAP-CSR-SET: the KMCSR source of the
                      shared clock latched its IRQ_STATUS bit; for WIPE_STATE,
                      which the CPU trap sets itself, km_irqset_fired_o reads 1.)
@@ -364,8 +389,9 @@ SHARD_EVIDENCE_UNREC = {
 # HOST walk entries (+km_host_walk=<k>). An HK-IRQSET set lists its winner
 # first, then the lower-ranked sources ("Interrupt Priority" order). Walk 1
 # runs five single sources and the wipe_state winner with a lower source; walk
-# 2 runs six further winners, each with one lower source; walk 3 runs six
-# parity cells (memory, lane, first read index N). Each walk has six points.
+# 2 runs eight further sets, each a winner with one or two lower sources, and
+# two CPU-line points with wipe_state; walk 3 runs six parity cells (memory,
+# lane, first read index N).
 WALK_IRQSET = {
     1: (
         ("sram_write_lock",),
@@ -377,13 +403,17 @@ WALK_IRQSET = {
     ),
     2: (
         ("rom_parity", "sram_parity"),
+        ("sram_parity", "rom_write"),
+        ("rom_write", "sram_write_lock"),
         ("sram_write_lock", "axi_decerr"),
-        ("axi_decerr", "axi_slverr"),
+        ("axi_decerr", "drbg_err", "axi_slverr"),
         ("axi_slverr", "otp_sigint"),
         ("otp_sigint", "exec"),
         ("exec", "rom_access"),
     ),
 }
+# CPU-line points: (first line in the order, KMCSR source, HK-CPUIRQ line mask).
+WALK_CPU = {2: ((1, "wipe_state", 0b11), (2, "wipe_state", 0b10))}
 WALK_PARITY = {
     3: (
         (pl.MEM_ROM, 1, 2),
@@ -399,7 +429,13 @@ WALK_PARITY = {
 WALK_CLEAN_N = max(n for pts in WALK_PARITY.values() for _m, _l, n in pts)
 EVIDENCE_WALK = {
     1: ("CHK-PARITY-CLEAN", "CHK-FATAL-SET", "CHK-STATUS-HELD", "CHK-RESTORE"),
-    2: ("CHK-PARITY-CLEAN", "CHK-FATAL-SET", "CHK-STATUS-HELD", "CHK-RESTORE"),
+    2: (
+        "CHK-PARITY-CLEAN",
+        "CHK-FATAL-SET",
+        "CHK-STATUS-HELD",
+        "CHK-CPU-TRAP",
+        "CHK-RESTORE",
+    ),
     3: ("CHK-PARITY-CLEAN", "CHK-PARITY", "CHK-PARITY-VAC", "CHK-RESTORE"),
 }
 
@@ -909,10 +945,15 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         for names in WALK_IRQSET[walk]:
             if pl.first_source(names) != names[0]:
                 raise AssertionError(f"walk set {names}: {names[0]} is not its first source")
-        return [
+        points = [
             ("irqset_" + "+".join(names), partial(self._irqset_point, names, walk=True))
             for names in WALK_IRQSET[walk]
         ]
+        points += [
+            (f"cpu_lines{mask:02b}+{src}", partial(self._cpu_point, line, src, mask))
+            for line, src, mask in WALK_CPU.get(walk, ())
+        ]
+        return points
 
     async def _bring_up(self) -> None:
         """Step 1: PROD image, real sense, entropy, engines idle, KM release."""
@@ -1420,7 +1461,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             ok,
             contract=(
                 "key_manager/doc/firmware.adoc:940-942(0x56_RESP_ABR_SHARED_KEY_READY),"
-                ":1956-1959(Main_Event_Loop)"
+                ":1958-1961(Main_Event_Loop)"
             ),
             outbound_empty_pre=empty_pre,
             exp_outbound_empty_pre=1,
@@ -1537,7 +1578,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             hmac=hmac,
             aes=aes,
         )
-        # firmware.adoc:504-506,1811: a successful transfer sets key_valid of each
+        # firmware.adoc:504-506,1813: a successful transfer sets key_valid of each
         # returned engine; only a shred or a wipe clears it, and neither runs before
         # this sample. The bit order of km_engine_key_valid_o is the request mask.
         self.chk.ok(
@@ -1630,7 +1671,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
 
     # ================================================================ step 2 and twins
     async def _clean_run(self, n: int, mem: int | None, label: str) -> None:
-        """CHK-PARITY-CLEAN: CMD_STAT traffic to ``n`` reads with no fault.
+        """CHK-PARITY-CLEAN: CMD_STAT traffic to ``n`` reads with no fault, each answered.
 
         The run follows the first CMD_STAT of the boot. ``mem`` None runs both
         memories to ``n`` reads; otherwise the memory of a parity point.
@@ -1642,6 +1683,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         rom0, sram0 = self._reads()
         faults = 0
         stats = 0
+        answered = 0
         rom_d = sram_d = 0
         while stats < CLEAN_STATS:
             rom1, sram1 = self._reads()
@@ -1656,12 +1698,15 @@ class sep_km_fault_inject_rand_test(sep_base_test):
                 fr = await self._read_frame(FRAME_POLLS)
                 if fr is None:
                     break
+                in_seq = fr.seq == self.resp_next
                 self.resp_next = (fr.seq + 1) & 0xFF
                 if fr.resp_id in (KM_RESP_RECOVERABLE_FAULT, KM_RESP_UNRECOVERABLE_FAULT):
                     faults += 1
                     continue
-                if fr.resp_cmd(KM_CMD_STAT, sent)[0] is not None:
+                code = fr.resp_cmd(KM_CMD_STAT, sent)[0]
+                if code is not None:
                     got = True
+                    answered += in_seq and code == KM_RC_SUCCESS
                     break
             if not got:
                 break
@@ -1671,13 +1716,14 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         reached = (rom_d >= n and sram_d >= n) if mem is None else ((rom_d, sram_d)[mem] >= n)
         self.chk.ok(
             "PARITY-CLEAN",
-            reached and b == 0 and faults == 0,
+            reached and b == 0 and faults == 0 and answered == stats,
             run=label,
             reads=n,
             mem="both" if mem is None else pl.MEM_NAME[mem],
             rom_reads=rom_d,
             sram_reads=sram_d,
             stats=stats,
+            answered=answered,
             err_o=b,
             frames=faults,
         )
@@ -1712,9 +1758,10 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         if self.unrec:
             self.chk.ok(
                 "FATAL-WIPE",
-                pre.quiet_high == 0 and rose and is_wipe,
+                pre.quiet_high == 0 and rose and is_wipe and not wframes,
                 code=_hx(code),
                 frames=len(frames),
+                late_frames=len(wframes),
                 err_o=int(rose),
                 control_quiet=pre.quiet_high,
                 frame_ids=_ids(frames),
@@ -1724,19 +1771,21 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             # line shows that the point reached the fatal state.
             self.chk.ok(
                 "FATAL-WIPE",
-                pre.quiet_high == 0 and rose and fault_frames >= 1,
+                pre.quiet_high == 0 and rose and one and fault_frames == 1 and not wframes,
                 control=1,
                 code=_hx(code),
                 frames=len(frames),
+                late_frames=len(wframes),
                 err_o=int(rose),
             )
         stale = sum(1 for f in frames if f.resp_id == KM_RESP_CMD)
         # Control: r responses sat unread in the outbound FIFO before the write.
         self.chk.ok(
             "FLUSH-FIRST",
-            depth_before > 0 and len(frames) == 1 and stale == 0 and rose,
+            depth_before > 0 and len(frames) == 1 and not wframes and stale == 0 and rose,
             out_depth_before=depth_before,
             out_frames_after=len(frames),
+            late_frames=len(wframes),
             stale_resp=stale,
             r=p.r,
         )
@@ -1786,7 +1835,8 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             # the HK-IRQSET points grades the ROM shred. With KEY_VALID 0 an
             # automatic-mode AES does not start (OT aes theory_of_operation.md,
             # "System Key-Manager Interface"), so it gives no output within
-            # aes_w_clk.
+            # aes_w_clk. The CPU trap makes a second wipe pulse before the
+            # witness, so the line shows only that no key is left after the trap.
             self.chk.ok(
                 "SHRED-WITNESS",
                 pre.hmac == "key"
@@ -1802,13 +1852,32 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             )
         else:
             assert HMAC_MSG2 != HMAC_MSG
+            # The trap makes a second wipe pulse (architecture.adoc, "Wipe
+            # State": the rising edge of wipe_state_i | cpu_trap), and the
+            # witnesses run after it. KM-VALID in the clock of the bit-30 rise
+            # is the vector before that pulse, so a 0 there is the clear of the
+            # KM_WIPE_CTRL edge.
+            kv_rise = watch.kv_at_rise
+            kv_known = kv_rise is not None and not watch.kv_rise_unknown
+            kv_fields = dict(
+                keyvalid_before=_h2(pre.keyvalid),
+                keyvalid_at_rise="none" if kv_rise is None else _h2(kv_rise),
+                kv_unknown=watch.kv_rise_unknown,
+            )
             self.chk.ok(
                 "NOSHRED-HOST",
-                pre.hmac == "key" and rose and fault_frames >= 1 and hmac_after == "nokey",
+                pre.hmac == "key"
+                and rose
+                and fault_frames >= 1
+                and hmac_after == "nokey"
+                and (pre.keyvalid >> pl.HMAC) & 1 == 1
+                and kv_known
+                and (kv_rise >> pl.HMAC) & 1 == 0,
                 km_unrec_wipe=0,
                 hmac_before="golden" if pre.hmac == "key" else pre.hmac,
                 hmac_after=hmac_after,
                 msg_changed=1,
+                **kv_fields,
             )
             self.chk.info("NOSHRED-WRITES", writes_delta="none" if delta is None else delta)
             # The wipe pulse clears both shares and KEY_VALID of the AES
@@ -1818,11 +1887,17 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             # within aes_w_clk.
             self.chk.ok(
                 "NOSHRED-HOST-AES",
-                pre.aes == "key" and aes_after == "none",
+                pre.aes == "key"
+                and rose
+                and aes_after == "none"
+                and (pre.keyvalid >> pl.AES) & 1 == 1
+                and kv_known
+                and (kv_rise >> pl.AES) & 1 == 0,
                 km_unrec_wipe=0,
                 aes_before="golden" if pre.aes == "key" else pre.aes,
                 aes_after=aes_after,
                 aes_w_clk=self.aes_w_clk,
+                **kv_fields,
             )
         self._shred_first(pre, watch, "real_wipe")
         # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:513) sets the
@@ -1900,7 +1975,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         rose = await self._wait_rise(watch, f"HK-IRQSET {names}")
         fired = self.rd(top.km_irqset_fired_o)
         frames = await self._drain()
-        high, answered, _wf = await self._trap_window(pre.w_clk, point)
+        high, answered, wframes = await self._trap_window(pre.w_clk, point)
         status = self._csr_status()
         # "Interrupt Priority": only sources with status and enable set rank.
         enable = self.rd_known(top.km_csr_irq_enable_o) & mask
@@ -1921,6 +1996,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             order_first=first,
             code=_hx(code),
             frames=len(frames),
+            late_frames=len(wframes),
             control_err_o=control_err,
             fired=fired,
             enable=f"0x{enable:03x}",
@@ -1936,6 +2012,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and enable == mask
             and pre.quiet_high == 0
             and one
+            and not wframes
             and frames[0].is_fault(KM_RESP_UNRECOVERABLE_FAULT, exp)
             and control_err == 1
         )
@@ -2273,6 +2350,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         g_code, g_arg = g_frames[-1].resp_cmd(KM_CMD_KEY_TRANSFER, g_sent)
         g_one = len(g_frames) == 1
         ack2, _a2, _ = await self._cmd(KM_CMD_RECOV_ACK, [])
+        kv_b = self._kv()
         b_ok, b_ok_arg, _ = await self._cmd(KM_CMD_KEY_TRANSFER, [hb, AES_MASK])
         kv17 = self._kv()
         await self._keycrc_class_legs(ha, s_a, len(p.key_a), p.flip_bit)
@@ -2353,7 +2431,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         )
         self.chk.ok(
             "GATE-AFTER",
-            flips16 > 0
+            flips16 > flips14
             and a16
             and g_one
             and g_code == KM_RC_FAILURE
@@ -2361,6 +2439,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and ack1 == KM_RC_SUCCESS
             and ack2 == KM_RC_SUCCESS
             and b_ok == KM_RC_SUCCESS
+            and (kv_b & AES_MASK) == 0
             and (kv17 & AES_MASK) == AES_MASK,
             b_gated="none" if g_code is None else g_code,
             b_gated_arg=_hx(g_arg),
@@ -2369,6 +2448,9 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             b_ok=b_ok,
             b_ok_arg=_hx(b_ok_arg),
             a_again="fault" if a16 else "none",
+            flips=flips14,
+            flips_after_ack=flips16,
+            aes_key_valid_before=(kv_b >> pl.AES) & 1,
             aes_key_valid=(kv17 >> pl.AES) & 1,
         )
         self.chk.ok(
@@ -2386,11 +2468,14 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         await self._boot("key CRC leg")
 
     # ================================================================ step 19
-    async def _cpu_point(self, line: int, csr_src: str | None) -> None:
+    async def _cpu_point(self, line: int, csr_src: str | None, lines: int | None = None) -> None:
+        """One HK-CPUIRQ point. ``line`` is the first pulsed line in the
+        "Interrupt Priority" order; ``lines`` is the pulse mask (default: ``line`` alone).
+        """
         top = cocotb.top
         await self._fresh(f"before CPU line {line}")
         b0 = self._b30()
-        lines = pl.CPU_LINE_MASK[line]
+        lines = pl.CPU_LINE_MASK[line] if lines is None else lines
         watch = _FatalWatch(self)
         watch.start()
         await RisingEdge(top.clk_i)
@@ -2420,7 +2505,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         top.km_cpuirq_lines_i.value = 0
         top.km_irqset_arm_i.value = 0
         top.km_irqset_mask_i.value = 0
-        exp = pl.CPU_LINE_CODE[line] if csr_src is None else pl.CODE_BUS_ERROR
+        exp = pl.CPU_LINE_CODE[line]
         one = len(frames) == 1
         code = frames[0].fault_word if one else None
         # Control: the core took the pulsed line.
@@ -2574,9 +2659,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             await RisingEdge(top.clk_i)
             await ReadOnly()
             if self.rd_known(top.km_cpu_rst_n_o) == 0:
-                self.logger.info(
-                    "OBS-KM-HELD %s: KM warm reset asserted after %d clocks", what, i + 1
-                )
+                self.chk.ctrl("KM-HELD", True, step=what, clocks=i + 1)
                 return
         raise AssertionError(
             f"{what}: the KM warm reset did not assert within {KM_HELD_BOUND} clocks"
@@ -2683,7 +2766,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             err_o=int(rose),
         )
         frames = await self._drain()
-        high, answered, _wf = await self._trap_window(self.w_ref, "drbg_stall")
+        high, answered, wframes = await self._trap_window(self.w_ref, "drbg_stall")
         watch.stop()
         one = len(frames) == 1
         code = frames[0].fault_word if one else None
@@ -2693,6 +2776,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and not irq & drbg_bit
             and rose
             and one
+            and not wframes
             and frames[0].is_fault(KM_RESP_UNRECOVERABLE_FAULT, pl.CODE["drbg_err"])
             and high == TRAP_SAMPLES,
             req_words=DRBG_REQ_WORDS,
@@ -2700,6 +2784,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             drbg_err_before=int(bool(irq & drbg_bit)),
             code=_hx(code),
             frames=len(frames),
+            late_frames=len(wframes),
             err_o=int(rose),
             samples_high=high,
             stat_answered_logged=answered,
@@ -2708,7 +2793,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         # does not shred the sideload banks; the report and the trap are
         # outside that gate (firmware.adoc, "Error Recovery", lines 1131-1133).
         # The trap wipe clears the keys one edge after the bit-30 rise
-        # (architecture.adoc, "Wipe State", lines 512-515 and 532-533), so the
+        # (architecture.adoc, "Wipe State", lines 513-515 and 533-534), so the
         # rise sample holds the vector of the key transfer.
         kv_rise = watch.kv_at_rise
         self.chk.ok(
@@ -2750,7 +2835,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         rose = await self._wait_rise(watch, "key path")
         await self.bus.stop()
         frames = await self._drain()
-        high, answered, _wf = await self._trap_window(self.w_ref, "keypath")
+        high, answered, wframes = await self._trap_window(self.w_ref, "keypath")
         watch.stop()
         one = len(frames) == 1
         code = frames[0].fault_word if one else None
@@ -2763,11 +2848,13 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and b0 == 0
             and rose
             and one
+            and not wframes
             and frames[0].resp_id == KM_RESP_UNRECOVERABLE_FAULT
             and code == expected
             and high == TRAP_SAMPLES,
             iso=iso,
             frames=len(frames),
+            late_frames=len(wframes),
             expected=_hx(expected),
             code=_hx(code),
             err_o=int(rose),

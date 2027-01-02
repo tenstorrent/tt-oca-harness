@@ -20,6 +20,7 @@ value-differentiating application logic.
 
 [.home-guides]
 .Verification
+* xref:ocah-verification::index.adoc[Design Verification Guide]
 * xref:dashboard.adoc[Dashboard]
 
 image::oca-banner.png[OCA banner,width=600]

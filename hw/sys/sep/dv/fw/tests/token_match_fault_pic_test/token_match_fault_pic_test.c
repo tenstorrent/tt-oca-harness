@@ -12,8 +12,9 @@
  * Checks:
  *   CHK-PIC-CLAIM  : the ISR claims the fault source
  *   CHK-PIC-FAULT  : the secure-disable fault bit is set
- *   CHK-PIC-MASK   : after masking, the ISR does not re-enter, and the source
- *                    reads pending on every sample of the quiet window
+ *   CHK-PIC-MASK   : after masking, the ISR does not re-enter: its entry count
+ *                    from before the inject to the end of the quiet window is 1,
+ *                    and the source reads pending on every sample of the window
  *   CHK-PIC-LEVEL-REENTRY : with source 40 enabled again and the handler not
  *                    masking it, the ISR enters at least twice in a fixed
  *                    window, and source 40 is still pending after the window
@@ -118,23 +119,23 @@ int main(void) {
         sep_mbx_puts("FAIL: CHK-PIC-MASK not evaluated; no ISR was delivered\n");
         errors++;
     } else {
-        uint32_t before = g_isr_count;
         /* The fault clears only on reset, so every sample of the quiet
          * window reads the source pending. */
         uint32_t not_pending = 0u;
         for (i = 0; i < STORM_CHECK_ITERS; i++) {
             not_pending += pic_source_pending(PIC_TOKEN_FAULT) ^ 1u;
         }
-        if (not_pending != 0u) {
-            sep_mbx_puts("FAIL: PIC 40 not requesting across the mask window\n");
-            errors++;
-        } else if (g_isr_count != before) {
-            sep_mbx_puts("FAIL: PIC 40 re-entered after mask\n");
+        uint32_t mask_entries = g_isr_count;
+        if (not_pending != 0u || mask_entries != 1u) {
+            sep_mbx_puts("FAIL: CHK-PIC-MASK entries=");
             errors++;
         } else {
-            sep_mbx_puts("CHK-PIC-MASK PASS: source 40 still requesting, meie[40] "
-                         "mask stopped re-entry\n");
+            sep_mbx_puts("CHK-PIC-MASK PASS: entries=");
         }
+        sep_mbx_puthex(mask_entries);
+        sep_mbx_puts(" expect_entries=0x00000001 not_pending=");
+        sep_mbx_puthex(not_pending);
+        sep_mbx_puts(" expect_not_pending=0x00000000\n");
 
         g_cap_base = g_isr_count;
         g_no_mask = 1u;

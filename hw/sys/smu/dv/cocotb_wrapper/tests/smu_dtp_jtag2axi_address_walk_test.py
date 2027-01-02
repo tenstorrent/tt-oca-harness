@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smu_dtp_jtag2axi_address_walk_test - every address bit of the three DTP JTAG2AXI bridges.
+"""smu_dtp_jtag2axi_address_walk_test - address walks through the three DTP JTAG2AXI bridges.
 
 The DTP's three JTAG2AXI bridges reach the SMC fabric, the SMC OTP controller
 and the SEP OTP controller through nets the SMU wires between u_dtp, u_smc and
@@ -9,6 +9,9 @@ the DTP CSR window through the SMC. A System Bus Access write strobes every
 byte of its access, so each write of the off-map, DTP CSR and OTP walks
 writes back the bytes that a read of the same address and size returned just
 before it.
+
+The OTP walks drive all 32 address bits of their bridges. No access through the
+SMC fabric bridge drives bits 55:32 or 29:23 of its 56-bit address to 1.
 
 Each walk records the address handshakes on the AXI-Lite link at the far end
 of the path, and every address issued has to arrive there, in order, on the
@@ -19,7 +22,8 @@ S1: SMC fabric bridge: a distinct byte written at byte offsets 1, 2 and 3 of
     reads back at its offset, and the word read afterwards holds all three
     bytes over the byte at offset 0; the register is then restored. A 4-byte
     read of 0x1000, outside the SMC map and inside the SEP aperture, and the
-    write-back of the word it returned both complete.
+    write-back of the word it returned both complete, and each arrives one time on
+    the DTP-to-SMC debug port with that address.
 S2: adopter window (smc_addr.h SMC_EXTERNAL, at 0xC040_0000):
     the SMC forwards every access to its AXI-Lite external bus except the
     eFuse SHIM range at the window base, which it diverts to the eFuse
@@ -50,6 +54,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 from seq_lib.smu_addr_map import smc_addr, smc_window_size
+from seq_lib.smu_axil_tap import AxilTap
 from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_jtag_helpers import (
     J2A_OP_READ,
@@ -78,16 +83,15 @@ SEP_APERTURE_ADDR = 0x1000
 POLLS = 128
 RESET_BOUND = 20000
 RESET_HOLD = 64
-
-
-# AXI-Lite 32/32 request and response packing, LSB first: r_ready, ar_valid,
-# ar {prot, addr}, b_ready, w_valid, w {strb, data}, aw_valid, aw {prot, addr};
-# r_valid, r {resp, data}, ar_ready, b_valid, b, w_ready, aw_ready.
-AXIL_REQ_BITS = 111
-AR_VALID, AR_ADDR = 1, 5
-AW_VALID, AW_ADDR = 75, 79
-AR_READY, AW_READY = 35, 40
 S1_BYTES = {1: 0x5A, 2: 0xC3, 3: 0x96}
+
+# DTP-to-SMC debug port, smc_pkg::smc_jtag_56_64_2_12_axi_req_t and _resp_t, LSB
+# first: r_ready, ar_valid, ar, b_ready, w_valid, w, aw_valid, aw; the response
+# has ar_ready and aw_ready as its two highest bits.
+DBG_REQ_BITS, DBG_RESP_BITS, DBG_ADDR_BITS = 294, 102, 56
+DBG_AR_VALID, DBG_AR_ADDR = 1, 43
+DBG_AW_VALID, DBG_AW_ADDR = 188, 236
+DBG_AR_READY, DBG_AW_READY = 100, 101
 
 
 def _bits_below(size: int) -> list[int]:
@@ -103,32 +107,29 @@ def _aligned_size(addr: int, max_size: int) -> int:
     return size
 
 
-class _AxilTap:
-    """Address handshakes on one AXI-Lite 32/32 link, in arrival order."""
+class _SmcDebugPortTap:
+    """Address handshakes on the DTP-to-SMC debug port, in arrival order."""
 
-    def __init__(self, req, resp, clk, seen: list | None = None) -> None:
-        if len(req) != AXIL_REQ_BITS:
-            raise AssertionError(f"{req._path} is {len(req)} bits, not an AXI-Lite 32/32 request")
+    def __init__(self, req, resp, clk) -> None:
+        if (len(req), len(resp)) != (DBG_REQ_BITS, DBG_RESP_BITS):
+            raise AssertionError(f"{req._path} is {len(req)} bits, its response {len(resp)}")
         self._req, self._resp, self._clk = req, resp, clk
-        self.seen: list[tuple[str, int]] = [] if seen is None else seen
+        self.seen: list[tuple[str, str]] = []
         self._task = cocotb.start_soon(self._watch())
 
     async def _watch(self) -> None:
         while True:
             await RisingEdge(self._clk)
-            req, resp = self._req.value, self._resp.value
-            if not (req.is_resolvable and resp.is_resolvable):
-                continue
-            req, resp = int(req), int(resp)
-            if (req >> AW_VALID) & 1 and (resp >> AW_READY) & 1:
-                self.seen.append(("w", (req >> AW_ADDR) & 0xFFFF_FFFF))
-            if (req >> AR_VALID) & 1 and (resp >> AR_READY) & 1:
-                self.seen.append(("r", (req >> AR_ADDR) & 0xFFFF_FFFF))
-
-    def take(self) -> list[tuple[str, int]]:
-        seen = list(self.seen)
-        self.seen.clear()
-        return seen
+            # The first character is the highest bit. An idle payload can be X.
+            req, resp = str(self._req.value)[::-1], str(self._resp.value)[::-1]
+            for channel, valid, ready, lsb in (
+                ("w", DBG_AW_VALID, DBG_AW_READY, DBG_AW_ADDR),
+                ("r", DBG_AR_VALID, DBG_AR_READY, DBG_AR_ADDR),
+            ):
+                if req[valid] == "1" and resp[ready] == "1":
+                    addr = req[lsb : lsb + DBG_ADDR_BITS][::-1]
+                    resolved = set(addr) <= {"0", "1"}
+                    self.seen.append((channel, hex(int(addr, 2)) if resolved else addr))
 
     def stop(self) -> None:
         self._task.cancel()
@@ -136,7 +137,7 @@ class _AxilTap:
 
 @pyuvm.test()
 class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
-    """Every address bit of the SMC fabric and both OTP JTAG2AXI bridges reaches its target."""
+    """Walked addresses of the SMC fabric and both OTP JTAG2AXI bridges reach their targets."""
 
     use_shared_env = True
 
@@ -204,16 +205,24 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         await self._fab_data(
             jtag, True, SCRATCH, before << (8 * (SCRATCH & 4)), size=2, wstrb=0x0F << (SCRATCH & 4)
         )
+        port_tap = _SmcDebugPortTap(
+            hier(smu, "dtp_axi_smc_dbg_req"), hier(smu, "dtp_axi_smc_dbg_resp"), dut.clk_smu_i
+        )
         outside = await self._read_write_back(jtag, "smc_axi", SEP_APERTURE_ADDR, 2)
+        port_tap.stop()
         want_after = (before & 0xFF) | sum(b << (8 * o) for o, b in S1_BYTES.items())
-        self.logger.info(f"CHK-J2A-WALK-FABRIC bytes={s1} word=0x{after:08x} outside_map={outside}")
+        self.logger.info(
+            f"CHK-J2A-WALK-FABRIC bytes={s1} word=0x{after:08x} outside_map={outside} "
+            f"outside_map_arrived={port_tap.seen}"
+        )
         sb.expect_eq(
             "CHK-J2A-WALK-FABRIC",
-            (s1, after, J2A_STATUS_BUSY not in outside),
+            (s1, after, J2A_STATUS_BUSY not in outside, port_tap.seen),
             (
                 [(J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, b) for b in S1_BYTES.values()],
                 want_after,
                 True,
+                [("r", hex(SEP_APERTURE_ADDR)), ("w", hex(SEP_APERTURE_ADDR))],
             ),
             evidence="CHK-J2A-WALK-FABRIC",
         )
@@ -222,7 +231,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         # control link rather than the external bus, so both feed one list.
         window: list[tuple[str, int]] = []
         taps = [
-            _AxilTap(req, resp, dut.clk_smu_i, window)
+            AxilTap(req, resp, dut.clk_smu_i, window)
             for req, resp in (
                 (dut.u_dut.smc_external_req, dut.u_dut.smc_external_resp),
                 (dut.u_dut.smc_efuse_bank_ctrl_req, dut.u_dut.smc_efuse_bank_ctrl_resp),
@@ -248,7 +257,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
             evidence="CHK-J2A-WALK-EXTERNAL",
         )
 
-        tap = _AxilTap(
+        tap = AxilTap(
             hier(smu, "smc_axil_dtp_csr_req"), hier(smu, "smc_axil_dtp_csr_resp"), dut.clk_smu_i
         )
         s3, issued = [], []
@@ -272,7 +281,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
             ("smc_otp", "dtp_axil_smc_otp_jtag", "CHK-J2A-WALK-SMC-OTP"),
             ("sep_otp", "u_sep_dtp_wrap.dtp_axil_sep_otp_jtag", "CHK-J2A-WALK-SEP-OTP"),
         ):
-            tap = _AxilTap(hier(smu, f"{net}_req"), hier(smu, f"{net}_resp"), dut.clk_smu_i)
+            tap = AxilTap(hier(smu, f"{net}_req"), hier(smu, f"{net}_resp"), dut.clk_smu_i)
             statuses, issued = [], []
             for addr in otp_addrs:
                 size = _aligned_size(addr, SMC_OTP_AXSIZE_4B)

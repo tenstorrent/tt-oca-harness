@@ -367,11 +367,13 @@ class SepKmMailbox:
         timeout: int = 200_000,
         require_arg: bool = False,
     ) -> tuple[int, int]:
-        """Receive and fully validate a RESP_CMD for a command we sent, returning
+        """Receive the RESP_CMD of a command we sent and check its ID and echoes, returning
         (return_code_signed, return_arg). recv_frame() has already checked header/
         payload CRCs and the response sequence; here we additionally require the
         frame to be a RESP_CMD that echoes our command's sequence and id (RESP_CMD
-        payload = [cmd_seq, cmd_id, rc, arg?], per firmware.adoc "0x00 - RESP_CMD").
+        payload = [cmd_seq, cmd_id, rc, arg?], per firmware.adoc "0x00 - RESP_CMD")
+        and to carry at least three payload words. Only the low byte of each echo
+        is compared, and a payload longer than four words is not refused.
 
         RETURN_ARG is optional on the wire and reads as 0 when absent. A caller
         whose command the KM firmware specification defines with a return

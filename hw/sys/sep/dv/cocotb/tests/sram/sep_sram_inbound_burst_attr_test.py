@@ -58,8 +58,10 @@ SEP AXI4 connectivity figure (``hw/sys/sep/doc/fabric.adoc``,
 ``assets/sep_axi_connectivity.svg``, row ``sram``) connects the lsu, dma and
 ext initiators to SRAM. The DMA writes the word as an 8-byte copy from a second
 word that the CPU-LSU master filled, and reads it as an 8-byte copy to a third
-word that the CPU-LSU master then reads. Every leg runs, and the test then
-fails once, naming each failing leg.
+word that the CPU-LSU master then reads. A leg whose control or data compare
+misses is recorded and the next leg runs; the test then fails once, naming each
+such leg. An access that does not answer OKAY, or a DMA copy with no STATUS.DONE
+within the poll bound (FAIL-DMA-TIMEOUT), ends the test at once.
 
 CTRL-SRAM-XMASTER-PRE: before the write of a leg, the CPU-LSU master reads the
 shared word back equal to the previous leg's value (or the initial fill), and,

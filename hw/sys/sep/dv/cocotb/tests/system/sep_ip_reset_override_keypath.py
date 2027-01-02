@@ -28,18 +28,24 @@ Aim. Every timed reset edge is placed from the KM-KEYREG tap (the CPU-interface
 handshakes, request buffers, dispatch and response terms of the five key CSR
 blocks) and the measured latency from the start of the IC_RESET scan, or of the
 TRST pulse, to the reset edge. A first attempt measures the latency; a miss
-corrects it. In shard 2 a miss then steps the edge by one clock, at most four
-attempts per row class. In shard 3 each attempt also reads from the tap record
-the loop phase at which the KM warm reset really fell, removes the error between
-that phase and the placed one, and aims at the next phase of the loop period not
-yet observed, so the attempts cover every phase of the period (at most period +
-2 attempts) whatever the simulator-dependent skew of the loop. Each condition
-row logs ``CTRL-KOV-<row>-<DEST>`` with the clock it was seen on, or
-``CTRL-MISSING KOV-<row>-<DEST>``. In shard 2 a missing row is logged as
-stimulus reach. In shard 3 every destination and order runs a sequence of three
-graded Key Manager overrides, so a missing row (no stranded access after the
-attempts, a step with an unplanned outcome, or no wait on the fourth access)
-fails the leaf (``docs/SEP_VPLAN.adoc``, "A missing control fails the leaf").
+corrects it. An aim at an open read or write (both shards) also reads from the
+tap record the loop phase at which the KM warm reset really fell, removes the
+error between that phase and the placed one, and aims at the next phase of the
+loop period not yet observed, so the attempts cover every phase of the period
+(at most period + 2 attempts) whatever the simulator-dependent skew of the loop.
+The aim at an AW with no W and the engine override aim (shard 2) step the edge
+by one clock after a miss, at most four attempts. Each condition row logs
+``CTRL-KOV-<row>-<DEST>`` with the clock it was seen on, or
+``CTRL-MISSING KOV-<row>-<DEST>``.
+
+A missing required row fails the leaf (``docs/SEP_VPLAN.adoc``, "A missing
+control fails the leaf"). In shard 2 the required rows are ``STRAND-R`` and
+``STRAND-B`` of each destination: a Key Manager override reset the KM with a
+read, and with a write, of that key CSR open. The rows of the access after a
+stranded state, ``AW-WAIT`` and ``W-ALONE`` are logged as stimulus reach. In
+shard 3 every row is required: every destination and order runs a sequence of
+three graded Key Manager overrides, and no stranded access after the attempts, a
+step with an unplanned outcome, or no wait on the fourth access fails the leaf.
 After a leg that leaves a key path with a stranded request or response, an
 ``rst_ni`` pulse returns every block on the path to reset (the isolate stages
 run on ``rst_ni``).
@@ -205,12 +211,6 @@ class KeyTap:
             except AssertionError:
                 self.s.append(None)
 
-    def first(self, start: int, pred, what: str, bound: int = EDGE_BOUND) -> int:
-        for x in self.s[start : start + bound]:
-            if x is not None and pred(x):
-                return x.cycle
-        raise AssertionError(f"{what}: not seen in {bound} clocks from {start}")
-
 
 @dataclass
 class Pulse:
@@ -235,6 +235,7 @@ class SepKeyPathLegs:
         self.d_scan: int | None = None  # scan start -> scan end
         self.l_er: int | None = None  # TRST start -> engine reset rise
         self.aim_tries = 0  # attempts of the last aimed_strand
+        self.staged: str | None = None  # port whose value 0 is loaded with its enable idle
         self.neg = {n: n in cocotb.plusargs for n in (NEG_NOISO, NEG_ENG_NOISO, NEG_RESTART)}
         for n, on in self.neg.items():
             if on:
@@ -310,18 +311,39 @@ class SepKeyPathLegs:
         assert wr.resp_ok, "SW_RESET_N write not OKAY"
 
     # ---- pulses -------------------------------------------------------------
+    async def stage(self, port: str) -> None:
+        """Load value 0 of ``port`` with its enable idle, so the aimed scan moves the enable alone."""
+        await self.tdr.capture_shift_update(tdr_word(hold=(port,)))
+        self.staged = port
+
+    async def _override(self, port: str, start: int | None) -> int:
+        """Apply value 0 on ``port`` with a scan at clock ``start`` (now if None); returns its start."""
+        if self.staged != port:
+            await self.stage(port)
+        await self.at(self.tap.cycle + 1 if start is None else start)
+        s0 = self.tap.cycle
+        captured = await self.tdr.capture_shift_update(tdr_word(apply=(port,), hold=(port,)))
+        stage = tdr_word(hold=(port,))
+        line = f"port={port} captured=0x{captured:05x} stage=0x{stage:05x}"
+        if captured != stage:
+            raise AssertionError(f"CTRL-MISSING KOV-STAGED: {line}")
+        self.log.info("CTRL-KOV-STAGED: %s", line)
+        return s0
+
+    async def _trst(self) -> None:
+        """Release every override with a TRST pulse, which also clears a staged value."""
+        await self.tdr.trst_pulse(self.trst_ps)
+        self.staged = None
+
     async def km_pulse(self, start: int | None, tag: str) -> Pulse:
         """KM override pulse: scan at ``start``, hold, TRST release; grades NOISO and RESTART."""
-        if start is None:
-            start = self.tap.cycle + 1
-        await self.at(start)
-        s0 = self.tap.cycle
         neg_iso = self.neg.pop(NEG_NOISO, False)
         neg_rst = self.neg.pop(NEG_RESTART, False)
         if neg_iso:
+            s0 = self.tap.cycle
             await self._sw_bit(RST_KM, 0)
         else:
-            await self.tdr.capture_shift_update(tdr_word(apply=(KM_PORT,), hold=(KM_PORT,)))
+            s0 = await self._override(KM_PORT, start)
         fall = await self.wait_until(
             lambda x: x.cycle > s0 and x.wrst == 0, f"KM warm reset fall ({tag})"
         )
@@ -330,7 +352,7 @@ class SepKeyPathLegs:
         if neg_iso:
             await self._sw_bit(RST_KM, 1)
         elif not neg_rst:
-            await self.tdr.trst_pulse(self.trst_ps)
+            await self._trst()
         else:
             self.log.info("INFO-NEG-CONTROL: +%s holds the KM override (%s)", NEG_RESTART, tag)
         try:
@@ -384,14 +406,13 @@ class SepKeyPathLegs:
 
     async def eng_pulse(self, d: KmDest, start: int, release: int | None, tag: str) -> Pulse:
         """Engine override: scan at ``start``, TRST at ``release`` or after ENG_HOLD."""
-        await self.at(start)
-        s0 = self.tap.cycle
         bit = d.rst_bit
         neg = self.neg.pop(NEG_ENG_NOISO, False)
         if neg:
+            s0 = self.tap.cycle
             await self._sw_bit(bit, 0)
         else:
-            await self.tdr.capture_shift_update(tdr_word(apply=(d.jtag_port,), hold=(d.jtag_port,)))
+            s0 = await self._override(d.jtag_port, start)
         e = self.tap.cycle
         if release is None:
             fall = await self.wait_until(
@@ -403,7 +424,7 @@ class SepKeyPathLegs:
         if neg:
             await self._sw_bit(bit, 1)
         else:
-            await self.tdr.trst_pulse(self.trst_ps)
+            await self._trst()
         rise = await self.wait_until(
             lambda x: x.cycle > r0 and (x.ip >> bit) & 1, f"{d.name} reset release ({tag})"
         )
@@ -585,6 +606,7 @@ class SepKeyPathLegs:
             n += 1
             self.aim_tries = n
             await self.start_loop(d, store)
+            await self.stage(KM_PORT)
             ev, period = await self.measure(d, "aw" if store else "ar")
             lo = ev[lo_key][-2]
             hi = next((c for c in ev[hi_key] if c >= lo), lo)
@@ -659,11 +681,31 @@ class SepKeyPathLegs:
         )
         await self.cold_restart(f"{d.name} after {got}")
 
+    async def _required_strand(self, d: KmDest, want: str, accept: tuple[str, ...]) -> str:
+        """Reset the KM with a ``want`` access of ``d`` open, then run the access after it.
+
+        No state of ``accept`` over every loop phase fails the leaf. Returns the state reached.
+        """
+        row = {"strand_r": "STRAND-R", "strand_b": "STRAND-B"}[want]
+        got = await self.aimed_strand(d, want, accept, sweep=True)
+        if got in (want, None):
+            self.ctrl(
+                row,
+                d,
+                [self.now(d).cycle] if got else [],
+                f"{'open access kept' if got else f'no {want} state'} after {self.aim_tries} "
+                f"attempts over the loop phases; key CSR {self.state(d)}",
+                required=True,
+            )
+        await self._follow(d, got)
+        return got
+
     async def _w_alone(self, d: KmDest) -> None:
         """Engine override release aimed between a store's AW and W handshakes."""
         bias = 0
         for n in range(1, ATTEMPTS + 1):
             await self.start_loop(d, True)
+            await self.stage(d.jtag_port)
             ev, period = await self.measure(d, "aw")
             a = ev["aw"][-2]
             prev_b = max((c for c in ev["b"] if c < a), default=a - period)
@@ -717,7 +759,7 @@ class SepKeyPathLegs:
         self.ctrl("W-ALONE", d, [], f"{ATTEMPTS} attempts; {self.state(d)}")
 
     async def shard_keypath(self, dests: list[KmDest]) -> None:
-        """Shard 2: :96, :107, :109 and :140 of each key CSR block."""
+        """Shard 2: the STRAND-R, STRAND-B, AW-WAIT and W-ALONE rows of each key CSR block."""
         first = dests[0]
         self.log.info(
             "INFO-KOV calibration: KM override and %s override with the ROM idle", first.name
@@ -728,24 +770,16 @@ class SepKeyPathLegs:
         )
         await self.eng_pulse(first, self.tap.cycle + 1, None, f"{first.name} calibration")
         for d in dests:
-            got = await self.aimed_strand(d, "strand_r", ("strand_r",))
-            if got:
-                await self._follow(d, got)
+            await self._required_strand(d, "strand_r", ("strand_r",))
+            got = await self._required_strand(d, "strand_b", ("strand_b", "aw_alone"))
+            if got == "aw_alone":
+                await self._required_strand(d, "strand_b", ("strand_b",))
             else:
-                self.ctrl(
-                    "ACC-ACK-R", d, [], f"no stranded read response after {ATTEMPTS} attempts"
-                )
-            todo = {"strand_b", "aw_alone"}
-            for want in ("strand_b", "aw_alone"):
-                if want not in todo:
-                    continue
-                got = await self.aimed_strand(d, want, tuple(todo))
+                got = await self.aimed_strand(d, "aw_alone", ("aw_alone",))
                 if got:
-                    todo.discard(got)
                     await self._follow(d, got)
-            for want in sorted(todo):
-                row = "ACC-ACK-W" if want == "strand_b" else "AW-WAIT"
-                self.ctrl(row, d, [], f"no {want} state after {ATTEMPTS} attempts")
+                else:
+                    self.ctrl("AW-WAIT", d, [], f"no aw_alone state after {ATTEMPTS} attempts")
             await self._w_alone(d)
 
     # ---- shard 3 ------------------------------------------------------------
@@ -767,7 +801,7 @@ class SepKeyPathLegs:
         return done
 
     async def _three_reset(self, d: KmDest, read_first: bool) -> None:
-        """:85 (read_first) or :100: three KM warm resets, each while a key CSR access waits."""
+        """AR-WAIT (read_first) or W-WAIT: three KM warm resets, each while a key access waits."""
         a, b = (SINGLE_LOAD, SINGLE_STORE) if read_first else (SINGLE_STORE, SINGLE_LOAD)
         row = "AR-WAIT" if read_first else "W-WAIT"
         want = "strand_r" if read_first else "strand_b"
@@ -821,7 +855,7 @@ class SepKeyPathLegs:
         await self.cold_restart(f"{d.name} after {row}")
 
     async def shard_three_reset(self, dests: list[KmDest]) -> None:
-        """Shard 3: :85 and :100 of each key CSR block."""
+        """Shard 3: the AR-WAIT and W-WAIT rows of each key CSR block."""
         await self.km_pulse(None, "calibration")
         self.log.info(
             "ENV-KOV KM override latency: scan start->KM warm reset fall=%d clocks", self.l_km

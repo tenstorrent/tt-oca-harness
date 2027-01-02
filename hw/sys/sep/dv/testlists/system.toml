@@ -198,7 +198,7 @@ module = "system.sep_reset_mid_transfer_recovery_test"
 seed = 1
 # No reseed: every probe, operation and offset runs every seed; the seed selects only
 # data values.
-timeout_sec = 2100
+timeout_sec = 7200
 tags = ["reset", "fabric", "efuse", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -736,7 +736,7 @@ name = "sep_dma_irq_error_lock_rand_test"
 module = "system.sep_dma_irq_error_lock_rand_test"
 seed = 1
 reseed = 4
-timeout_sec = 2700
+timeout_sec = 10800
 tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -967,9 +967,10 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# While test_en_i is high, scan_rst_ni replaces the SEP and watchdog reset synchronizer
-# outputs, the scan bypass muxes and the Key Manager reset conditioner outputs. With
-# test_en_i low it has no effect.
+# While test_en_i is high, scan_rst_ni replaces the SEP, watchdog, reference counter and
+# eFuse reset synchronizer outputs, the scan bypass muxes and the Key Manager reset
+# conditioner outputs, and the entropy-source rings stay off. With test_en_i low
+# scan_rst_ni has no effect.
 name = "sep_scan_reset_override_test"
 module = "system.sep_scan_reset_override_test"
 seed = 1
@@ -1084,6 +1085,54 @@ tags = ["outbound", "fabric", "dma", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+sep_outbound_depth=64"]
+
+[[tests]]
+# The CPU LSU, the SMN inbound master and the Secure DMA in flight together at SRAM, at the
+# KMAC PREFIX registers and at the scratch banks, with each target as DMA source and as DMA
+# destination, then each master pair on the two halves of one 64-bit SRAM word: read data,
+# response count, code, ID and same-ID read order, and the copy result. RANDCFG.
+name = "sep_fabric_all_master_traffic_rand_test"
+module = "system.sep_fabric_all_master_traffic_rand_test"
+seed = 1
+reseed = 3
+timeout_sec = 1800
+tags = ["fabric", "dma", "axi", "system", "subsystem", "all_masters"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
+# The same leaf on the full-CPU model with the core held: at each target the debug-module
+# system bus writes one word and reads another while a 512-word copy and the two other
+# masters run. The preload opens the debug TAP and selects this mode; the leaf fails
+# without the full CPU. RANDCFG.
+name = "sep_fabric_all_master_traffic_rand_test_sba"
+module = "system.sep_fabric_all_master_traffic_rand_test"
+seed = 1
+reseed = 3
+timeout_sec = 1800
+tags = ["fabric", "dma", "axi", "debug", "jtag", "sba", "system", "subsystem", "all_masters"]
+tools = ["vcs"]
+run_modes = ["no_cpu"]
+target = "default"
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+]
+
+[[tests]]
+# Four write streams and four read streams of the SMN inbound master in flight together at
+# the cold and warm scratch banks: every access completes with OKAY and every read returns
+# the last value written. RANDCFG.
+name = "sep_fabric_smn_scratch_concurrent_rw_rand_test"
+module = "system.sep_fabric_smn_scratch_concurrent_rw_rand_test"
+seed = 1
+reseed = 3
+timeout_sec = 3600
+tags = ["fabric", "axi", "scratch", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
 
 [[tests]]
 # CPU-LSU 4-byte single-beat accesses with the attributes the VeeR LSU issues

@@ -46,6 +46,7 @@ which comprises:
 - **[Integrator Guide](https://docs.tenstorrent.com/tt-oca-harness/ocah-integrator-guide/latest/index.html)** — integrating the OCA Harness into a chiplet design.
 - **[Programmer's Guide](https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html)** — register programming model and firmware interfaces.
 - **[Application Notes](https://docs.tenstorrent.com/tt-oca-harness/ocah-appnotes/latest/index.html)** — task-focused how-to notes.
+- **[Design Verification Guide](https://docs.tenstorrent.com/tt-oca-harness/ocah-verification/latest/index.html)** — running the DV flows, testbench architecture, and links to the test plans.
 - **[Verification Dashboard](https://docs.tenstorrent.com/tt-oca-harness/ocah-home/latest/dashboard.html)** — single entry point for the DV status of every OCA Harness IP and subsystem.
 - Per-subsystem datasheets (PDF): [SMC](https://docs.tenstorrent.com/tt-oca-harness/downloads/ocah-smc-datasheet.pdf), [SEP](https://docs.tenstorrent.com/tt-oca-harness/downloads/ocah-sep-datasheet.pdf), [SMU](https://docs.tenstorrent.com/tt-oca-harness/downloads/ocah-smu-datasheet.pdf), [DTP](https://docs.tenstorrent.com/tt-oca-harness/downloads/ocah-dtp-datasheet.pdf), and [AoU](https://docs.tenstorrent.com/tt-oca-harness/downloads/ocah-aou-datasheet.pdf).
 

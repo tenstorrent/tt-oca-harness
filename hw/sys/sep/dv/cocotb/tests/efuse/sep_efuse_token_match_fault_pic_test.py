@@ -130,7 +130,7 @@ class sep_efuse_token_match_fault_pic_test(sep_base_test):
                     return
 
     def _ras_grade(self) -> None:
-        """CHK-RAS-TOKEN_MATCH_FAULT-IDLE, -RISE and -SHAPE; the delay is OBS, the clear INFO."""
+        """CHK-RAS-TOKEN_MATCH_FAULT-IDLE, -RISE and -SHAPE; the delay and the clear are INFO."""
         w, m_open, m_inj = self.ras_w, self.ras_m_open, self.ras_m_inj
         chk = self.ras_chk
         if m_open is None or m_inj is None:

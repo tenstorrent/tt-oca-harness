@@ -38,8 +38,9 @@ Checks:
                     SCRAMBLER_CTRL reads 0x3 and the 16 reads equal the plaintexts
   CHK-SSCR-RST      a warm reset keeps 0x3 and the 8 words; a cold reset reads 0x0
                     and a kB write reads back
-  CHK-SSCR-LOCK0    the lock written with the enable at 0 makes the next store a
-                    scrambled write
+  CHK-SSCR-LOCK0    the lock written with the enable at 0 makes the next two
+                    stores scrambled writes: both count, and one word stored at
+                    two addresses reaches the SRAM port as two different words
   CHK-SSCR-ROWS     the 64 stores are 64 accepted SRAM writes that change at most
                     64 rows of the array
   CHK-SSCR-EN0      after the cold reset, with ``SCRAMBLER_CTRL.enable`` at its
@@ -92,26 +93,34 @@ Anchors: the scrambled-write monitor at the SRAM macro port and the array word a
 its kept rows (``KM-SRAM-MON``), the count of accepted SRAM writes
 (``KM-COUNT``), the read-only array tap in stored form (``KM-SRAM``), the
 frames of the KM mailbox read through ``HOST-MBX`` with an OKAY response, the
-SCRAMBLER_KEY value and its write count (``KM-CSR``), and the completed KM CPU
-stores to the SCRAMBLER_CTRL address (``KM-FETCH``).
+SCRAMBLER_KEY value and its write count (``KM-CSR``), the completed KM CPU
+stores to the SCRAMBLER_CTRL and SCRAMBLER_KEY addresses (``KM-FETCH``), and the
+address, strobes and W data of each of these stores in the write capture of the
+KM AXI adapter (``km_axi_wr_addr_o``, ``km_axi_wr_strb_o``, ``km_axi_wr_data_o``).
 
 Controls (a missing one fails the leaf): the first kA reads, the array word at
 each kept row, SCRAMBLER_KEY read before the lock, SCRAMBLER_CTRL 0x0 after the
 enable is cleared before the lock, the kB write before the lock that changes the
 stored word and the key write after the lock that reaches SCRAMBLER_KEY
-(``key_wr_reached``), each of the two SCRAMBLER_CTRL writes after the lock (enable
-0, then lock 0) seen as exactly one completed KM CPU store to the SCRAMBLER_CTRL
-address on ``KM-FETCH`` between the message before it and the message after it
-(``CTRL-SSCR-LOCKED-CTRL-WR``), SCRAMBLER_CTRL 0x3 before the two sub-word
-stores and exactly those two stores on ``KM-FETCH`` with the strobes of byte 1
-and of bytes 2-3 (``CTRL-SSCR-SUBWORD-PRE``), the SCRAMBLER_KEY write count at each kept slot (slots 0
+(``key_wr_reached``) as one store that carries kB (``CTRL-SSCR-LOCK-KEYWR``), each
+of the two SCRAMBLER_CTRL writes after the lock (enable 0, then lock 0) seen as
+exactly one completed KM CPU store to the SCRAMBLER_CTRL address on ``KM-FETCH``
+between the message before it and the message after it, with W data 0x2 (enable
+0, lock 1) and then 0x1 (enable 1, lock 0) (``CTRL-SSCR-LOCKED-CTRL-WR``),
+SCRAMBLER_CTRL 0x3 before the three sub-word stores and exactly those three
+stores on ``KM-FETCH`` with the strobes of byte 1, of bytes 2-3 and of byte 0
+and the W data 0x03, 0 and 0 on the strobed lanes, bits [1:0] of the halfword
+store not 0x3 (``CTRL-SSCR-SUBWORD-PRE``), the lock write of the enable-0 leg
+seen as exactly one SCRAMBLER_CTRL store with W data 0x2
+(``CTRL-SSCR-LOCK0-WR``), the SCRAMBLER_KEY write count at each kept slot (slots 0
 and 1 under one key, slot 2 one key write later, slot 3 two), the store before
 the lock that does not count, the tap word at the kept rows, the empty mailbox
 before the warm reset, SCRAMBLER_CTRL with the enable at 0 before the enable-0
 stores, and the 64 stores of the 64-store run each seen as one rise of the
 scrambled-write count, with SCRAMBLER_KEY (``KM-CSR``) reading kA at the ready
 and at the done message (``CTRL-SSCR-SBOX-STORES``). For each key epoch of
-the last boot (``CTRL-SSCR-EPOCH``): the scrambled-write count (``KM-SRAM-MON``)
+the last boot (``CTRL-SSCR-EPOCH``), with kA in SCRAMBLER_KEY at the ready
+message, so the write of key 0 changes the register: the scrambled-write count (``KM-SRAM-MON``)
 and the accepted SRAM write count (``KM-COUNT``) each rise by 8 between the
 previous message and the epoch message, SCRAMBLER_KEY (``KM-CSR``) holds the
 epoch key at the epoch message, and the message reports SCRAMBLER_CTRL = 0x1 and
@@ -134,6 +143,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import NamedTuple
 
 import cocotb
 import pyuvm
@@ -174,8 +184,10 @@ SCR_CTRL_RESET = _KM_CSR.reset("SCRAMBLER_CTRL_REG")
 SCR_CTRL_FIELDS = SCR_ENABLE | SCR_LOCK
 CTRL_LOCKED = SCR_ENABLE | SCR_LOCK
 _MBX_ST = _KM_MBX.fields("STATUS_REG")
-# SCRAMBLER_CTRL as the KM CPU addresses it (KM-FETCH store decode).
+# SCRAMBLER_CTRL and SCRAMBLER_KEY as the KM CPU addresses them (KM-FETCH store decode).
 SCR_CTRL_ADDR = _km_addr_define("KEY_MANAGER_KMCSR_SCRAMBLER_CTRL_BASE_ADDR")
+SCR_KEY_ADDR = _km_addr_define("KEY_MANAGER_KMCSR_SCRAMBLER_KEY_BASE_ADDR")
+WORD_STRB = 0xF
 # KM CPU strobes of the three sub-word stores of the image after the lock: a
 # byte store to byte 1, a halfword store to bytes 2-3, then a byte store to
 # byte 0.
@@ -184,6 +196,9 @@ SUBWORD_STRB = (
     0x3 << ((SCR_CTRL_ADDR + 2) & 3),
     0x1 << (SCR_CTRL_ADDR & 3),
 )
+# W data on the strobed lanes of these stores: 0x03 on byte 1, 0 on bytes 2-3,
+# 0 on byte 0.
+SUBWORD_LANES = (CTRL_LOCKED << 8, 0, 0)
 
 # --- image layout (km_rom_scr.S; checked against the image signature) -----------
 SIG_ADDR = 0x40
@@ -214,6 +229,11 @@ _WATCH_BOUND = 4 * _GROUP_BOUND
 
 def _h(v: int | None) -> str:
     return "X" if v is None else f"0x{v:08x}"
+
+
+def _lanes(strb: int) -> int:
+    """Data-bit mask of the byte lanes that ``strb`` selects."""
+    return sum(0xFF << (8 * i) for i in range(4) if (strb >> i) & 1)
 
 
 def signature_expect() -> tuple[int, ...]:
@@ -303,21 +323,31 @@ class _TransportError(AssertionError):
     pass
 
 
-class _CtrlStoreWatch:
-    """Completed KM CPU stores to SCRAMBLER_CTRL on the KM-FETCH tap.
+class _Store(NamedTuple):
+    """One completed KM CPU store: its strobes and the W data of the same write."""
+
+    strb: int
+    data: int | None  # None: the write capture is unknown or shows another write
+
+
+class _CsrStoreWatch:
+    """Completed KM CPU stores to SCRAMBLER_CTRL and SCRAMBLER_KEY, with their W data.
 
     Samples every clock after ``ReadOnly``. A store is a clock with
-    ``km_mem_valid_o``, ``km_mem_ready_o`` and a non-zero ``km_mem_wstrb_o``;
-    ``count`` counts those at word address ``SCR_CTRL_ADDR`` and ``strbs``
-    keeps their strobes in order. ``xz`` counts
+    ``km_mem_valid_o``, ``km_mem_ready_o`` and a non-zero ``km_mem_wstrb_o``
+    (KM-FETCH). The write capture of the KM AXI adapter (``km_axi_wr_addr_o``,
+    ``km_axi_wr_strb_o``, ``km_axi_wr_data_o``) registers at that handshake, so
+    it is read one clock later; the data is kept only when the captured word
+    address and strobes are those of the store. ``ctrl`` and ``key`` hold the
+    stores at ``SCR_CTRL_ADDR`` and ``SCR_KEY_ADDR`` in order. ``xz`` counts
     clocks where VALID or READY, or the strobe or address of a handshake, is
     not 0 or 1.
     """
 
     def __init__(self, test: sep_base_test) -> None:
         self.test = test
-        self.count = 0
-        self.strbs: list[int] = []
+        self.ctrl: list[_Store] = []
+        self.key: list[_Store] = []
         self.xz = 0
         self._on = False
 
@@ -328,12 +358,27 @@ class _CtrlStoreWatch:
     def stop(self) -> None:
         self._on = False
 
+    def _captured(self, addr: int, strb: int) -> int | None:
+        top = cocotb.top
+        rd = self.test.rd
+        try:
+            got = (rd(top.km_axi_wr_addr_o) & ~0x3, rd(top.km_axi_wr_strb_o))
+            data = rd(top.km_axi_wr_data_o)
+        except AssertionError:
+            return None
+        return data if got == (addr, strb) else None
+
     async def _run(self) -> None:
         top = cocotb.top
         rd = self.test.rd
+        stores = {SCR_CTRL_ADDR: self.ctrl, SCR_KEY_ADDR: self.key}
+        last: tuple[int, int] | None = None
         while self._on:
             await RisingEdge(top.clk_i)
             await ReadOnly()
+            if last is not None:
+                stores[last[0]].append(_Store(last[1], self._captured(*last)))
+                last = None
             try:
                 hs = rd(top.km_mem_valid_o) & rd(top.km_mem_ready_o)
                 strb = rd(top.km_mem_wstrb_o) if hs else 0
@@ -341,9 +386,8 @@ class _CtrlStoreWatch:
             except AssertionError:
                 self.xz += 1
                 continue
-            if strb and addr == SCR_CTRL_ADDR:
-                self.count += 1
-                self.strbs.append(strb)
+            if strb and addr in stores:
+                last = (addr, strb)
 
 
 @pyuvm.test()
@@ -684,18 +728,20 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
             g64 += await self._recv(16, f"words64-{k}", "SSCR-ALIAS")
         key_wr: dict = {}
         ctrl_wr: dict = {}
-        ctrl_watch = _CtrlStoreWatch(self)
+        key_st: dict = {}
+        ctrl_watch = _CsrStoreWatch(self)
         ctrl_watch.start()
 
         def count_key_wr(name: str):
             async def fn() -> None:
                 key_wr[name] = self.rd_known(self.dut.km_csr_scrambler_key_wr_count_o)
+                key_st[name] = len(ctrl_watch.key)
 
             return fn
 
         def count_ctrl_wr(name: str):
             async def fn() -> None:
-                ctrl_wr[name] = ctrl_watch.count
+                ctrl_wr[name] = len(ctrl_watch.ctrl)
 
             return fn
 
@@ -710,6 +756,7 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
 
         g_kb_locked = await self._recv(8, "kb-locked", "SSCR-LOCK", before=at_kb_locked)
         key_wr_reached = key_wr["kb_locked"] - key_wr["locked"]
+        key_stores = ctrl_watch.key[key_st["locked"] : key_st["kb_locked"]]
         g_en0_locked = await self._recv(
             9, "enable0-locked", "SSCR-LOCK", before=count_ctrl_wr("enable0_locked")
         )
@@ -722,15 +769,22 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         ctrl_watch.stop()
         # The image drains each message before its next store, so exactly one
         # SCRAMBLER_CTRL store lies between two message hooks.
-        en0_stores = ctrl_wr["enable0_locked"] - ctrl_wr["kb_locked"]
-        lock0_stores = ctrl_wr["lock0_locked"] - ctrl_wr["enable0_locked"]
+        en0_stores = ctrl_watch.ctrl[ctrl_wr["kb_locked"] : ctrl_wr["enable0_locked"]]
+        lock0_stores = ctrl_watch.ctrl[ctrl_wr["enable0_locked"] : ctrl_wr["lock0_locked"]]
         self.chk.ctrl(
             "SSCR-LOCKED-CTRL-WR",
-            en0_stores == 1 and lock0_stores == 1 and ctrl_watch.xz == 0,
+            en0_stores == [_Store(WORD_STRB, SCR_LOCK)]
+            and lock0_stores == [_Store(WORD_STRB, SCR_ENABLE)]
+            and ctrl_watch.xz == 0,
             addr=_h(SCR_CTRL_ADDR),
-            enable0_stores=en0_stores,
-            lock0_stores=lock0_stores,
+            enable0_stores=len(en0_stores),
+            lock0_stores=len(lock0_stores),
             expect=1,
+            enable0_data=[_h(w.data) for w in en0_stores],
+            expect_enable0_data=_h(SCR_LOCK),
+            lock0_data=[_h(w.data) for w in lock0_stores],
+            expect_lock0_data=_h(SCR_ENABLE),
+            strb=[f"0x{w.strb:x}" for w in en0_stores + lock0_stores],
             xz_clocks=ctrl_watch.xz,
         )
         self._subword_check(g_lock0_locked[0], g_sub, ctrl_watch, ctrl_wr)
@@ -750,6 +804,7 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
             self._lock_checks(
                 None,
                 key_wr_reached,
+                key_stores,
                 g_en0,
                 g_key_unlocked,
                 g_locked,
@@ -777,6 +832,7 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
             self._lock_checks(
                 key_pair_ne,
                 key_wr_reached,
+                key_stores,
                 g_en0,
                 g_key_unlocked,
                 g_locked,
@@ -897,24 +953,44 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         0022 Issue H.c, B1.1, "Write strobes"); each outcome leaves 0x3, so
         the store response is not graded. The control needs the lock set
         before the stores and exactly the three stores, with the byte-1
-        strobe, the bytes 2-3 strobe and then the byte-0 strobe, on KM-FETCH.
+        strobe, the bytes 2-3 strobe and then the byte-0 strobe, on KM-FETCH,
+        and the strobed lanes of their W data: 0x03, 0 and 0. Bits [1:0] of
+        the halfword store must differ from 0x3, or a write of the whole bus
+        word would not show. The other unstrobed lanes are printed, not graded.
         """
-        strbs = watch.strbs[ctrl_wr["lock0_locked"] : ctrl_wr["subword_locked"]]
+        stores = watch.ctrl[ctrl_wr["lock0_locked"] : ctrl_wr["subword_locked"]]
+        strbs = [w.strb for w in stores]
+        data = [w.data for w in stores]
+        lanes_ok = [
+            d is not None and d & _lanes(m) == v
+            for d, m, v in zip(data, SUBWORD_STRB, SUBWORD_LANES, strict=False)
+        ] == [True] * 3
+        half23_low_ne = lanes_ok and data[1] & SCR_CTRL_FIELDS != CTRL_LOCKED
         self.chk.ctrl(
             "SSCR-SUBWORD-PRE",
-            pre == CTRL_LOCKED and tuple(strbs) == SUBWORD_STRB and watch.xz == 0,
+            pre == CTRL_LOCKED
+            and tuple(strbs) == SUBWORD_STRB
+            and lanes_ok
+            and half23_low_ne
+            and watch.xz == 0,
             ctrl_before=_h(pre),
             strb=[f"0x{v:x}" for v in strbs],
             expect_strb=[f"0x{v:x}" for v in SUBWORD_STRB],
+            data=[_h(v) for v in data],
+            expect_lanes=[_h(v) for v in SUBWORD_LANES],
+            lanes_ok=lanes_ok,
+            half23_low_ne=half23_low_ne,
             xz_clocks=watch.xz,
         )
         want = [CTRL_LOCKED, CTRL_LOCKED, CTRL_LOCKED]
+        by_strb = {w.strb: w.data for w in stores}
+        byte1, half23, byte0 = (_h(by_strb.get(m)) for m in SUBWORD_STRB)
         self.chk.ok(
             "SSCR-SUBWORD",
             g_sub == want,
-            byte1_data=_h(0x0303_0303),
-            half23_data=_h(0),
-            byte0_data=_h(0),
+            byte1_data=byte1,
+            half23_data=half23,
+            byte0_data=byte0,
             ctrl_after_byte1=_h(g_sub[0]),
             ctrl_after_half23=_h(g_sub[1]),
             ctrl_after_byte0=_h(g_sub[2]),
@@ -925,6 +1001,7 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         self,
         key_pair_ne,
         key_wr_reached,
+        key_stores: list[_Store],
         g_en0,
         g_key_unlocked,
         g_locked,
@@ -940,9 +1017,13 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         self.chk.ctrl("SSCR-LOCK-EN0", en0_ctrl == 0, en0_ctrl=_h(en0_ctrl))
         self.chk.ctrl(
             "SSCR-LOCK-KEYWR",
-            bool(key_pair_ne) and key_wr_reached >= 1,
+            bool(key_pair_ne) and key_wr_reached >= 1 and key_stores == [_Store(WORD_STRB, p.kb)],
             key_pair_ne=key_pair_ne,
             key_wr_reached=key_wr_reached,
+            key_stores=len(key_stores),
+            key_strb=[f"0x{w.strb:x}" for w in key_stores],
+            key_data_sha=["X" if w.data is None else word_digest([w.data]) for w in key_stores],
+            exp_kb_sha=word_digest([p.kb]),
         )
         ctrl_rds = [g_locked[0], g_en0_locked[0], g_lock0_locked[0]]
         key_rd_locked = g_locked[1]
@@ -1077,21 +1158,33 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         )
 
     async def _boot4(self) -> None:
-        """Lock written with the enable at 0: the next store is a scrambled write."""
+        """Lock written with the enable at 0: the next two stores are scrambled writes."""
         await self._cold_release(4)
+        kept: list[int] = []
         cnt: dict[str, int] = {}
         wr: dict[str, int] = {}
+        ctrl_wr: dict[str, int] = {}
+        watch = _CsrStoreWatch(self)
 
         def sample(name: str):
             async def fn() -> None:
                 cnt[name] = self.rd_known(self.dut.km_sram_scr_wr_count_o)
                 wr[name] = self.rd_known(self.dut.km_sram_write_count_o)
+                ctrl_wr[name] = len(watch.ctrl)
 
             return fn
 
         r0 = await self._recv(1, "lock0-ready", "SSCR-LOCK0", before=sample("c0"))
+        watch.start()
         r1 = await self._recv(1, "lock0-one", "SSCR-LOCK0", before=sample("c1"))
-        g = await self._recv(2, "lock0-done", "SSCR-LOCK0", before=sample("c2"))
+
+        async def at_done() -> None:
+            await sample("c2")()
+            data = self.rd_known(self.dut.km_sram_scr_wr_data_o)
+            kept.extend((data >> (32 * i)) & WORD for i in range(2))
+
+        g = await self._recv(2, "lock0-done", "SSCR-LOCK0", before=at_done)
+        watch.stop()
         close_graded_window(self.logger)
         d10 = cnt["c1"] - cnt["c0"]
         d21 = cnt["c2"] - cnt["c1"]
@@ -1101,12 +1194,28 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         self.chk.ctrl(
             "SSCR-LOCK0-OFF", d10 == 0 and w10 == 1 and frames, c1_minus_c0=d10, writes_c0_c1=w10
         )
+        # The image waits for the read of the "one" message before its lock write.
+        lock_stores = watch.ctrl[ctrl_wr["c1"] : ctrl_wr["c2"]]
+        self.chk.ctrl(
+            "SSCR-LOCK0-WR",
+            lock_stores == [_Store(WORD_STRB, SCR_LOCK)] and watch.xz == 0,
+            addr=_h(SCR_CTRL_ADDR),
+            stores=len(lock_stores),
+            expect=1,
+            strb=[f"0x{w.strb:x}" for w in lock_stores],
+            data=[_h(w.data) for w in lock_stores],
+            expect_data=_h(SCR_LOCK),
+            xz_clocks=watch.xz,
+        )
         self.chk.ok(
             "SSCR-LOCK0",
-            d21 == 1 and w21 == 1 and frames,
+            d21 == 2 and w21 == 2 and kept[0] != kept[1] and frames,
             c1_minus_c0=f"{d10}(control)",
             c2_minus_c1=d21,
             writes_c1_c2=w21,
+            expect_writes=2,
+            stored=[_h(v) for v in kept],
+            stored_differ=kept[0] != kept[1],
             ctrl_rd_logged=_h(g[0]),
             frames_ok=frames,
         )
@@ -1154,10 +1263,13 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         self.chk.ctrl(
             "SSCR-EPOCH",
             ready == [MSG_READY]
+            and key["ep-ready"] == p.ka
             and scr_d == [8, 8, 8]
             and wr_d == [8, 8, 8]
             and all(key_ok)
             and ctrl_rd == [SCR_ENABLE] * 3,
+            key_before_sha=word_digest([key["ep-ready"]]),
+            exp_key_before_sha=word_digest([p.ka]),
             epochs=[t for t, _, _ in epochs],
             scr_writes=scr_d,
             sram_writes=wr_d,

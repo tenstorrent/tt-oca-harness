@@ -4,7 +4,7 @@
 
 # Helper for running repo commands in the OCAH nix-built container.
 #
-#   Usage: docker-run.sh <build|ensure|image-hash|images|refresh|prune|rmi TAG|verify|run CMD...|run-here CMD...|shell|shell-here|nixos-shell|nix-fmt|nix-fmt-check|doc-html [trm|integrator|programmer|appnotes|home|starting|all]|doc-pdf [trm|integrator|programmer|appnotes|starting|datasheets]|doc-stage>
+#   Usage: docker-run.sh <build|ensure|image-hash|images|refresh|prune|rmi TAG|verify|run CMD...|run-here CMD...|shell|shell-here|nixos-shell|nix-fmt|nix-fmt-check|doc-html [trm|integrator|programmer|appnotes|home|starting|verification|all]|doc-pdf [trm|integrator|programmer|appnotes|starting|datasheets]|doc-stage>
 #   'doc-html all'  builds the real combined multi-book site (antora-playbook.yml) -- this
 #                   is what gets deployed
 #   'doc-stage'     adds PDFs + .nojekyll on top of an already-built combined site -- pure
@@ -696,10 +696,11 @@ doc_product_paths() {
   programmer) echo "doc/programmer antora-programmer-playbook.yml ocah-doc-programmer-setup ocah-doc-programmer-pdf" ;;
   appnotes) echo "doc/appnotes antora-appnotes-playbook.yml ocah-doc-appnotes-setup ocah-doc-appnotes-pdf" ;;
   starting) echo "doc/starting antora-starting-playbook.yml ocah-doc-starting-setup ocah-doc-starting-pdf" ;;
+  verification) echo "doc/verification antora-verification-playbook.yml ocah-doc-verification-setup" ;;
   home) echo "doc/home antora-home-playbook.yml ocah-doc-home-setup" ;;
   datasheets) echo "doc/datasheets - ocah-doc-datasheets-setup ocah-doc-datasheets-pdf" ;;
   *)
-    echo "error: unknown doc product '$1' (expected trm, integrator, programmer, appnotes, home, starting or datasheets)" >&2
+    echo "error: unknown doc product '$1' (expected trm, integrator, programmer, appnotes, home, starting, verification or datasheets)" >&2
     exit 1
     ;;
   esac
@@ -758,7 +759,7 @@ doc_html() {
   fi
   doc_setup "$product"
   if [ "$product" = trm ]; then
-    for companion in home integrator programmer appnotes starting; do
+    for companion in home integrator programmer appnotes starting verification; do
       doc_setup "$companion"
     done
     rtl_modules_reference
@@ -787,6 +788,7 @@ doc_html_all() {
   doc_setup appnotes
   doc_setup home
   doc_setup starting
+  doc_setup verification
   rtl_modules_reference
   run ${net_args[@]+"${net_args[@]}"} env \
     SITE_SEARCH_PROVIDER=lunr \

@@ -5,9 +5,12 @@
 One leg locks one filter entry with a write whose W is held
 ``LOCK_WINDOW_W_DELAY_CYCLES`` clocks after its AW, and issues two more writes
 to the same entry on the same AXI ID together with it, so their AWs are on the
-``s_axi`` pins before the lock write's W. Same-ID writes take effect in issue
-order (AMBA IHI 0022, A6 transaction ordering), so both are subsequent to the
-lock write: each must complete SLVERR and leave the entry unchanged
+``s_axi`` pins before the lock write's W. The three writes carry AWCACHE 0b0000
+(Device Non-bufferable). Device writes with one ID to one subordinate stay in
+issue order whatever their addresses, and each is observed by the next before
+its response (Arm IHI 0022E, A4.3.2, A6.2, A6.4 and Table A6-1), so both queued
+writes are subsequent to the lock write: each must complete SLVERR and leave
+the entry unchanged
 (``hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84`` ``locked``;
 ``hw/ip/axi_filter/doc/index.adoc:155-162``).
 
@@ -42,6 +45,10 @@ LOCK_WINDOW_W_DELAY_CYCLES = 20
 # AXI ID of the lock write and the writes queued behind it. Non-zero, so they
 # do not queue behind background ID-0 reads on s_axi.
 LOCK_WINDOW_WR_ID = 1
+# AWCACHE of the lock write and the writes queued behind it: Device
+# Non-bufferable. AXI orders same-ID writes to different addresses for Device
+# memory only (Arm IHI 0022E, Table A6-1).
+LOCK_WINDOW_AWCACHE = 0b0000
 
 # The issue leg's queued writes: group_id in the FILTER_CONFIG low word, over
 # the register's reset value, and START_ADDR bits [47:32].
@@ -79,9 +86,10 @@ class LockWindowLeg:
     queued_resps: tuple[int, ...] = ()
     readback: dict[str, int | None] = field(default_factory=dict)
     expected: dict[str, int] = field(default_factory=dict)
-    # s_axi pins: AW handshakes (cycle, addr) on LOCK_WINDOW_WR_ID, and the
-    # cycle of the lock write's W handshake.
+    # s_axi pins: AW handshakes (cycle, addr) on LOCK_WINDOW_WR_ID, AWCACHE of
+    # each of those handshakes, and the cycle of the lock write's W handshake.
     aw_handshakes: list[tuple[int, int]] = field(default_factory=list)
+    aw_caches: list[int] = field(default_factory=list)
     lock_w_handshake: int | None = None
 
     @property
@@ -95,11 +103,14 @@ class LockWindowLeg:
     @property
     def queued_in_lock_window(self) -> bool:
         """The lock write's AW is the first AW handshake, and each queued write's
-        AW handshakes after it and before the lock write's W handshake."""
+        AW handshakes after it and before the lock write's W handshake. Every AW
+        carries ``LOCK_WINDOW_AWCACHE``."""
         lock_aw = self.aw_handshake(self.lock_write)
         if lock_aw is None or self.lock_w_handshake is None:
             return False
         if self.aw_handshakes[0][1] != self.lock_write.addr:
+            return False
+        if any(c != LOCK_WINDOW_AWCACHE for c in self.aw_caches):
             return False
         queued = [self.aw_handshake(q) for q in self.queued_writes]
         return all(c is not None and lock_aw < c < self.lock_w_handshake for c in queued)
@@ -158,6 +169,7 @@ class SepFabricFilterLockWindow:
             (write.data & ((1 << (8 * write.acc.nbytes)) - 1)).to_bytes(write.acc.nbytes, "little"),
             size=SIZE_OF[write.acc.nbytes],
             id=LOCK_WINDOW_WR_ID,
+            attrs={"cache": LOCK_WINDOW_AWCACHE},
             check_response=False,
         )
 
@@ -177,6 +189,7 @@ class SepFabricFilterLockWindow:
                 addr = int(dut.s_axi_awaddr.value)
                 lock_aw_seen |= addr == leg.lock_write.addr
                 leg.aw_handshakes.append((cycle, addr))
+                leg.aw_caches.append(int(dut.s_axi_awcache.value))
             if (
                 lock_aw_seen
                 and leg.lock_w_handshake is None

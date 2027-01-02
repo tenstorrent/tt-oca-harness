@@ -17,10 +17,11 @@ The port programmed is ``sep_reset_n`` from the integrator SEP-slice table.
 The TAP instruction that selects this TDR is outside this DUT. The per-port
 override pins stay 0, so a probe that rises is the register's output.
 
-``SW_RESET_N`` sits in the ``sep_reset_n`` domain. After the TDR enables
-the override with the reset value released, a read returns the register's
-reset default while sensing is still open. Restoring the TDR enable holds
-the reset again, graded on the reset probes. Feature control stays the
+``SW_RESET_N`` sits in the ``sep_reset_n`` domain. After the TDR enables the
+override with the reset value released, a read returns the register's reset
+default while sensing is still open. The reset stays released up to the
+Update-DR that restores the TDR enable, and that Update-DR holds the reset
+again; both are graded on the reset probes. Feature control stays the
 withheld profile. After sensing completes with the override off, the reset
 releases, the same read returns the reset default again, and FEAT_CTRL reads
 the PROD golden of the pinned image, so the withheld read is not a register
@@ -31,7 +32,9 @@ In the same released window, with sensing still open, a 64-bit read of
 reads 0 (CHK-SENSE-STATUS-PRE,
 hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field
 indicates the SEP fuse sense status). Sense done reads 0 before and after the
-read; otherwise the window closed and the check reports WINDOW-CLOSED.
+read; otherwise the window closed and the check reports WINDOW-CLOSED. After
+sensing completes, the same read answers OKAY and the field reads 1
+(CHK-SENSE-STATUS-LIVE, same RDL lines), so the 0 is not a field stuck at zero.
 """
 
 from __future__ import annotations
@@ -57,14 +60,14 @@ _MAX_SENSE_CYCLES = 20_000
 _SENSE_DONE_MASK = SEP_CPU_CTRL.field_mask("SEP_FUSE_SENSE_STATUS", "sep_fuse_sense_done")
 # hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field shows the
 # SEP fuse sense status. The polarity comes from the field name sep_fuse_sense_done
-# and its reset value 0, so it reads 0 while sensing runs.
+# and its reset value 0, so it reads 0 while sensing runs and 1 after sense-done.
 _SENSE_RUNNING_FIELD = 0
+_SENSE_COMPLETE_FIELD = _SENSE_DONE_MASK
 _RESET_SYNC_CYCLES = 32
 # hw/sys/sep/doc/lifecycle_controller.adoc: INVALID feature-control profile
 # before sensing completes.
 _WITHHELD_LC = 0xF
 # Fixed disable vectors, so the sensed PROD FEAT_CTRL is a known non-zero word.
-# SYS_DIS bit 0 stays clear.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _SEP_RESET_N = ("sep_reset_n",)
@@ -74,6 +77,21 @@ _SEP_RESET_N_PORT = port_index("sep_reset_n")
 @pyuvm.test()
 class sep_sec_dis_reset_reach_test(sep_base_test):
     """An IC_RESET TDR write reaches SW_RESET_N before fuse sensing finishes."""
+
+    required_evidence = (
+        "CHK-TDR-IDLE",
+        "CHK-TDR-CAPTURE",
+        "CHK-TDR-CTRL",
+        "CHK-TDR-RELEASE",
+        "CHK-REACH",
+        "CHK-SENSE-STATUS-PRE",
+        "CHK-FEAT-CLOSED",
+        "CHK-TDR-REHOLD",
+        "CHK-SENSE-RELEASE",
+        "CHK-SENSE-REACH",
+        "CHK-SENSE-STATUS-LIVE",
+        "CHK-FEAT-SENSED",
+    )
 
     def _require_sense_open(self, label: str) -> None:
         dut = cocotb.top
@@ -120,6 +138,30 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
                 f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
                 f"at cycle {cycle} of {_RESET_SYNC_CYCLES}, want {want}/{want} throughout"
             )
+
+    async def _watch_level(self, want: int, updates: int, label: str, action: str) -> int:
+        """Both probes read ``want`` on every clk_i edge up to Update-DR number
+        ``updates`` from the call. Returns the edges watched.
+
+        The watch ends at the rise of the update strobe. The TDR outputs move on the
+        TCK fall after it, so the change that this Update-DR makes is never sampled.
+        """
+        dut = cocotb.top
+        edges = seen = last = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            update = self.rd_known(dut.jtag_ic_reset_update_en_i)
+            seen += int(update == 1 and last == 0)
+            last = update
+            if seen == updates:
+                return edges
+            self._require_sense_open(label)
+            cpu_rst, fabric_rst = self._probes()
+            assert (cpu_rst, fabric_rst) == (want, want), (
+                f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
+                f"at edge {edges} before the Update-DR that {action}, want {want}/{want}"
+            )
+            edges += 1
 
     async def _wait_sense_release(self, label: str) -> tuple[int, int]:
         """Started while sensing is open: both probes read 0 on every edge before
@@ -176,6 +218,31 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
         return got
 
+    async def _read_sense_status(self, name: str) -> tuple[bool, int, str]:
+        """One 64-bit read of SEP_FUSE_SENSE_STATUS: (completed with OKAY, the
+        ``sep_fuse_sense_done`` field, the log text). A read that does not answer
+        within the AXI bound reports ``timed_out=1`` and is not OKAY."""
+        seq = SepAxiAccessSeq(
+            name,
+            op=SepAxiOp.READ,
+            addr=SEP_FUSE_SENSE_STATUS,
+            length=8,
+            size=3,
+            allow_ungraded_read_resp=True,
+            allow_timeout=True,
+        )
+        await self.start_seq(seq)
+        cpu_rst, fabric_rst = self._probes()
+        rdata = seq.rdata & ((1 << 64) - 1)
+        field = rdata & _SENSE_DONE_MASK
+        msg = (
+            f"SEP_FUSE_SENSE_STATUS @0x{SEP_FUSE_SENSE_STATUS:08x} resp={seq.resp_code} "
+            f"timed_out={int(seq.timed_out)} rdata=0x{rdata:016x} field=0x{field:x} "
+            f"sense_done={self.rd_known(cocotb.top.sep_fuse_sense_done_o)} "
+            f"sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}"
+        )
+        return not seq.timed_out and seq.resp_code == RESP_OKAY, field, msg
+
     async def _check_sense_status_pre(self) -> None:
         """CHK-SENSE-STATUS-PRE: SEP_FUSE_SENSE_STATUS read while sensing runs.
 
@@ -186,28 +253,26 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         """
         label = "CHK-SENSE-STATUS-PRE"
         self._require_sense_open(label)
-        seq = SepAxiAccessSeq(
-            "sense_status_pre",
-            op=SepAxiOp.READ,
-            addr=SEP_FUSE_SENSE_STATUS,
-            length=8,
-            size=3,
-            allow_ungraded_read_resp=True,
-            allow_timeout=True,
-        )
-        await self.start_seq(seq)
+        okay, field, msg = await self._read_sense_status("sense_status_pre")
         self._require_sense_open(label)
-        cpu_rst, fabric_rst = self._probes()
-        rdata = seq.rdata & ((1 << 64) - 1)
-        field = rdata & _SENSE_DONE_MASK
-        msg = (
-            f"SEP_FUSE_SENSE_STATUS @0x{SEP_FUSE_SENSE_STATUS:08x} resp={seq.resp_code} "
-            f"timed_out={int(seq.timed_out)} rdata=0x{rdata:016x} field=0x{field:x} "
-            f"sense_done=0 sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}"
-        )
         want = _SENSE_RUNNING_FIELD
-        assert not seq.timed_out and seq.resp_code == RESP_OKAY and field == want, (
+        assert okay and field == want, (
             f"{label} FAIL: {msg}; want resp=OKAY field=0x{want:x} while sense runs"
+        )
+        self.logger.info("%s PASS: %s", label, msg)
+
+    async def _check_sense_status_live(self) -> None:
+        """CHK-SENSE-STATUS-LIVE: SEP_FUSE_SENSE_STATUS read after sense-done.
+
+        The ``sep_fuse_sense_done`` field indicates the SEP fuse sense status
+        (sep_cpu_ctrl.rdl:257-261), so with sense done it reads 1. It shows that the
+        read of CHK-SENSE-STATUS-PRE can return a 1.
+        """
+        label = "CHK-SENSE-STATUS-LIVE"
+        okay, field, msg = await self._read_sense_status("sense_status_live")
+        want = _SENSE_COMPLETE_FIELD
+        assert okay and field == want, (
+            f"{label} FAIL: {msg}; want resp=OKAY field=0x{want:x} after sense-done"
         )
         self.logger.info("%s PASS: %s", label, msg)
 
@@ -224,6 +289,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
 
         tdr = SepIcResetTdr(self.rd_known)
+        watch = cocotb.start_soon(self._watch_level(0, 2, "CHK-TDR-RELEASE", "clears reset_enable"))
         await tdr.reset_and_select()
         self._require_sense_open("CHK-TDR-IDLE")
         await self._hold_probes(0, "CHK-TDR-IDLE")
@@ -262,6 +328,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         assert shifted_out == ctrl_word, f"CTRL-MISSING TDR-DECOY-SHIFT: {line}"
         self.logger.info("CTRL-TDR-DECOY-SHIFT seen: %s", line)
         readback = await tdr.capture_shift_update(tdr_word(apply=_SEP_RESET_N))
+        held_edges = await watch
         self._require_sense_open("CHK-TDR-CTRL")
         assert decoy != ctrl_word and readback == ctrl_word, (
             f"CHK-TDR-CTRL FAIL: Capture-DR after the reset_control[{_SEP_RESET_N_PORT}]=0 "
@@ -281,12 +348,17 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
         self._require_sense_open("CHK-TDR-RELEASE")
         await self._wait_probes(1, "CHK-TDR-RELEASE")
+        watch = cocotb.start_soon(
+            self._watch_level(1, 1, "CHK-TDR-REHOLD", "restores reset_enable")
+        )
         self._pins_stay_clear("CHK-TDR-RELEASE")
         self.logger.info(
             "CHK-TDR-RELEASE PASS: TDR reset_enable[%d]=0 reset_control[%d]=1 "
-            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0",
+            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0 "
+            "after 0/0 on %d edges up to the release Update-DR",
             _SEP_RESET_N_PORT,
             _SEP_RESET_N_PORT,
+            held_edges,
         )
 
         got = await self._read_sw_reset("CHK-REACH")
@@ -318,12 +390,15 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
 
         await tdr.capture_shift_update(IC_RESET_IDLE)
+        released_edges = await watch
         self._require_sense_open("CHK-TDR-REHOLD")
         await self._wait_probes(0, "CHK-TDR-REHOLD")
         self._pins_stay_clear("CHK-TDR-REHOLD")
         self.logger.info(
             "CHK-TDR-REHOLD PASS: TDR reset_enable restored, "
-            "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 sense_done=0"
+            "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 sense_done=0 "
+            "after 1/1 on %d edges up to the re-hold Update-DR",
+            released_edges,
         )
 
         release = cocotb.start_soon(self._wait_sense_release("CHK-SENSE-RELEASE"))
@@ -343,6 +418,8 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
             SEP_RESET_CTRL_SW_RESET_N,
             got,
         )
+
+        await self._check_sense_status_live()
 
         withheld = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=0)
         sensed = feat_ctrl_expected(LC_PROD, _SIP_DIS, _SYS_DIS, sec_dis=0)

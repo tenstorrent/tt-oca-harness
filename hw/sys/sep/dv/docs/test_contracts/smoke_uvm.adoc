@@ -203,7 +203,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |===
 |Checker |Contract
 |CTRL-SRAM-PRE
-|A read of the target location before any write answers `OKAY` with a word other than the 64-bit pattern, so CHK-STORE cannot pass on a word that was already there. The `OKAY` is required because a refused read returns 0, which also differs from the pattern. The read data is logged and not graded: the macro has no array reset, and the value comes from simulator memory initialisation. A miss logs `CTRL-MISSING SRAM-PRE` and fails the leaf.
+|A read of the target location before any write answers `OKAY` with a word other than the 64-bit pattern, so CHK-STORE cannot pass on a word that was already there. The `OKAY` is required because a refused read returns 0, which also differs from the pattern. The read data is logged and not graded here: the SEP zeroes the whole SRAM after each SEP reset (`doc/integrator/src/smu-sep.adoc:118-120`), and `sep_sram_ecc_test` (`CHK-SRAM-INIT-ZERO`) grades that. A miss logs `CTRL-MISSING SRAM-PRE` and fails the leaf.
 |CHK-STORE
 |A 64-bit write stores and reads back exactly.
 |CTRL-SRAM-NARROW
@@ -647,7 +647,9 @@ both registers read back as 0 (CHK-MISALIGN-CLEAR).
 `+SEP_CLOCK_UVM_WDT_RST_INPUT_RESET_PATH_TEST_LOOPS`). Adds a second CHK-ASSERT read after a seeded extra hold of
 0 to 15 system clocks. Each pass releases the main reset after the
 CHK-ISOLATION control, and the next pass's CHK-BASELINE proves both resets
-recovered.
+recovered. Does not run the cocotb-only parts: the arming of the watchdog
+registers (CTRL-WDT-ARM), the read during the watchdog reset
+(INFO-WDT-RD-IN-RST), CHK-WDT-RST-SYNC and CHK-CPU-RST-AND.
 
 |<<sep_irq_ip_to_aggregator_test,`sep_irq_ip_to_aggregator_test`>>
 |Same as the cocotb procedure, over sixteen seeded passes by default

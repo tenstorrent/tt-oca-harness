@@ -27,7 +27,8 @@ Definitions (shared rules of the DMA entries):
   wait (bounded) for a rise of ``dma_busy_probe_o`` after that write. The
   number of GO writes is returned as ``go_writes`` and is not graded here.
 * A wait for DONE has a bound that scales with the transfer size. An expired
-  bound logs and raises ``FAIL-DMA-TIMEOUT``.
+  bound logs and raises ``FAIL-DMA-TIMEOUT``; an expired ``poll_status`` raises
+  the same name.
 """
 
 from __future__ import annotations
@@ -255,15 +256,23 @@ class SepDmaOps:
         await self.test.start_seq(seq)
         return seq
 
+    @staticmethod
+    def _resp_text(access: str, addr: int, seq: SepAxiAccessSeq) -> str:
+        """Failure text of a register access whose response is not OKAY."""
+        return (
+            f"FAIL-DMA-RESP {access} @0x{addr:08x} resp={seq.resp_code}, "
+            f"expected OKAY (0), seq={seq.get_name()}"
+        )
+
     async def wr(self, addr: int, data: int) -> None:
         seq = await self.access(SepAxiOp.WRITE, addr, data)
         if not seq.resp_ok:
-            raise AssertionError(f"DMA write @0x{addr:08x} resp={seq.resp_code}, not OKAY")
+            raise AssertionError(self._resp_text("write", addr, seq))
 
     async def rd(self, addr: int) -> int:
         seq = await self.access(SepAxiOp.READ, addr)
         if not seq.resp_ok:
-            raise AssertionError(f"DMA read @0x{addr:08x} resp={seq.resp_code}, not OKAY")
+            raise AssertionError(self._resp_text("read", addr, seq))
         return int(seq.rdata) & 0xFFFF_FFFF
 
     # ---- configuration -----------------------------------------------------
@@ -341,7 +350,7 @@ class SepDmaOps:
             if pred(st):
                 return st
         raise AssertionError(
-            f"DMA wait '{what}' expired after {bound} STATUS reads "
+            f"FAIL-DMA-TIMEOUT: '{what}' not seen in {bound} STATUS reads "
             f"(last {st.fmt() if st else 'none'})"
         )
 
@@ -378,8 +387,8 @@ class SepDmaOps:
             if st.chunk_done and not st.busy:
                 if max_go is not None and go_writes >= max_go:
                     raise AssertionError(
-                        f"DMA{tag}: CHUNK_DONE=1 DONE=0 BUSY=0 after {go_writes} GO writes "
-                        f"(cap {max_go}); {st.fmt()}"
+                        f"FAIL-DMA-TIMEOUT{tag}: CHUNK_DONE=1 DONE=0 BUSY=0 after "
+                        f"{go_writes} GO writes (cap {max_go}); {st.fmt()}"
                     )
                 if w1c_chunk_done:
                     await self.wr(STATUS, ST_CHUNK_DONE)

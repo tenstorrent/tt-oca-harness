@@ -81,6 +81,7 @@ localparam int unsigned FcovOwnSepFabricOutboundRemapFilterWalkTest = 760;
 localparam int unsigned FcovOwnSepFabricInboundFilterWindowWalkTest = 761;
 localparam int unsigned FcovOwnSepFabricRemapFilterCsrBankTest = 762;
 localparam int unsigned FcovOwnSepFabricSlotCsrStrobeRandTest = 767;
+localparam int unsigned FcovOwnSepFabricAllMasterTrafficRandTest = 794;
 
 // Mailbox, IRQ and PIC.
 localparam int unsigned FcovOwnSepMailboxFifoModelRandTest = 313;

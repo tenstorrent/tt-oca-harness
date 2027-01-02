@@ -445,8 +445,9 @@ content.
 
 |Render this guide
 |The `asciidoctor` and `asciidoctor-pdf` commands in the guide index
-|`tools/dv/doc` is not staged by the Antora build or the documentation
-workflow; `make ocah-lint-vale VALE_PATH=tools/dv/doc` lints its prose.
+|`make ocah-doc-verification-html` builds the Design Verification Guide of the
+documentation site, which includes these pages.
+`make ocah-lint-vale VALE_PATH=tools/dv/doc` lints their prose.
 |===
 
 == Changing an interface

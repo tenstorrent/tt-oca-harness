@@ -11,10 +11,9 @@ things, and the two flows answer different questions:
 | `smc_cov_scope.hier` | VCS signoff | `-cm_hier` / `-cm_common_hier`, generated design-unit lists | the DUT minus the bench, the CPU subtree, the library and interconnect cells and the I3C controllers; the bench's coverage collectors under `hw/sys/smc/dv/cov/sv` keep their assertions and covergroups but leave the code and toggle metrics; every other functional third-party IP stays graded |
 | `../verilator/smc_cov_scope.vlt` | public CI | `coverage_off -file`, globs | what SMC owns: `hw/sys/smc/rtl/**`, `hw/sys/smc/regs/**`, the `hw/top` shells and the `cov/sv` points |
 
-Both are applied at **compile** time, following what SEP measured
-(`hw/sys/sep/dv/cov/config/vcs/README.md`): a report-time filter prunes the
-report pages and still grades the whole database, so scope that has to hold
-must keep the code out of the database. Edit either file then `--rebuild` --
+Both are applied at **compile** time. A report-time filter prunes the report
+pages and still grades the whole database, so scope that has to hold must keep
+the code out of the database. Edit either file then `--rebuild` --
 neither is fingerprinted.
 
 The bench, the CPU subtree and the library cells leave the VCS database, as
@@ -545,12 +544,9 @@ of its nets.
 | `uart_core` | `hw/ip/uart/uart_16550/rtl/uart_core.sv` | same |
 | `uart_rx` | `hw/ip/uart/uart_16550/rtl/uart_rx.sv` | same |
 | `uart_tx` | `hw/ip/uart/uart_16550/rtl/uart_tx.sv` | same |
-| `prim_clock_mux2` | `hw/common/ocah_prim_generic/rtl/prim_clock_mux2.sv` | `Copyright lowRISC contributors (OpenTitan project).` |
 
-`prim_clock_mux2` declares nothing but its ports, so it contributes no entry;
-it is listed because the rule reaches it. A listed unit the database does not
-hold contributes nothing either, and the generator names it as skipped. The scope drops `hw/common/ocah_prim/`
-but not `ocah_prim_generic/`, which is why this one is graded at all.
+A listed unit that the database does not hold contributes no entry, and the
+generator names it as skipped.
 
     urg -dir <run dir>/cov/merged.vdb -dump full_exclusions tgl+line+fsm+cond+branch -report <dir>
 
