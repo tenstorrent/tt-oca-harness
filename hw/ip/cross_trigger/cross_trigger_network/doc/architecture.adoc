@@ -551,7 +551,11 @@ The aggregation logic operates as follows:
 
 The synchronizer resolves the asynchronous JTAG and CLA requests into `clk_i`,
 and the output register keeps glitches out of the chiplet's functional clock
-gating logic. The combinatorial `cla_clock_stop_o`
+gating logic. One synchronizer on the OR is correct only when each request
+input is a clean level from a register. The DTP and SMU CDC waivers of the OR
+rest on this property. The Integrator Guide (SMU Composition, Clock Stop
+Request Interface) states it as a requirement on the external request lanes.
+The combinatorial `cla_clock_stop_o`
 output provides immediate visibility of CLA activity to the JTAG interface,
 allowing debuggers to distinguish between JTAG-initiated and CLA-initiated clock
 stops.
