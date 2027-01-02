@@ -160,13 +160,13 @@ class's fact and what retires it.
 [cols="2,3,2",options="header",]
 |===
 |Class family |Fact it rests on |Review
-|The port-toggle classes `AXI-USER`, `AXI-DATA`, `ATB-PAYLOAD`,
-`RTL-CONSTANT`, `UNION-ALIAS`, `REGISTER-WIDTH`, `REGISTER-FIXED` and
+|The port-toggle classes `AXI-USER`, `AXI-DATA`,
+`UNION-ALIAS`, `REGISTER-WIDTH`, `REGISTER-FIXED` and
 `SEP-OWNED`, and the
 block classes whose ANNOTATION names an RTL tie, a packed union, a fixed
 attribute or a reserved field |a design fact, cited to the RTL file and line
 |design review
-|The port-toggle class `DFT` and every block class whose ANNOTATION opens
+|Every block class whose ANNOTATION opens
 `bench scope` |a bench fact: what this testbench ties, drives or leaves
 undriven |DV review
 |`VENDORED-I3C` |a covergroup declared inside vendored RTL that another

@@ -37,8 +37,8 @@ path = "smu_wrapper_toggle_exclusions.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
 
-# Toggle points of smu, smu_wrapper and smu_axi_xbar, each class with its fact
-# in the file's ANNOTATION lines. Generated from urg's exclusion templates and the raw
+# Toggle points of smu, smu_wrapper, smu_axi_xbar and sep_dtp_wrap, each class
+# with its fact in the file's ANNOTATION lines. Generated from urg's exclusion templates and the raw
 # report of an `all` run; README.md lists the classes.
 [[native_files]]
 tool = "vcs"

@@ -806,7 +806,7 @@ same README.
 |===
 |File |Fact table
 |`smu_wrapper_toggle_exclusions.el` |README.md, "Port toggle exclusions": the wrapper port fields no SMU logic reads or writes, one class per fact, each with what retires it
-|`smu_toggle_exclusions.el` |README.md, "Block exclusions": the toggle points of `smu`, `smu_wrapper` and `smu_axi_xbar`
+|`smu_toggle_exclusions.el` |README.md, "Block exclusions": the toggle points of `smu`, `smu_wrapper`, `smu_axi_xbar` and `sep_dtp_wrap`
 |`smu_wrapper_group_exclusions.el` |README.md, "Covergroups from vendored RTL": the covergroups the vendored RTL under `u_dut` declares, which another package grades
 |===
 
