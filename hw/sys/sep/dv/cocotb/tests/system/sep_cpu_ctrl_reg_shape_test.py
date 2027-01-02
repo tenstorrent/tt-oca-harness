@@ -116,14 +116,16 @@ Checkers:
                   bank retains its data; a cold reset clears both
                   (``cpu.adoc``, Dual Scratch Register Banks). Both banks hold
                   non-reset words before each event.
-  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write, E the ``clk_ref_i`` edges
-                  from the write response to the read completion: a poll read
-                  returns the loaded count, in
-                  [W + max(0, E - 10), W + E + 2]. Up to E = 10 a read may
-                  return the previous count instead: not below the read
-                  before it, and at most the ``clk_ref_i`` edges since the
-                  read before the write plus 2 above that read. Any other
-                  value fails at that read.
+  CHK-REFCNT-HIGH each ``REFERENCE_COUNTER`` write, S and E the ``clk_ref_i``
+                  edges from the write response to the start and to the
+                  completion of a read: a poll read returns the loaded
+                  count, in [W + max(0, S - 5), W + E + 2]. Up to S = 5 a
+                  read may return the previous count instead: not below the
+                  read before it, and at most the ``clk_ref_i`` edges since
+                  the read before the write plus 2 above that read. Any
+                  other value fails at that read. 5 is 4 edges, the most in
+                  the stated crossing time of three reference-clock periods
+                  plus three CPU-clock periods, plus 1 for the readback.
   CHK-SCR-BYTE    each 1-byte read of a warm scratch register at offsets 1
                   and 3 against that byte of the written word, and the
                   64-bit readback after them against the written word.
@@ -235,11 +237,13 @@ RESET_BOUND = 2_000  # clk_i cycles for a reset tap to read 1 after a pulse
 PULSE_CYCLES = 16  # low width of a wdt_rst_ni or rst_ni pulse
 STATUS_GAP = 64  # idle gap between the two baseline status reads
 REFCNT_ALLOW = 2  # clk_ref_i edges a read may differ from the edge count
-# Last clk_ref_i edge after the write response at which a read can still be the previous
-# count: the eight-period write spacing of doc/programmer/src/sep-smc-common.adoc:523-528,
-# which is a margin over the crossing time stated there, plus the allowance (environment
-# choice).
-REFCNT_LAND = 8 + REFCNT_ALLOW
+# A reload crosses in at most three reference-clock periods plus three CPU-clock periods
+# (doc/programmer/src/sep-smc-common.adoc:526-527).
+REFCNT_CROSS_REF = 3
+REFCNT_CROSS_CPU = 3
+# clk_ref_i edges for the way back: the count is synchronized into the CPU clock domain for
+# reads (doc/trm/src/clock_domains.adoc:105-106), with no stated latency (environment choice).
+REFCNT_READBACK = 1
 REFCNT_POLL = 400  # bound on the poll reads of one REFERENCE_COUNTER write
 BYTE_OFFSETS = (1, 3)  # byte offsets of the scratch byte reads
 
@@ -991,8 +995,19 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
 
     # -- reference counter and scratch byte reads ------------------------------
 
+    def _refcnt_land(self) -> int:
+        """Last ``clk_ref_i`` edge after the write response at which a read that starts can
+        still return the previous count. The write is accepted at or before its response, and
+        a window of x periods holds at most floor(x) + 1 rising edges."""
+        period = self._clock_periods_ns()
+        ref = self._whole_ps(period["clk_ref_i"], "clk_ref_i period")
+        cpu = self._whole_ps(period["clk_i"], "clk_i period")
+        cross = REFCNT_CROSS_REF * ref + REFCNT_CROSS_CPU * cpu
+        return cross // ref + 1 + REFCNT_READBACK
+
     async def _refcnt(self) -> None:
         cfg = self.tcfg
+        land = self._refcnt_land()
         pins = SepPinEdgeCounter(("clk_ref_i",)).start()
         open_graded_window(TEST, self.logger)
         for i, w in enumerate(cfg.refcnt):
@@ -1002,17 +1017,18 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             mark = pins.mark()
             v = prev = old
             for polls in range(1, REFCNT_POLL + 1):
+                s = pins.since(mark, "clk_ref_i")
                 v = await self._read64(REFCNT) & REFCNT_FIELD
                 e = pins.since(mark, "clk_ref_i")
-                lo, hi = w + max(0, e - REFCNT_LAND), w + e + REFCNT_ALLOW
+                lo, hi = w + max(0, s - land), w + e + REFCNT_ALLOW
                 if lo <= v <= hi:
                     break
                 old_max = old + pins.since(mark0, "clk_ref_i") + REFCNT_ALLOW
-                assert e <= REFCNT_LAND and prev <= v <= old_max, (
-                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} read 0x{v:016x} edges={e} "
-                    f"polls={polls} is not in [0x{lo:016x}, 0x{hi:016x}] and not the previous "
-                    f"count in [0x{prev:016x}, 0x{old_max:016x}] (allowed up to "
-                    f"edges={REFCNT_LAND})"
+                assert s <= land and prev <= v <= old_max, (
+                    f"CHK-REFCNT-HIGH FAIL: write={i} W=0x{w:016x} read 0x{v:016x} "
+                    f"start_edges={s} edges={e} polls={polls} is not in "
+                    f"[0x{lo:016x}, 0x{hi:016x}] and not the previous count in "
+                    f"[0x{prev:016x}, 0x{old_max:016x}] (allowed up to start_edges={land})"
                 )
                 prev = v
             else:
@@ -1021,13 +1037,15 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
                     f"{REFCNT_POLL} reads (last 0x{v:016x})"
                 )
             self.logger.info(
-                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x old=0x%016x readback=0x%016x edges=%d "
-                "polls=%d",
+                "CHK-REFCNT-HIGH PASS: write=%d W=0x%016x old=0x%016x readback=0x%016x "
+                "start_edges=%d edges=%d land_bound=%d polls=%d",
                 i,
                 w,
                 old,
                 v,
+                s,
                 e,
+                land,
                 polls,
             )
         close_graded_window(self.logger)
@@ -1111,7 +1129,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             PULSE_CYCLES,
             STATUS_GAP,
             REFCNT_ALLOW,
-            REFCNT_LAND,
+            self._refcnt_land(),
             REFCNT_POLL,
         )
 
