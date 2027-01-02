@@ -304,6 +304,14 @@ tags = ["ci", "reset", "flr"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_reset_inflight_phase_walk_test"
+module = "smc_reset_inflight_phase_walk_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "reset", "flr"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_uncore_warm_reset_clears_timers_test"
 module = "smc_uncore_warm_reset_clears_timers_test"
 seed = 1
@@ -435,6 +443,7 @@ tests = [
     "smc_sec_dis_fuse_reset_ovrd_test",
     "smc_cool_reset_x_cold_reset_test",
     "smc_reset_mid_transaction_rand_test",
+    "smc_reset_inflight_phase_walk_test",
     "smc_uncore_warm_reset_clears_timers_test",
     "smc_reset_ctrl_survives_warm_test",
     "smc_reset_timing_bounds_test",

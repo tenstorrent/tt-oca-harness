@@ -119,14 +119,14 @@ ZEROER_ERROR_ENTRY_CYCLES = 1
 class smc_state_fault_inject_test_seq(SmcCsrSeq):
     """Prove same-cycle request suppression and fail-closed recovery.
 
-    RAND-REP: the seed draws the block order, which unused encoding of each eFuse interface is
-    injected with no request outstanding and which concurrently with a live operation, the
-    injection cycle of the live one relative to the request (an offset inside the cycles the
-    baseline operation held its request valid, so the corruption lands while the operation is
-    live), the order in which the legal read and the read-error clear follow the two illegal-state
-    injections and the physical read error, and the order of the four illegal Zeroer encodings.
-    Every encoding is still walked in every run; the Zeroer injection stays from IDLE as the
-    entry pins it.
+    RAND-REP: the seed draws the block order, the order in which each eFuse interface takes its
+    four injections (two unused encodings, each with no request outstanding and each concurrently
+    with a live operation), the injection cycle of each live one relative to the request (an
+    offset inside the cycles the baseline operation held its request valid, so the corruption
+    lands while the operation is live), the order in which the legal read and the read-error
+    clear follow the two illegal-state injections and the physical read error, and the order of
+    the four illegal Zeroer encodings. Every encoding and eFuse injection phase is still walked
+    in every run; the Zeroer injection stays from IDLE as the entry pins it.
     """
 
     def __init__(self, name: str = "smc_state_fault_inject_test_seq") -> None:
@@ -134,19 +134,21 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         self.seed = int(os.environ.get("RANDOM_SEED", "1"), 0)
         rng = random.Random(self.seed)
         self.block_order = rng.sample(BLOCKS, len(BLOCKS))
-        # Per eFuse block: which unused encoding, lower (0) or higher (1), is injected idle and
-        # which live, and whether the idle one comes first. _efuse_cells turns the two indices
-        # into encodings once the baseline operation has shown the encodings in use.
+        # Per eFuse block, the first two of its four injections: which unused encoding, lower (0)
+        # or higher (1), is injected idle and which live, and whether the idle one comes first.
+        # The last two swap the encodings. _efuse_cells turns the indices into encodings once the
+        # baseline operation has shown the encodings in use.
         self.efuse_draw: dict[str, tuple[int, int, bool]] = {}
         for kind in ("program", "read"):
             idle, live = rng.sample((0, 1), 2)
             self.efuse_draw[kind] = (idle, live, rng.random() < 0.5)
-        self.efuse_cells: dict[str, tuple[int, int, bool]] = {}
+        self.efuse_cells: dict[str, list[tuple[str, int]]] = {}
+        self.efuse_injected: dict[str, list[tuple[str, int]]] = {"program": [], "read": []}
         self.efuse_idle: dict[str, int] = {}
         self.efuse_used: dict[str, set[int]] = {}
-        # The live injection offset is a fraction of the measured request window, resolved once
+        # Each live injection offset is a fraction of the measured request window, resolved once
         # the baseline operation has been timed (see _live_offset).
-        self.offset_fraction = {kind: rng.random() for kind in ("program", "read")}
+        self.offset_fraction = {kind: [rng.random()] for kind in ("program", "read")}
         # The order is drawn for the two illegal-state injections and the physical error. The
         # guard error keeps the clear first: the bench forces the read interface's request-error
         # input and a released input holds the forced value until its driver next changes, which
@@ -165,30 +167,38 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             [(enc, phase) for enc in ZEROER_ILLEGAL_STATES for phase in ZEROER_LIVE_PHASES],
             len(ZEROER_ILLEGAL_STATES) * len(ZEROER_LIVE_PHASES),
         )
+        # The swapped eFuse injections: their live offset and whether the idle one comes first.
+        self.efuse_swap_idle_first: dict[str, bool] = {}
+        for kind in ("program", "read"):
+            self.offset_fraction[kind].append(rng.random())
+            self.efuse_swap_idle_first[kind] = rng.random() < 0.5
         self.zeroer_live_seen: list[str] = []
         self.valid_cycles: dict[str, int] = {}
-        self.offsets: dict[str, int] = {}
+        self.offsets: dict[str, list[int]] = {"program": [], "read": []}
         cocotb.log.info(
             "RAND-SEED: %d; RAND-DRAW: block order %s; eFuse unused-encoding index (idle, live, "
-            "idle first) program=%s read=%s; live offset fractions program=%.3f read=%.3f; "
+            "idle first) program=%s read=%s, swapped pair idle first %s; live offset fractions "
+            "program=%s read=%s; "
             "read recovery order %s; "
             "zeroer order %s",
             self.seed,
             self.block_order,
             self.efuse_draw["program"],
             self.efuse_draw["read"],
-            self.offset_fraction["program"],
-            self.offset_fraction["read"],
+            self.efuse_swap_idle_first,
+            [f"{f:.3f}" for f in self.offset_fraction["program"]],
+            [f"{f:.3f}" for f in self.offset_fraction["read"]],
             {k: "->".join(v) for k, v in self.recovery.items()},
             [f"{e:03b}" for e in self.zeroer_order],
         )
 
     def _live_offset(self, kind: str) -> int:
-        """Injection cycle of the live corruption: inside the measured request window."""
+        """Injection cycle of the next live corruption: inside the measured request window."""
         window = self.valid_cycles[kind]
-        offset = int(self.offset_fraction[kind] * max(0, window - 1))
+        fraction = self.offset_fraction[kind][len(self.offsets[kind])]
+        offset = int(fraction * max(0, window - 1))
         offset = min(offset, max(0, window - 2))
-        self.offsets[kind] = offset
+        self.offsets[kind].append(offset)
         cocotb.log.info(
             "RAND-DRAW: %s live injection offset %d cycles after the request rose (baseline "
             "request window %d cycles)",
@@ -198,8 +208,11 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         )
         return offset
 
-    def _efuse_cells(self, kind: str) -> tuple[int, int, bool]:
-        """The drawn cells as encodings: the values the baseline operation did not show."""
+    def _efuse_cells(self, kind: str) -> list[tuple[str, int]]:
+        """The four (phase, encoding) injections in drawn order.
+
+        The encodings are the values the baseline operation did not show.
+        """
         unused = [v for v in EFUSE_STATE_VALUES if v not in self.efuse_used[kind]]
         # Two used states: for the read FSM this is the "simple two-state sequence" of
         # hw/ip/efuse/doc/architecture.adoc, State Machine Architecture. That section gives no
@@ -209,15 +222,17 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             f"walk has {len(unused)} unused encodings to inject and needs two"
         )
         idle, live, first = self.efuse_draw[kind]
-        self.efuse_cells[kind] = (unused[idle], unused[live], first)
+        pair = [("idle", unused[idle]), ("live", unused[live])]
+        swap = [("idle", unused[live]), ("live", unused[idle])]
+        self.efuse_cells[kind] = (pair if first else pair[::-1]) + (
+            swap if self.efuse_swap_idle_first[kind] else swap[::-1]
+        )
         cocotb.log.info(
-            "RAND-DRAW: %s idle state %s, unused encodings %s; injected idle %s, live %s, %s first",
+            "RAND-DRAW: %s idle state %s, unused encodings %s; injections %s",
             kind,
             f"{self.efuse_idle[kind]:02b}",
             [f"{v:02b}" for v in unused],
-            f"{unused[idle]:02b}",
-            f"{unused[live]:02b}",
-            "idle" if first else "live",
+            [f"{enc:02b} {phase}" for phase, enc in self.efuse_cells[kind]],
         )
         return self.efuse_cells[kind]
 
@@ -315,6 +330,7 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             f"{kind}: illegal-state recovery data 0x{readback:08x}, "
             f"expected 0x{EFUSE_ERROR_DATA:08x}"
         )
+        self.efuse_injected[kind].append(("live" if expect_prior_request else "idle", encoding))
         await RisingEdge(dut.clk_smc_i)
 
     async def _check_efuse_fault_csr(self, kind: str, label: str) -> None:
@@ -378,13 +394,9 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         prior = int(dut.tb_efuse_program_readback.value)
         assert prior != EFUSE_ERROR_DATA, "program baseline already equals illegal-state sentinel"
 
-        idle, live, idle_first = self._efuse_cells("program")
-        legs = [
-            (self._program_idle_injection, idle),
-            (self._program_live_injection, live),
-        ]
-        for leg, encoding in legs if idle_first else reversed(legs):
-            await leg(encoding)
+        legs = {"idle": self._program_idle_injection, "live": self._program_live_injection}
+        for phase, encoding in self._efuse_cells("program"):
+            await legs[phase](encoding)
 
     async def _program_recovered(self, label: str) -> None:
         """The block is back in service after an illegal state.
@@ -434,17 +446,33 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
 
         The legal read must clear the prior read error (observed at its acceptance) and
         complete without one; the clear is the REQ_ERROR W1P write. Either order holds, as
-        the clear does not touch the read interface's own error flag.
+        the clear does not touch the read interface's own error flag or its data.
+
+        After the legal read the data is no longer the illegal-state sentinel. After an
+        illegal state it must still be the sentinel when that read starts, so the read is
+        what replaces it. A failed read returns 0 instead, so after the injected read errors
+        the data never held the sentinel.
         """
         dut = cocotb.top
+        illegal_state = key in ("ILLEGAL_IDLE", "ILLEGAL_LIVE")
         for step in self.recovery[key]:
             if step == "legal":
                 assert int(dut.tb_efuse_read_error.value) == 1, (
                     f"{label}: the read error is not set when the legal read starts"
                 )
+                before = int(dut.tb_efuse_readback.value)
+                assert not illegal_state or before == EFUSE_ERROR_DATA, (
+                    f"{label}: read data 0x{before:08x} when the legal read starts, not the "
+                    f"sentinel 0x{EFUSE_ERROR_DATA:08x} the illegal state left"
+                )
                 await self._read_once(f"READ_{label}_LEGAL")
                 assert int(dut.tb_efuse_read_error.value) == 0, (
                     f"{label}: the legal read after the injection left the read error set"
+                )
+                recovered = int(dut.tb_efuse_readback.value)
+                assert recovered != EFUSE_ERROR_DATA, (
+                    f"{label}: the legal read completed without error and its data is still "
+                    f"the sentinel 0x{recovered:08x}"
                 )
             else:
                 await self.csr_write(f"READ_{label}_REQ_ERR_CLEAR", STATUS, REQ_ERR_CLR)
@@ -478,10 +506,9 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         prior = int(dut.tb_efuse_readback.value)
         assert prior != EFUSE_ERROR_DATA, "read baseline already equals illegal-state sentinel"
 
-        idle, live, idle_first = self._efuse_cells("read")
-        legs = [(self._read_idle_injection, idle), (self._read_live_injection, live)]
-        for leg, encoding in legs if idle_first else reversed(legs):
-            await leg(encoding)
+        legs = {"idle": self._read_idle_injection, "live": self._read_live_injection}
+        for phase, encoding in self._efuse_cells("read"):
+            await legs[phase](encoding)
 
         for selector, name in ((0b01, "PHYSICAL"), (0b10, "GUARD"), (0b11, "SECURE_TEST")):
             dut.tb_efuse_read_error_inject.value = selector
@@ -825,20 +852,25 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             # the gate is written after the next clock edge.
             await RisingEdge(cocotb.top.clk_smc_i)
             self._gate(False)
+        for kind, done in self.efuse_injected.items():
+            assert done == self.efuse_cells[kind] and len(set(done)) == 4, (
+                f"{kind}: injections run {done}, drawn {self.efuse_cells[kind]}"
+            )
         cells = "; ".join(
-            f"{kind}: {idle:02b} idle, {live:02b} live at offset {self.offsets[kind]} of "
-            f"{self.valid_cycles[kind]} request cycles, {'idle' if first else 'live'} first"
-            for kind, (idle, live, first) in self.efuse_cells.items()
+            f"{kind}: {', '.join(f'{enc:02b} {phase}' for phase, enc in done)}, live offsets "
+            f"{self.offsets[kind]} of {self.valid_cycles[kind]} request cycles"
+            for kind, done in self.efuse_injected.items()
         )
         assert len(self.zeroer_live_seen) == len(self.zeroer_live), (
             f"Zeroer live legs run: {self.zeroer_live_seen}"
         )
         cocotb.log.info(
-            "CHK-STATE-FAULT PASS: on each eFuse interface the unused encoding injected live "
-            "dropped a request that was valid one cycle earlier, and the one injected idle raised "
-            "no request; both returned to the state seen before the legal operation, failed closed "
+            "CHK-STATE-FAULT PASS: on each eFuse interface both unused encodings injected live "
+            "dropped a request that was valid one cycle earlier, and both injected idle raised "
+            "no request; each returned to the state seen before the legal operation, failed closed "
             "with done/status set in the CSR and the sentinel read-back, then completed a legal "
-            "operation; read error sources set status; Zeroer 011/101/110/111 each entered the "
+            "operation whose read-back was no longer the sentinel; read error sources set "
+            "status; Zeroer 011/101/110/111 each entered the "
             "absorbing error state from IDLE, reported busy over the CSR, ignored the CTRL_STATUS "
             "start write that its own control had just used to zero a programmed region from "
             "IDLE over an open SYS_OUT path, and a cold reset returned it to IDLE; each also "

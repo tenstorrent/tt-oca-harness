@@ -6,10 +6,12 @@ Spec: clk_rst.adoc (Power-Good and Cold Reset), port_table.adoc (SMC Port Declar
 
 ``rst_cold_ni`` and ``rst_cool_ni`` each pass a 32-sample de-glitcher on ``clk_ref_i``. A pulse
 of exactly 31 low samples is therefore ignored: a 400-sample (cold) or 100-sample (cool) hold
-monitor keeps the outputs released at every sample. The pulse length is measured by counting
-``clk_ref_i`` rising edges between the pin drives. A held cool pulse and a held cold pulse then
-assert the primary resets (and the stable cold reset), so the monitored outputs are known to move
-in this run.
+monitor keeps the outputs released at every sample. A pulse of exactly 32 low samples passes the
+de-glitcher: the cool pin asserts both primary resets, the cold pin the stable cold reset and both
+primary resets. The pulse length is measured by counting ``clk_ref_i`` rising edges between the pin
+drives. A held cool pulse and a held cold pulse then assert the same outputs.
+
+``tb_fcov_gate`` is high around the 32-sample cool pulse only, the window of ``smc_deglitch_cg``.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from env.smc_reset_item import SmcResetOp
 from .smc_reset_seq_base import SmcResetSeqBase
 
 PULSE_SAMPLES = 31
+THRESHOLD_SAMPLES = 32
 COLD_WINDOW_SAMPLES = 400
 COOL_WINDOW_SAMPLES = 100
 _EDGE_HISTORY = 1024
@@ -51,17 +54,24 @@ class _EdgeLog:
 
 
 class smc_reset_pin_deglitch_test_seq(SmcResetSeqBase):
-    """31-sample pulses on the cold and cool pins are ignored by the de-glitchers."""
+    """31-sample pulses on the cold and cool pins are ignored, 32-sample pulses are not."""
 
     ASSERT_BOUND_REF_CYCLES = 200
     RELEASE_BOUND_REF_CYCLES = 1000
-    STEPS = ("S1", "S2", "S3")
-    CHECKERS = ("CHK-COLD-31-IGNORED", "CHK-COOL-31-IGNORED")
+    STEPS = ("S1", "S2", "S3", "S4", "S5")
+    CHECKERS = (
+        "CHK-COLD-31-IGNORED",
+        "CHK-COOL-31-IGNORED",
+        "CHK-COOL-32-ASSERTS",
+        "CHK-COLD-32-ASSERTS",
+    )
 
     def __init__(self, name: str = "smc_reset_pin_deglitch_test_seq") -> None:
         super().__init__(name)
         self.cold_pulse_samples: int | None = None
         self.cool_pulse_samples: int | None = None
+        self.cool_threshold_samples: int | None = None
+        self.cold_threshold_samples: int | None = None
         self.cold_checked: int | None = None
         self.cool_checked: int | None = None
         self._step_stamps: list[tuple[str, int]] = []
@@ -75,23 +85,23 @@ class smc_reset_pin_deglitch_test_seq(SmcResetSeqBase):
         self._chk_marks.append((chk_id, _now_ps()))
         cocotb.log.info("%s: %s", chk_id, text)
 
-    async def _pulse(self, pin, ref_log: _EdgeLog) -> int:
-        """Drive ``pin`` low for PULSE_SAMPLES clk_ref_i edges; return the measured edge count."""
+    async def _pulse(self, pin, ref_log: _EdgeLog, samples: int = PULSE_SAMPLES) -> int:
+        """Drive ``pin`` low for ``samples`` clk_ref_i edges; return the measured edge count."""
         dut = cocotb.top
         third_ps = int(round(self.cfg.ref_clk_period_ns * 1000)) // 3
         await RisingEdge(dut.clk_ref_i)
         await Timer(third_ps, unit="ps")
         t_low = _now_ps()
         pin.value = 0
-        for _ in range(PULSE_SAMPLES):
+        for _ in range(samples):
             await RisingEdge(dut.clk_ref_i)
         await Timer(third_ps, unit="ps")
         t_high = _now_ps()
         pin.value = 1
         measured = ref_log.edges_in(t_low, t_high)
-        assert measured == PULSE_SAMPLES, (
+        assert measured == samples, (
             f"{pin._name} low pulse spanned {measured} clk_ref_i rising edges, "
-            f"expected {PULSE_SAMPLES} (low at {t_low} ps, high at {t_high} ps)"
+            f"expected {samples} (low at {t_low} ps, high at {t_high} ps)"
         )
         return measured
 
@@ -158,6 +168,44 @@ class smc_reset_pin_deglitch_test_seq(SmcResetSeqBase):
             f"all {COOL_WINDOW_SAMPLES} clk_ref_i samples",
         )
 
+        # S4 -- 32-sample rst_cool_ni pulse: both primary resets assert, then release.
+        dut.tb_fcov_gate.value = 1
+        self.cool_threshold_samples = await self._pulse(dut.rst_cool_ni, ref_log, THRESHOLD_SAMPLES)
+        cool_hit = await self._wait_state(
+            "COOL_32_ASSERT",
+            expect_rst_cold_stable_ref_clk_n=1,
+            expect_rst_primary_ref_clk_n=0,
+            expect_rst_primary_smc_clk_n=0,
+        )
+        await self._wait_released("COOL_32_RELEASE")
+        dut.tb_fcov_gate.value = 0
+        self._mark_step("S4", "rst_cool_ni 32-sample pulse, asserted and released")
+        self._log_chk(
+            "CHK-COOL-32-ASSERTS",
+            f"rst_cool_ni low for {self.cool_threshold_samples} clk_ref_i samples (expected "
+            f"{THRESHOLD_SAMPLES}); rst_primary_ref_clk_no and rst_primary_smc_clk_no read 0 "
+            f"with rst_cold_stable_ref_clk_no 1, {cool_hit.wait_ref_cycles} ref cycles after "
+            f"the pin rose, then released",
+        )
+
+        # S5 -- 32-sample rst_cold_ni pulse: stable cold and both primary resets assert.
+        self.cold_threshold_samples = await self._pulse(dut.rst_cold_ni, ref_log, THRESHOLD_SAMPLES)
+        cold_hit = await self._wait_state(
+            "COLD_32_ASSERT",
+            expect_rst_cold_stable_ref_clk_n=0,
+            expect_rst_primary_ref_clk_n=0,
+            expect_rst_primary_smc_clk_n=0,
+        )
+        await self._wait_released("COLD_32_RELEASE")
+        self._mark_step("S5", "rst_cold_ni 32-sample pulse, asserted and released")
+        self._log_chk(
+            "CHK-COLD-32-ASSERTS",
+            f"rst_cold_ni low for {self.cold_threshold_samples} clk_ref_i samples (expected "
+            f"{THRESHOLD_SAMPLES}); rst_cold_stable_ref_clk_no, rst_primary_ref_clk_no and "
+            f"rst_primary_smc_clk_no read 0 {cold_hit.wait_ref_cycles} ref cycles after the pin "
+            f"rose, then released",
+        )
+
         # Positive controls: a held cool pin asserts the primary resets, and a held cold pin
         # asserts the stable cold reset and the primary resets.
         await self._send(SmcResetOp.COOL_RST_LO)
@@ -200,10 +248,10 @@ class smc_reset_pin_deglitch_test_seq(SmcResetSeqBase):
         chk_ids = [c for c, _ in self._chk_marks]
         assert chk_ids == list(self.CHECKERS), f"checker order {chk_ids}"
         step_time = dict(self._step_stamps)
-        for (chk, t_chk), step in zip(self._chk_marks, ("S2", "S3")):
+        for (chk, t_chk), step in zip(self._chk_marks, self.STEPS[1:]):
             assert t_chk >= step_time[step], f"{chk} printed at {t_chk} before {step}"
         cocotb.log.info(
-            "CHK-NONVAC: ordered fence S1<S2<S3<PASS (positive controls after S3); checker lines "
+            "CHK-NONVAC: ordered fence S1<S2<S3<S4<S5<PASS (positive controls after S5); checker lines "
             "%s; stamps %s",
             ",".join(chk_ids),
             ",".join(f"{s}={t}" for s, t in self._step_stamps),

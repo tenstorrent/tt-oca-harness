@@ -368,7 +368,7 @@ class SmcScoreboard(uvm_subscriber):
         )
         self.reset_wait_checks_seen += 1
         assert not item.timed_out, (
-            f"reset WAIT_STATE expired after {item.timeout_ref_cycles} clk_ref_i "
+            f"reset WAIT_STATE {item.get_name()} expired after {item.timeout_ref_cycles} clk_ref_i "
             f"cycles waiting for "
             f"{[(f, e) for f, e in exps]} left_stable={item.expect_left_stable}; "
             f"last observed {item}"

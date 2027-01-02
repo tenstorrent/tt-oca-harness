@@ -41,6 +41,8 @@ LOCK_RESET = cpu_ctrl_u32("CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_reset"
 PARK_STOPS = (STRAP_VECTOR + 0x10, STRAP_VECTOR + 0x14)
 WRITTEN_VECTOR = STRAP_VECTOR + 8
 HALF_WRITE_UPPER = 0x0000_0001
+# S with every bit inverted, so that S and this vector together drive each strap bit to 0 and to 1.
+COMPLEMENT_VECTOR = ~STRAP_VECTOR & VECTOR_MASK
 
 # Strap changes land this many clk_smc_i rises before the cool-reset pin releases.
 STRAP_SETUP_RISES = 16
@@ -66,6 +68,9 @@ CHECKS = (
     "CHK-CPU-RVS-LOCK-WRITTEN",
     "CHK-CPU-RVS-LOCK-WARM",
     "CHK-CPU-RVS-LOCK-PRIMARY-CLEAR",
+    "CHK-CPU-RVS-COMPLEMENT-UNUSED",
+    "CHK-CPU-RVS-COMPLEMENT-SELECT",
+    "CHK-CPU-RVS-COMPLEMENT-RETURN",
 )
 
 
@@ -95,7 +100,7 @@ def _hex(values) -> str:
 
 
 class smc_cpu_reset_vector_strap_test_seq(SmcResetSeqBase, SmcCsrSeq):
-    """Walk the strap legs (a)-(f) and lock legs (g)-(j) of the SMC_VPLAN contract."""
+    """Walk strap legs (a)-(f), lock legs (g)-(j) and complement legs (k)-(m) of the contract."""
 
     ASSERT_BOUND_REF_CYCLES = COOL_ASSERT_BOUND_REF
     RELEASE_BOUND_REF_CYCLES = COOL_RELEASE_BOUND_REF
@@ -390,6 +395,42 @@ class smc_cpu_reset_vector_strap_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"core_reset_vector_o {_hex(outs)}, then RESET_VECTOR[0] written "
             f"0x{WRITTEN_VECTOR:x} reads 0x{rv0:x}; expected lock 0x{LOCK_RESET:x}, 0x{s:x} on "
             f"every core and the write landing",
+        )
+
+        # (k) valid=0 with the complement of S: the vector is unused and D is selected.
+        c = COMPLEMENT_VECTOR
+        await self._cool_reset("K", (0, c))
+        reads = await self._read_vectors("K")
+        outs = self._core_vectors()
+        self._check(
+            "CHK-CPU-RVS-COMPLEMENT-UNUSED",
+            reads == [d] * CORES and outs == [d] * CORES,
+            f"valid=0 vector=0x{c:x}: RESET_VECTOR {_hex(reads)}, core_reset_vector_o "
+            f"{_hex(outs)}, expected 0x{d:x} on every core",
+        )
+
+        # (l) valid=1 with the complement of S. It is no memory address, so no fetch is graded.
+        # RESET_VECTOR reads the strapped address and core_reset_vector_o supplies it; a core ignores
+        # bit 0 only when it starts (cpu.adoc, Reset and Boot), so all 56 bits are compared.
+        await self._cool_reset("L", (1, c))
+        reads = await self._read_vectors("L")
+        outs = self._core_vectors()
+        self._check(
+            "CHK-CPU-RVS-COMPLEMENT-SELECT",
+            reads == [c] * CORES and outs == [c] * CORES,
+            f"valid=1 vector=0x{c:x}: RESET_VECTOR {_hex(reads)}, core_reset_vector_o "
+            f"{_hex(outs)}, expected 0x{c:x} on every core",
+        )
+
+        # (m) valid=1 back to S: every bit returns.
+        await self._cool_reset("M", (1, s))
+        reads = await self._read_vectors("M")
+        outs = self._core_vectors()
+        self._check(
+            "CHK-CPU-RVS-COMPLEMENT-RETURN",
+            reads == [s] * CORES and outs == [s] * CORES,
+            f"valid=1 vector 0x{c:x} -> 0x{s:x}: RESET_VECTOR {_hex(reads)}, "
+            f"core_reset_vector_o {_hex(outs)}, expected 0x{s:x} on every core",
         )
 
         self.assert_all_reachable(self.accesses, "CPU_CTRL")
