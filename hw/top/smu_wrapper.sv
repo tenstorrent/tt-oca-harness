@@ -413,6 +413,7 @@ module smu_wrapper #(
     .ic_reset_ext_t (ic_reset_ext_t)
   ) u_smu (
     .clk_smu_i    (clk_sys),
+    .clk_xtrig_i  (clk_sys),
     .clk_ref_i    (clk_ref),
     .clk_periph_i (clk_periph),
     .rst_cold_ni,

@@ -24,10 +24,14 @@ in wire-OR mode, and the numbers inside it mark which input each select value
 takes. Input 1, drawn upper, passes in wire-OR mode, when `CONFIG.MODE` is 0;
 input 0, drawn lower, passes in point-to-point mode. Italic names are nets driven by
 `u_reg` from the named CSR fields. Every pad control and both core-side outputs, `ct_dst_o` and `busy_o`,
-leave the port through a register on `clk_i`. Each pad input passes through two
+leave the port through a register on `clk_xtrig_i`. Each pad input passes through two
 synchroniser registers and an XOR with `invert_i` and, on the handshake inputs, an
 AND with `din_valid` before any logic uses it. The
 `STATUS` read-back from the core to `u_reg` is not drawn.
+
+The CSRs in `u_reg` run on `clk_i` and the port logic on `clk_xtrig_i`. Both clocks
+must come from the same source, because the CSR fields and `STATUS` cross between
+them with no synchronizer. Only `clk_i` can stop.
 
 === Submodule Hierarchy
 
@@ -196,7 +200,7 @@ and starts the hold. The pulse stretcher times the hold: it is active for
 `ct_src_i` pulse while the hold is active is discarded. It does not invert the
 level, at that time or after the hold, and it does not restart the hold. Each
 _CT_Req_out_ level is therefore held for a minimum of `stretch_mult_i + 2`
-`clk_i` cycles, and a burst of pulses inside one hold gives one trigger at the
+`clk_xtrig_i` cycles, and a burst of pulses inside one hold gives one trigger at the
 peer. `busy_o` and `STATUS.BUSY` follow the hold, one cycle late.
 
 `invert_i` inverts the driven level. The toggle register resets to 0, so
@@ -208,7 +212,7 @@ _CT_Req_out_ is low after reset, or high when `invert_i` is set.
 The core synchronizes _CT_Req_in_ with the same two-register chain as in
 point-to-point mode, applies `invert_i`, and gives one `ct_dst_o` pulse for each
 rising or falling edge of the result. The pulse appears on `ct_dst_o` two
-`clk_i` cycles after the first synchronizer register samples the new level,
+`clk_xtrig_i` cycles after the first synchronizer register samples the new level,
 the same latency as the wire-OR receive path. The edge detector does not report
 an edge until the synchronized input carries pad data, two cycles after the
 input enable rises, as for the point-to-point handshake. The first synchronized
@@ -220,7 +224,7 @@ Toggle mode has no back-pressure. The sender cannot know when the peer has
 seen a level, so both ends must obey these rules:
 
 * The peer must hold each level it drives on _CT_Req_in_ for a minimum of two
-  `clk_i` cycles of the receiving port. Two level changes inside one sample
+  `clk_xtrig_i` cycles of the receiving port. Two level changes inside one sample
   period of the synchronizer cancel, and the receiver sees no trigger.
 * Set `stretch_mult_i` so that the hold of `stretch_mult_i + 2` cycles is at
   least two cycles of the peer's receive clock.
@@ -239,7 +243,7 @@ image::toggle_timing_diagram.svg["Toggle mode: each accepted ct_src pulse invert
 
 ==== Synchronization and CDC Handling
 
-All GPIO input signals are asynchronous with respect to the CTP system clock and
+All GPIO input signals are asynchronous with respect to `clk_xtrig_i` and
 require synchronization to prevent metastability. The `ctp_synchronizer` module
 implements three independent 2-FF synchronizer chains using the
 `prim_flop_2sync` primitive:
@@ -290,7 +294,7 @@ Point-to-point mode implements two independent state machines within the
 `ctp_handshake_ctrl` module, enabling full-duplex cross-triggering. The sender
 state machine controls outgoing cross-trigger requests, while the receiver state
 machine handles incoming requests. Both state machines operate synchronously in
-the system clock domain on synchronized GPIO inputs.
+the `clk_xtrig_i` domain on synchronized GPIO inputs.
 
 The state machines run only in point-to-point mode. While wire-OR or toggle mode
 is selected, `cross_trigger_port_core` holds the sender in SENDER_IDLE with
@@ -400,7 +404,7 @@ receiver state machine transitions from IDLE to ACK_ASSERTED. The busy signal
 indicates an active cross-trigger transfer: it reflects either state machine
 being outside its IDLE state. It is registered once in `ctp_handshake_ctrl` and
 again in `cross_trigger_port_core`, so `busy_o` and `STATUS.BUSY` rise two
-`clk_i` cycles after a state machine leaves IDLE and fall two `clk_i` cycles
+`clk_xtrig_i` cycles after a state machine leaves IDLE and fall two `clk_xtrig_i` cycles
 after both state machines return to IDLE. Logic that samples `busy_o` within two
 cycles of a trigger on `ct_src_i`, or of the end of a handshake, sees the
 previous value.

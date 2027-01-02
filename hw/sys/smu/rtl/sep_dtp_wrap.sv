@@ -40,6 +40,10 @@ module sep_dtp_wrap #(
 ) (
   input  logic  clk_smu_i,                      // SMU clock; clocks the DTP, the SEP and the
                                                 // crossbar.
+  input  logic  clk_xtrig_i,                    // Cross-trigger clock, forwarded to the DTP. It must
+                                                // come from the same source as clk_smu_i; only
+                                                // clk_smu_i can stop. Connect it to clk_smu_i when no
+                                                // separate clock exists.
   input  logic  clk_ref_i,                      // Reference clock, forwarded to the SEP.
   input  logic  clk_sep_wdt_i,                  // SEP watchdog timer clock.
   input  logic  entropy_rosc_sample_clk_i,      // Ring-oscillator sample clock for the SEP
@@ -435,6 +439,7 @@ module sep_dtp_wrap #(
     .xtrig_axil_resp_t         (smc_pkg::smc_axil_32_32_resp_t)
   ) u_dtp (
     .clk_i                           (clk_smu_i),
+    .clk_xtrig_i                     (clk_xtrig_i),
     .rst_n_i                         (rst_primary_smc_clk_ni),
     .pwr_on_rst_ni                   (powergood_stable_i),
     .dbg_disable_i                   (sep_dbg_disable),

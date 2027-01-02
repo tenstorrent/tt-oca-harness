@@ -16,7 +16,11 @@
 // The stretch_mult field of each lane is the wire-OR pulse stretch and the toggle-mode hold.
 //
 // CLA clock-stop requests OR-reduce into combinational cla_clock_stop_o and, together with
-// the JTAG DEBUG_CONTROL clock stop, into stop_clks_o, synchronized and registered in clk_i.
+// the JTAG DEBUG_CONTROL clock stop, into stop_clks_o, synchronized and registered in
+// clk_xtrig_i.
+//
+// The CSR crossbar and the CSRs run on clk_i. The ports, the matrix and the clock-stop control
+// run on clk_xtrig_i, so triggers also pass while clk_i is stopped.
 
 module cross_trigger_network
     import cross_trigger_network_pkg::DefaultNumCtp;
@@ -48,7 +52,13 @@ module cross_trigger_network
     parameter type axil_req_t  = ctn_axil_req_t,  // CTN AXI-Lite request type.
     parameter type axil_resp_t = ctn_axil_resp_t  // CTN AXI-Lite response type.
 ) (
-    input  logic        clk_i,          // System clock; all CSRs, ports and the matrix run on it.
+    input  logic        clk_i,          // System clock; the CSR crossbar and all CSRs run on it.
+    input  logic        clk_xtrig_i,    // Cross-trigger clock; the ports, the matrix and the
+                                        // clock-stop control run on it. It must come from the same
+                                        // source as clk_i, because the CSR fields and the port
+                                        // status cross between the two with no synchronizer; only
+                                        // clk_i can stop. Connect it to clk_i when no separate clock
+                                        // exists.
     input  logic        rst_ni,         // Active-low asynchronous reset.
 
     input  axil_req_t   axil_req_i,     // AXI-Lite CSR subordinate request; the crossbar routes
@@ -57,13 +67,14 @@ module cross_trigger_network
     output axil_resp_t  axil_resp_o,    // AXI-Lite CSR subordinate response.
 
     input  logic [NUM_CLK_STOP_REQ-1:0]  clk_stop_req_i,  // Clock stop requests from CLAs,
-                                                          // active-high and asynchronous to clk_i.
+                                                          // active-high and asynchronous to
+                                                          // clk_xtrig_i.
     input  logic                         jtag_clock_stop_i,  // JTAG DEBUG_CONTROL clock stop,
                                                              // active-high and asynchronous to
-                                                             // clk_i.
+                                                             // clk_xtrig_i.
     output logic                         stop_clks_o,  // Halt, high when the JTAG or any CLA
                                                        // request is high; two-flop synchronized and
-                                                       // registered in clk_i, low in reset.
+                                                       // registered in clk_xtrig_i, low in reset.
     output logic                         cla_clock_stop_o,  // Combinational OR of clk_stop_req_i,
                                                             // for JTAG status readback.
 
@@ -274,6 +285,7 @@ module cross_trigger_network
             .axil_resp_t (axil_resp_t)
         ) u_ctp (
             .clk_i                  (clk_i),
+            .clk_xtrig_i            (clk_xtrig_i),
             .rst_ni                 (rst_ni),
 
             // AXI-Lite interface from crossbar (CTPs are ports 1 to NUM_CTP)
@@ -335,7 +347,7 @@ module cross_trigger_network
         logic int_ct_ack_out_dout, int_ct_ack_out_dout_en;
 
         cross_trigger_port_core u_int_ctp_core (
-            .clk_i                  (clk_i),
+            .clk_i                  (clk_xtrig_i),
             .rst_ni                 (rst_ni),
 
             // Static configuration (no CSRs)
@@ -423,6 +435,7 @@ module cross_trigger_network
         .axil_resp_t (axil_resp_t)
     ) u_ctm (
         .clk_i      (clk_i),
+        .clk_xtrig_i(clk_xtrig_i),
         .rst_ni     (rst_ni),
 
         // AXI-Lite interface from crossbar (first master port, index 0)
@@ -441,7 +454,7 @@ module cross_trigger_network
     ctn_clock_stop_ctrl #(
         .NUM_CLK_STOP_REQ (NUM_CLK_STOP_REQ)
     ) u_clock_stop_ctrl (
-        .clk_i             (clk_i),
+        .clk_i             (clk_xtrig_i),
         .rst_ni            (rst_ni),
         .clk_stop_req_i    (clk_stop_req_i),
         .jtag_clock_stop_i (jtag_clock_stop_i),

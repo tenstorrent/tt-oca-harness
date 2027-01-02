@@ -9,6 +9,8 @@
 // Past 32 destinations the RDL widens the select field across both register words; decode
 // still sees one value.
 // AXI-Lite CSRs program per-source selects; each CT_Src path registers its OR result.
+// The CSRs run on clk_i and the CT_Src registers on clk_xtrig_i, so the matrix also routes
+// while clk_i is stopped.
 
 module cross_trigger_matrix
   import cross_trigger_matrix_pkg::NumCtDst;
@@ -17,8 +19,12 @@ module cross_trigger_matrix
   parameter type axil_req_t = cross_trigger_matrix_pkg::ctm_axil_req_t,  // CTM AXI-Lite request type.
   parameter type axil_resp_t = cross_trigger_matrix_pkg::ctm_axil_resp_t  // CTM AXI-Lite response type.
 ) (
-  input  logic                    clk_i,  // System clock for the AXI-Lite CSRs and the routing
-                                          // logic.
+  input  logic                    clk_i,  // System clock for the AXI-Lite CSRs.
+  input  logic                    clk_xtrig_i,  // Cross-trigger clock for the routing logic. It
+                                                // must come from the same source as clk_i: the
+                                                // select masks cross from clk_i with no
+                                                // synchronizer. Connect it to clk_i when no
+                                                // separate clock exists.
   input  logic                    rst_ni,  // Active-low asynchronous system reset.
 
   input  axil_req_t               axil_req_i,  // AXI-Lite CSR request that programs the per-source
@@ -95,7 +101,7 @@ module cross_trigger_matrix
     ctm_src_selector #(
       .NUM_CT_DST(NumCtDst)
     ) u_src_selector (
-      .clk_i      (clk_i),
+      .clk_i      (clk_xtrig_i),
       .rst_ni     (rst_ni),
       .ct_dst_i   (ct_dst_i),
       .select_i   (select_mask),
