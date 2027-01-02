@@ -192,7 +192,7 @@ class sep_boot_stall_efuse_shadow_override_test(sep_base_test):
         watch = cocotb.start_soon(self._watch_hold())
         probe = cocotb.start_soon(self._presense_read())
         dut.ext_boot_seq_done_i.value = 0
-        await self.resense()
+        await self.resense(sram_init=False)
         return watch, await probe
 
     async def _run_rom(self, console: list[str], *, quiesce: bool) -> dict:

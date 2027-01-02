@@ -15,6 +15,7 @@ tracker fails here rather than in a later leaf:
 * Hand-off: "`STARTING_BL1` → `INFO_EXT` ×2 (entry address)".
 * Reference PMP region set, entry 0 Boot ROM: `pmpaddr` `0x04011FFF`.
 * `cold_scratch[0]` after hand-off: "`0xACAFACA1` PASS ... in DV".
+* BL1 reads three read-locked eFuse fields; each read is one NMI, which BL1 prints.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from env.sep_rv32_trace_decode import (
     opcode,
 )
 from env.sep_verdict import TEST_PASS_CODE
+from rom_fw.sep_fuse_lock_base import LOCKED_READ_FIELDS, bl1_locked_read_nmi
 from rom_fw.sep_rom_observe_base import RUN_PULSE_CYCLES, sep_rom_observe_base
 
 _SPEC_ROM_BASE = 0x1004_0000
@@ -133,12 +135,23 @@ class sep_rom_observer_smoke_test(sep_rom_observe_base):
 
         # cpu_trace_mon counts the same trace at the clk_i edge, before the ReadOnly sample.
         mon, seen = self.mon_at_stop or (-1, -1)
+        nmi_lines = [(t, ln) for t, ln in obs.console if "LOCK_RD_NMI=" in ln]
+        nmi_expect = [bl1_locked_read_nmi(f) for f in LOCKED_READ_FIELDS]
+        traps_ok = (
+            mret is not None
+            and len(obs.traps) == len(nmi_lines) == len(nmi_expect)
+            and all(
+                r.interrupt and r.ecause == 0 and mret_t < r.t_ps < t and want in ln
+                for r, (t, ln), want in zip(obs.traps, nmi_lines, nmi_expect)
+            )
+        )
         chk.ok(
             "OBS-RETIRE",
-            self.mon_at_stop is not None and abs(mon - seen) <= 1 and not obs.traps,
+            self.mon_at_stop is not None and abs(mon - seen) <= 1 and traps_ok,
             retired=seen,
             cpu_trace_mon=mon,
-            traps=len(obs.traps),
+            traps=[(_hex(r.pc), r.interrupt, r.ecause, r.t_ps) for r in obs.traps],
+            nmi_lines=[ln for _, ln in nmi_lines],
         )
         kept = [r.insn for r in obs.retires]
         chk.ok(
