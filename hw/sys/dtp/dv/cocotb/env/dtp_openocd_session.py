@@ -18,6 +18,7 @@ from pathlib import Path
 __all__ = [
     "OCD_SBA_POLLS",
     "OPENOCD_DIR",
+    "OPENOCD_RELEASE",
     "OPENOCD_SCRIPTS",
     "OcdAccess",
     "OcdBlock",
@@ -26,11 +27,14 @@ __all__ = [
     "openocd_command",
     "openocd_version",
     "parse_log",
+    "require_openocd_release",
     "write_params",
 ]
 
 OPENOCD_DIR = Path(__file__).resolve().parents[2] / "openocd"
 OPENOCD_SCRIPTS = ("dtp_jtag2axi.cfg", "dtp_jtag2axi_sba.tcl", "dtp_jtag2axi_session.tcl")
+# The release whose log messages the patterns below are validated with.
+OPENOCD_RELEASE = "0.12.0"
 # sbcs reads an OpenOCD access makes before the session fails. A bench that bounds the reads
 # of each access itself needs a bound below this one.
 OCD_SBA_POLLS = 64
@@ -51,6 +55,13 @@ REPORT = re.compile(r"J2A_OCD (.*)$")
 BUSY_BACKOFF = re.compile(r"(?:dmi_busy_delay=|DM access delay is set to )(\d+)")
 BUSY_CAPTURE = re.compile(r"@[0-9a-f]{2} -> b ")
 PTAP_FOUND = re.compile(r"chiplet\.ptap\s+tap/device found: (0x[0-9a-f]+)")
+PTAP_IR_CAPTURE = re.compile(r"chiplet\.ptap: IR capture (0x[0-9a-f]+)")
+# A warning or an error of the functions that compare the scan chain with the setup. OpenOCD
+# continues after a mismatch.
+CHAIN_FAULT = re.compile(
+    r"^(?:Warn |Error): \d+ \d+ core\.c:\d+ "
+    r"jtag_(?:examine_chain\w*|validate_ircapture|init_inner)\("
+)
 ADAPTER_SPEED = re.compile(r"clock speed (\d+) kHz")
 
 
@@ -111,10 +122,18 @@ class OcdBridge:
 
 @dataclass(frozen=True)
 class OcdLog:
-    """What one OpenOCD process wrote to its log."""
+    """What one OpenOCD process wrote to its log.
+
+    Two setup errors of the last TAP in the chain give no ``chain_faults``. With an IR length
+    that is too long, the bits after the instruction register read 1, as OpenOCD expects after
+    the last TAP, and only ``ptap_ir_capture`` shows the error. An expected IDCODE of 0 accepts
+    every TAP.
+    """
 
     reports: list[list[str]]
     ptap_idcode: int | None
+    ptap_ir_capture: int | None
+    chain_faults: list[str]
     examine_failure: bool
     busy_backoffs: list[int]
     busy_captures: int
@@ -174,6 +193,18 @@ def openocd_version(openocd: str) -> str:
     return result.stdout.splitlines()[0]
 
 
+def require_openocd_release(version: str) -> None:
+    """Raise an error unless ``version``, the line of ``openocd_version``, names the release.
+
+    A development build has a suffix, such as ``0.12.0+dev``, and can log other messages.
+    """
+    if OPENOCD_RELEASE not in version.split():
+        raise RuntimeError(
+            f"OpenOCD reports version {version!r}, and the log checks need release "
+            f"{OPENOCD_RELEASE}: install that release or select it"
+        )
+
+
 def _reports(lines: Sequence[str]) -> list[list[str]]:
     """The words of each line that the session script reported."""
     reports = []
@@ -185,6 +216,12 @@ def _reports(lines: Sequence[str]) -> list[list[str]]:
         if match:
             reports.append(match.group(1).split())
     return reports
+
+
+def _first_hex(pattern: re.Pattern[str], text: str) -> int | None:
+    """The hexadecimal number in the first match of ``pattern``, or ``None`` without a match."""
+    match = pattern.search(text)
+    return int(match.group(1), 16) if match else None
 
 
 def _unexpected_errors(examine_lines: Sequence[str], session_lines: Sequence[str]) -> list[str]:
@@ -209,11 +246,12 @@ def parse_log(log_path: Path) -> OcdLog:
         if "J2A_OCD EXAMINED" in line:
             examined_at = index
             break
-    found = PTAP_FOUND.search(text)
     speeds = ADAPTER_SPEED.findall(text)
     return OcdLog(
         reports=_reports(lines),
-        ptap_idcode=int(found.group(1), 16) if found else None,
+        ptap_idcode=_first_hex(PTAP_FOUND, text),
+        ptap_ir_capture=_first_hex(PTAP_IR_CAPTURE, text),
+        chain_faults=[line for line in lines if CHAIN_FAULT.search(line)],
         examine_failure=bool(EXAMINE_FAILURE.search("\n".join(lines[:examined_at]))),
         busy_backoffs=[int(value) for value in BUSY_BACKOFF.findall(text)],
         busy_captures=len(BUSY_CAPTURE.findall(text)),

@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: CC-BY-4.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+* xref:index.adoc[Design Verification Guide]
+* Run the flows
+** xref:run-dv.adoc[DV and FV Runner]
+** xref:run-dashboard.adoc[DV and FV Dashboard]
+** xref:interfaces.adoc[Infrastructure Interfaces]
+** xref:runbook.adoc[Infrastructure Runbook]
+* Testbenches
+** xref:shared-dv-guide.adoc[Shared DV and VIP Guide]
+** xref:dtp-testbench.adoc[DTP Testbench]
+** xref:sep-testbench.adoc[SEP Testbench]
+** xref:smc-testbench.adoc[SMC Testbench]
+** xref:smu-testbench.adoc[SMU Testbench]

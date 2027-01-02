@@ -25,9 +25,9 @@ operating manual for the hosted service they form.
 ifdef::backend-html5[]
 == Building This Guide
 
-`tools/dv/doc` is a standalone documentation source and is not staged by the
-TRM/Antora build or documentation CI. Render every HTML page together so the
-landing-page links resolve:
+The documentation site publishes these pages in its Design Verification Guide
+(`doc/verification`). To render this guide alone, build every HTML page
+together, so that the landing-page links resolve:
 
 [source,bash]
 ----

@@ -186,8 +186,7 @@ args = [
 
 [[tests]]
 # Reset observables at rest and CPU-observable liveness under a real warm reset.
-# dbg_rstb_i isolation is NOT proven: in this build the pin has no netlist path to
-# either observable.
+# dbg_rstb_i isolation is NOT proven: this leaf does not pulse the pin after bring-up.
 name = "sep_cpu_dbg_reset_independence_test"
 module = "cpu.sep_cpu_dbg_reset_independence_test"
 seed = 1

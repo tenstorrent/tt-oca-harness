@@ -108,11 +108,16 @@ Checks (HOST-UNREC unless marked):
                      set after the trap.
   CHK-KPV-TRAP       (control) the KPV words and CTRL read 0 after the trap.
   CHK-PARITY         a parity flip sets the memory's parity bit and reports -2 or -3.
-                     A second frame that comes late here or at CHK-CPU-TRAP stays
-                     in the outbound FIFO through the warm reset. The host polls
-                     the FIFO from the reset release, before the ROM flushes the
-                     mailbox late in its boot, so the frame fails the next boot,
-                     where RESP_KM_READY must be the first frame.
+                     The outbound FIFO is read once here and at CHK-CPU-TRAP,
+                     and a KM warm reset follows a short time later. A second
+                     frame queued between the two stays in the FIFO through the
+                     reset. The host polls the FIFO from the reset release,
+                     before the ROM flushes the mailbox late in its boot, so
+                     the frame fails the next boot, where RESP_KM_READY must be
+                     the first frame. These two points do not grade a frame
+                     that would come after the reset starts: CHK-FATAL-SET
+                     (late_frames) and CHK-MAINCTX-FATAL grade the common
+                     fatal path for a later frame.
   CHK-PARITY-VAC     a flip that the CPU did not check is redrawn, at most 8 times.
   CHK-KEYCRC         a corrupt key word gives 0xFE key_slot_crc, then failure.
   CHK-KEYCRC-OUTSIDE-NOWRITE  the faulted transfer to an engine outside the
@@ -133,7 +138,8 @@ Checks (HOST-UNREC unless marked):
   CHK-CPU-TRAP       CPU lines 1 and 2 report -9 and -10 and rank above KMCSR.
                      HOST walk 2 pulses both lines with WIPE_STATE (-9), then
                      line 2 with WIPE_STATE (-10).
-                     The next boot fails on a late second frame (CHK-PARITY).
+                     The next boot fails on a second frame queued before its
+                     warm reset (CHK-PARITY gives the limit).
                      (control CTRL-CPU-TRAP-CSR-SET: the KMCSR source of the
                      shared clock latched its IRQ_STATUS bit; for WIPE_STATE,
                      which the CPU trap sets itself, km_irqset_fired_o reads 1.)

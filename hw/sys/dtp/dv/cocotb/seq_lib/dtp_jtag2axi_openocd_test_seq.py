@@ -12,8 +12,12 @@ inside that beat. OpenOCD starts with no Run-Test/Idle cycles between DMI scans,
 first scans find operations in progress and its busy recovery, ``dmireset`` and a longer
 Run-Test/Idle, has to complete them.
 
-The OpenOCD executable comes from ``DTP_OPENOCD``, else from ``PATH``.
-``DTP_J2A_OCD_NEGATIVE=1`` expects the target examined, so the run must fail.
+The OpenOCD executable comes from ``DTP_OPENOCD``, else from ``PATH``. The checks read its log
+messages, so the test fails before the first session if OpenOCD is not release 0.12.0.
+
+Each negative knob makes the run fail. ``DTP_J2A_OCD_NEGATIVE=1`` expects the target examined.
+``DTP_J2A_OCD_IDCODE_NEGATIVE=1`` sets up OpenOCD with a wrong IDCODE, and
+``DTP_J2A_OCD_IRLEN_NEGATIVE=<bits>`` with a wrong instruction register length.
 """
 
 from __future__ import annotations
@@ -34,26 +38,34 @@ from env.dtp_openocd_session import (
     openocd_command,
     openocd_version,
     parse_log,
+    require_openocd_release,
     write_params,
 )
 from env.dtp_remote_bitbang import DtpRemoteBitbangServer, DtpRemoteBitbangStats
 from env.dtp_types import (
     DTP_EXPECTED_DTMCS,
+    DTP_IR_CAPTURE_PATTERN,
     DTP_IR_WIDTH,
     JTAG2AXI_TARGETS,
     unpack_dtmcs,
     unpack_sbcs,
 )
-from ocah_lib import OcahKnobs
+from ocah_lib import OcahKnobError, OcahKnobs
 
 from .dtp_jtag2axi_base_test_seq import SBA_POLLS, dtp_jtag2axi_base_test_seq
 
+CHAIN_CHECK_ID = "CHK-J2A-OCD-CHAIN"
 EXAMINE_CHECK_ID = "CHK-J2A-OCD-EXAMINE"
 DTMCS_CHECK_ID = "CHK-J2A-OCD-DTMCS"
 BUSY_CHECK_ID = "CHK-J2A-OCD-BUSY"
 SESSION_CHECK_ID = "CHK-J2A-OCD-SESSION"
 OCD_NEGATIVE_KNOB = "DTP_J2A_OCD_NEGATIVE"
+IDCODE_NEGATIVE_KNOB = "DTP_J2A_OCD_IDCODE_NEGATIVE"
+IRLEN_NEGATIVE_KNOB = "DTP_J2A_OCD_IRLEN_NEGATIVE"
 OPENOCD_ENV = "DTP_OPENOCD"
+
+# The lowest bit of the part number in an IDCODE.
+IDCODE_PART_LSB = 1 << 12
 
 # Wall-clock bounds, in seconds: OpenOCD's connection, each wait for its next command, and
 # its exit after the session.
@@ -81,7 +93,9 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
         openocd = os.environ.get(OPENOCD_ENV) or shutil.which("openocd")
         if not openocd:
             raise RuntimeError(f"no OpenOCD executable: set {OPENOCD_ENV} or put openocd on PATH")
-        self.log.info("OPENOCD version: %s", openocd_version(openocd))
+        version = openocd_version(openocd)
+        self.log.info("OPENOCD version: %s", version)
+        require_openocd_release(version)
         await self.enable_all_debug()
         targets = list(JTAG2AXI_TARGETS)
         rng = self.rng("openocd")
@@ -140,6 +154,33 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
             plan.append(OcdAccess(read=True, addr=beat + offset, size=size, data=word))
         return plan
 
+    def bridge_setup(self, target: str) -> OcdBridge:
+        """The setup of ``target``, with a wrong scan chain when a negative knob asks for it."""
+        cfg = self.target_cfg(target)
+        idcode = DTP_DEFAULT_IDCODE
+        if OcahKnobs.is_set(IDCODE_NEGATIVE_KNOB):
+            idcode ^= IDCODE_PART_LSB
+            self.log.warning(
+                "NEGATIVE VALIDATION: %s with IDCODE 0x%08x in the setup", CHAIN_CHECK_ID, idcode
+            )
+        ir_length = DTP_IR_WIDTH
+        if OcahKnobs.has_value(IRLEN_NEGATIVE_KNOB):
+            ir_length = OcahKnobs.get_int(IRLEN_NEGATIVE_KNOB, DTP_IR_WIDTH)
+            if ir_length == DTP_IR_WIDTH:
+                raise OcahKnobError(
+                    f"{IRLEN_NEGATIVE_KNOB} must be a wrong IR length, got the correct {ir_length}"
+                )
+            self.log.warning(
+                "NEGATIVE VALIDATION: %s with IR length %d in the setup", CHAIN_CHECK_ID, ir_length
+            )
+        return OcdBridge(
+            idcode=idcode,
+            ir_length=ir_length,
+            dtmcs_ir=int(cfg.dtmcs_instr),
+            dmi_ir=int(cfg.dmi_instr),
+            addr_width=cfg.addr_width,
+        )
+
     def session_dir(self) -> Path:
         directory = Path.cwd() / "openocd" / self.get_name()
         directory.mkdir(parents=True, exist_ok=True)
@@ -147,7 +188,6 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
 
     async def run_session(self, openocd: str, target: str, plan: list[OcdAccess]) -> OcdSession:
         """Serve one OpenOCD process on ``target`` with ``plan`` and collect its report."""
-        cfg = self.target_cfg(target)
         directory = self.session_dir()
         server = DtpRemoteBitbangServer(
             self.cfg.tb_if.jtag, tck_period_ns=self.cfg.jtag_period_ns, log=self.log
@@ -155,14 +195,7 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
         adapter = directory / f"{target}_adapter.cfg"
         adapter.write_text(server.adapter_config())
         params = directory / f"{target}_params.tcl"
-        bridge = OcdBridge(
-            idcode=DTP_DEFAULT_IDCODE,
-            ir_length=DTP_IR_WIDTH,
-            dtmcs_ir=int(cfg.dtmcs_instr),
-            dmi_ir=int(cfg.dmi_instr),
-            addr_width=cfg.addr_width,
-        )
-        write_params(params, bridge, plan)
+        write_params(params, self.bridge_setup(target), plan)
         log_path = directory / f"{target}.log"
         command = openocd_command(openocd, [adapter, params], log_path)
         self.log.info("OPENOCD %s: %s", target, " ".join(command))
@@ -199,6 +232,7 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
             busy_captures=log.busy_captures,
             busy_backoffs=log.busy_backoffs,
         )
+        self.judge_chain(target, log, ctx)
         done = log.report("DONE")
         self.check_equal(
             evidence,
@@ -207,14 +241,12 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
                 "returncode": session.returncode,
                 "quit": session.stats.quit,
                 "done": done[0][0] if done else None,
-                "ptap_idcode": log.ptap_idcode,
                 "unexpected_errors": log.unexpected_errors,
             },
             {
                 "returncode": 0,
                 "quit": True,
                 "done": str(len(plan)),
-                "ptap_idcode": DTP_DEFAULT_IDCODE,
                 "unexpected_errors": [],
             },
             context=f"{ctx} session",
@@ -250,6 +282,20 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
             context=f"{ctx} busy captures={log.busy_captures} backoffs={log.busy_backoffs}",
         )
         self.judge_accesses(target, plan, session, ctx)
+
+    def judge_chain(self, target: str, log: OcdLog, ctx: str) -> None:
+        """Compare the scan chain that OpenOCD found with the primary TAP."""
+        self.check_equal(
+            self.target_evidence(target),
+            CHAIN_CHECK_ID,
+            {
+                "idcode": log.ptap_idcode,
+                "ir_capture": log.ptap_ir_capture,
+                "faults": log.chain_faults,
+            },
+            {"idcode": DTP_DEFAULT_IDCODE, "ir_capture": DTP_IR_CAPTURE_PATTERN, "faults": []},
+            context=f"{ctx} scan chain",
+        )
 
     def judge_accesses(
         self, target: str, plan: list[OcdAccess], session: OcdSession, ctx: str

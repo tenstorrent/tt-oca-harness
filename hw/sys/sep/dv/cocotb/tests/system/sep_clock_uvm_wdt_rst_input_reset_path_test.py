@@ -12,14 +12,15 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller):
 scan bypass; ``sep_wdt_reset_no`` is ``wdt_rst_ni`` captured by the 2-flop
 ``u_wdt_rst_sync`` on ``clk_i``. ``test_en_i`` is 0, so both scan bypasses pass
 the functional reset. The tb observes the ``sep_cpu_reset_n_o`` tb_top probe,
-the real ``sep_reset_n_o`` output (``dbg_sep_reset_n_o``) and the
+the ``dbg_sep_reset_n_o`` probe of the internal ``sep_reset_n`` net and the
 ``sep_wdt_reset_n_probe_o`` tap of ``sep_wdt_reset_n``.
 
 Checks (each asserts an exact value, so a stuck or X reset net fails):
   [A]     wdt_rst_ni=1 -> sep_cpu_reset_n == 1 and sep_reset_n == 1;
   [B]     wdt_rst_ni=0 -> sep_cpu_reset_n == 0;
   [B-iso] sep_reset_n == 1 on every clk_i sample and never changes value
-          from the wdt_rst_ni=0 edge to the end of the release settle;
+          from the clk_i falling edge before the wdt_rst_ni=0 edge to the
+          falling edge after the release settle;
   [C]     wdt_rst_ni=1 -> sep_cpu_reset_n == 1;
   [D]     rst_ni=0 -> sep_reset_n == 0, so the isolation observable is live.
   CHK-WDT-RST-SYNC  ``wdt_rst_ni`` rises on a ``clk_i`` falling edge
@@ -27,8 +28,9 @@ Checks (each asserts an exact value, so a stuck or X reset net fails):
           rising edge; an offset within 1 ps fails the leaf). The
           ``sep_wdt_reset_n`` tap reads 0 before the rise and at the first
           ``clk_i`` rising edge after it, reads 1 at the second, and its rise
-          time is that second edge within 1 ps. An X/Z read at either edge
-          fails the check.
+          time is that second edge within 1 ps. With the synchronizer delay
+          armed (``+cdc_instrumentation_enabled=1``) the third edge is also
+          accepted. An X/Z read at a graded edge fails the check.
   CHK-CPU-RST-AND   on every ``clk_i`` rising edge from the end of bring-up to
           the end of the leaf, ``sep_cpu_reset_n_o`` equals
           ``dbg_sep_reset_n_o`` AND ``wdt_rst_ni_i``, and ``test_en_i`` reads 0.
@@ -36,21 +38,27 @@ Checks (each asserts an exact value, so a stuck or X reset net fails):
           samples with only the watchdog term low and the ``rst_ni`` pulse of
           [D] samples with ``sep_reset_n`` low; each count must be non-zero.
 
-Logged, not graded: ``INFO-WDT-RD-IN-RST`` logs, for ``WDOG_CTRL``, ``WDOG_COUNT`` and
-``INTR_STATE`` read while ``wdt_rst_ni`` is low, the response code, the data
-and whether the read timed out (bound: 64 ``clk_wdt_i`` periods per read). The
-specification states the reset domains of the register path (``rst_ni``) and
-of the AON registers (the watchdog reset), not the result of such a read, so
-nothing in it is graded. Before the hold the leaf arms the three registers to
-non-reset values with a read-back (``CTRL-WDT-ARM``), so the logged data shows
-whether the reset or the armed value comes back. Control: the
-``sep_wdt_reset_n`` tap and ``wdt_rst_ni_i`` read 0 after each of those reads
+The leaf runs [A] to [D] three times, one ``wdt_rst_ni`` hold for each of ``WDOG_CTRL``,
+``WDOG_COUNT`` and ``INTR_STATE``. A read that gets no response stalls each later read
+until the ``rst_ni`` pulse of [D] (``hw/sys/sep/doc/watchdog.adoc:25``), so a hold has
+one read.
+
+Logged, not graded: ``INFO-WDT-RD-IN-RST`` logs, for the register of the hold read while
+``wdt_rst_ni`` is low, the response code and the data, or ``none`` for both when the
+read timed out (bound: 64 ``clk_wdt_i`` periods). The
+specification lets such a read get no response
+(``hw/sys/sep/doc/watchdog.adoc:25``), so a timeout is legal. It does not state
+the response code or the data of a read that completes, so nothing in it is
+graded. Before the hold the leaf arms the three registers to
+non-reset values with a read-back (``CTRL-WDT-ARM``), so the data of a completed read
+shows whether the reset or the armed value comes back. Control: the
+``sep_wdt_reset_n`` tap and ``wdt_rst_ni_i`` read 0 after the read
 (``CTRL-MISSING`` otherwise).
 
 Environment choices (not from the specification): ``clk_wdt_i`` runs at eight
 ``clk_i`` periods; the settle of ``_SETTLE`` ``clk_i`` cycles after each
-``wdt_rst_ni`` and ``rst_ni`` edge; the 1 ps edge allowance covers the
-simulator resolution.
+``wdt_rst_ni`` edge and after each ``rst_ni`` pulse (``pulse_rst_ni``); the
+1 ps edge allowance covers the simulator resolution.
 
 Scope is SEP-internal reset-input behavior; the WDT-bite -> SMC -> wdt_rst_ni loop
 is SMC DV scope. Run mode: no_cpu with ``+skip_fuse_sense``; the watchdog
@@ -64,6 +72,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, Edge, FallingEdge, First, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
+from env.sep_cdc_mode import cdc_extra_cycles
 from env.sep_edge_timer import SepEdgeTimer, SepPinEdgeCounter, nearest_edge_offset_ps
 from sep_base_test import sep_base_test
 from sep_reg_meta import WDT_TIMER
@@ -84,6 +93,8 @@ from seq_lib.sep_wdt_aon_seq import (
 _SETTLE = 5
 _WDT_RATIO = 8
 _EDGE_ALLOWANCE_PS = 1
+# clk_i edges from an input change to the output of the 2-flop u_wdt_rst_sync.
+_SYNC_EDGES = 2
 # Bound of each read while wdt_rst_ni is low, in clk_wdt_i periods.
 _RD_IN_RST_BOUND = 64
 
@@ -121,13 +132,13 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         """
         val = self.rd(sig)
         if val != expected:
-            raise AssertionError(f"{name}: expected {expected}, got {val}")
+            raise AssertionError(f"{chk_id} FAIL: {name}: expected {expected}, got {val}")
         self.logger.info("%s PASS: %s == %d", chk_id, name, expected)
 
     async def _watch_held_high(self, sig, clk, state: dict) -> None:
         """Sample ``sig`` on every ``clk`` edge and record any value change.
 
-        ``state["samples"]`` counts the clocked samples. ``state["bad"]`` holds
+        ``state["samples"]`` counts the samples on a ``clk`` edge. ``state["bad"]`` holds
         the first sample that is not a known 1, and ``state["edges"]`` counts
         value changes of ``sig``, so a pulse shorter than one clock also fails.
         """
@@ -137,11 +148,12 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             fired = await First(clk_edge, sig_edge)
             if fired is sig_edge:
                 state["edges"] += 1
+            else:
+                state["samples"] += 1
             await ReadOnly()
-            state["samples"] += 1
             val = sig.value
             if state["bad"] is None and (not val.is_resolvable or int(val) != 1):
-                state["bad"] = (state["samples"], str(val))
+                state["bad"] = (_now_ps(), str(val))
 
     async def _watch_cpu_and(self, state: dict) -> None:
         """Sample the CPU reset and its two AND terms on every ``clk_i`` rising edge.
@@ -195,45 +207,46 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             raise AssertionError(f"CTRL-MISSING WDT-ARM: {line}")
         self.logger.info("CTRL-WDT-ARM: %s", line)
 
-    async def _reads_in_reset(self) -> None:
-        """Log each read of the AON registers while wdt_rst_ni is low (not graded)."""
+    async def _read_in_reset(self, name: str, addr: int) -> None:
+        """Log one read of an AON register while wdt_rst_ni is low (not graded)."""
         dut = cocotb.top
         saved = self.cfg.axi_timeout_ns
         bound_ns = _RD_IN_RST_BOUND * self.cfg.wdt_clk_period_ns
+        seq = SepAxiAccessSeq(
+            f"wdt_rd_in_rst_{name.lower()}",
+            op=SepAxiOp.READ,
+            addr=addr,
+            length=4,
+            size=2,
+            allow_ungraded_read_resp=True,
+            allow_timeout=True,
+        )
         self.cfg.axi_timeout_ns = bound_ns
         try:
-            for name, addr in _RD_IN_RST:
-                seq = SepAxiAccessSeq(
-                    f"wdt_rd_in_rst_{name.lower()}",
-                    op=SepAxiOp.READ,
-                    addr=addr,
-                    length=4,
-                    size=2,
-                    allow_ungraded_read_resp=True,
-                    allow_timeout=True,
-                )
-                await self.start_seq(seq)
-                tap = await self._tap_ro(dut.sep_wdt_reset_n_probe_o)
-                wdt_in = self.rd_known(dut.wdt_rst_ni_i)
-                if tap != 0 or wdt_in != 0:
-                    raise AssertionError(
-                        f"CTRL-MISSING WDT-RD-IN-RST: reg={name} sep_wdt_reset_n={tap} "
-                        f"wdt_rst_ni={wdt_in}"
-                    )
-                self.logger.info(
-                    "INFO-WDT-RD-IN-RST: reg=%s addr=0x%08x resp=%d data=0x%08x timed_out=%d "
-                    "bound_ns=%d sep_wdt_reset_n=%d wdt_rst_ni=%d",
-                    name,
-                    addr,
-                    seq.resp_code,
-                    int(seq.rdata) & 0xFFFF_FFFF,
-                    int(seq.timed_out),
-                    bound_ns,
-                    tap,
-                    wdt_in,
-                )
+            await self.start_seq(seq)
         finally:
             self.cfg.axi_timeout_ns = saved
+        tap = await self._tap_ro(dut.sep_wdt_reset_n_probe_o)
+        wdt_in = self.rd_known(dut.wdt_rst_ni_i)
+        if tap != 0 or wdt_in != 0:
+            raise AssertionError(
+                f"CTRL-MISSING WDT-RD-IN-RST: reg={name} sep_wdt_reset_n={tap} wdt_rst_ni={wdt_in}"
+            )
+        resp, data = "none", "none"
+        if not seq.timed_out:
+            resp, data = str(seq.resp_code), f"0x{int(seq.rdata) & 0xFFFF_FFFF:08x}"
+        self.logger.info(
+            "INFO-WDT-RD-IN-RST: reg=%s addr=0x%08x resp=%s data=%s timed_out=%d "
+            "bound_ns=%d sep_wdt_reset_n=%d wdt_rst_ni=%d",
+            name,
+            addr,
+            resp,
+            data,
+            int(seq.timed_out),
+            bound_ns,
+            tap,
+            wdt_in,
+        )
 
     async def _release_wdt_rst(self) -> None:
         """Raise wdt_rst_ni off a clk_i edge and grade its capture (CHK-WDT-RST-SYNC)."""
@@ -243,8 +256,10 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         dut.wdt_rst_ni_i.value = 1
         t_rise = _now_ps()
         tap_before = self.wdt_t.value_at(t_rise - 1)
+        extra = cdc_extra_cycles()
+        last = _SYNC_EDGES + extra
         reads = []
-        for _ in range(2):
+        for _ in range(last):
             await RisingEdge(clk)
             t_edge = _now_ps()
             await ReadOnly()
@@ -264,42 +279,31 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
                 f"CTRL-MISSING WDT-RST-OFFEDGE: wdt_rst_ni rose t={t_rise} "
                 f"offset_to_clk_edge={off} ps is within {_EDGE_ALLOWANCE_PS} ps of a clk_i edge"
             )
-        (t1, v1), (t2, v2) = reads
         rises = self.wdt_t.rises(t_rise)
         t_tap = rises[0] if rises else None
+        vals = [v for _, v in reads]
+        # Edge number of the first read of 1; 0 when no graded edge reads 1.
+        rel = vals.index(1) + 1 if 1 in vals else 0
         ok = (
             tap_before == 0
-            and v1 == 0
-            and v2 == 1
+            and _SYNC_EDGES <= rel <= last
+            and vals == [0] * (rel - 1) + [1] * (last - rel + 1)
             and t_tap is not None
-            and abs(t_tap - t2) <= _EDGE_ALLOWANCE_PS
+            and abs(t_tap - reads[rel - 1][0]) <= _EDGE_ALLOWANCE_PS
         )
+        edges = " ".join(f"edge{n} t={t} tap={v}" for n, (t, v) in enumerate(reads, 1))
         values = (
-            f"wdt_rst_ni rose t={t_rise} tap_before={tap_before} edge1 t={t1} tap={v1} "
-            f"edge2 t={t2} tap={v2} tap_rose t={t_tap} allowance={_EDGE_ALLOWANCE_PS}"
+            f"wdt_rst_ni rose t={t_rise} tap_before={tap_before} {edges} tap_rose t={t_tap} "
+            f"allowance={_EDGE_ALLOWANCE_PS} released_on_edge={rel or 'none'} "
+            f"expected={_SYNC_EDGES} to {last} cdc_extra={extra}"
         )
         if not ok:
             raise AssertionError(f"CHK-WDT-RST-SYNC FAIL: {values}")
         self.logger.info("CHK-WDT-RST-SYNC PASS: %s", values)
 
-    async def run_scenario(self) -> None:
+    async def _reset_pass(self, name: str, addr: int) -> None:
+        """Checks [A] to [D] over one wdt_rst_ni hold, with one read of ``name`` in the hold."""
         dut = cocotb.top
-        self.cfg.wdt_clk_period_ns = _WDT_RATIO * self.cfg.sys_clk_period_ns
-        self.edges = SepPinEdgeCounter(("clk_i",)).start()
-        self.wdt_t = SepEdgeTimer(dut.sep_wdt_reset_n_probe_o, name="sep_wdt_reset_n").start()
-        self.wdt = SepWdtAon(self)
-
-        # Baseline bring-up: wdt_rst_ni defaults to 1 (deasserted), fabric
-        # released after fuse-sense-done.
-        await self.bring_up_no_cpu()
-        self.logger.info(
-            "CFG clk_i=%.3f ns clk_wdt_i=%.3f ns (ratio %d) rd_in_rst_bound=%d clk_wdt_i periods",
-            self.cfg.sys_clk_period_ns,
-            self.cfg.wdt_clk_period_ns,
-            _WDT_RATIO,
-            _RD_IN_RST_BOUND,
-        )
-
         # [A] baseline: CPU out of reset, main SEP reset released.
         await self._check_reset(
             dut.sep_cpu_reset_n_o,
@@ -311,16 +315,18 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             dut.dbg_sep_reset_n_o, "A baseline sep_reset_n released", 1, "CHK-BASELINE"
         )
 
-        cpu_and = {"samples": 0, "cells": {(s, w): 0 for s in (0, 1) for w in (0, 1)}, "bad": None}
-        and_task = cocotb.start_soon(self._watch_cpu_and(cpu_and))
-
         await self._arm()
 
         # [B-iso] watch the main SEP reset across the whole assert/release
         # window, so a drop of any length while the CPU reset is held, or on
-        # the release edge, fails.
+        # the release edge, fails. The window starts and ends on a clk_i falling
+        # edge, so no sampled rising edge is on a window end and the sample count
+        # does not depend on which task resumes first.
         iso = {"samples": 0, "edges": 0, "bad": None}
+        await FallingEdge(dut.clk_i)
+        t_iso = _now_ps()
         iso_task = cocotb.start_soon(self._watch_held_high(dut.dbg_sep_reset_n_o, dut.clk_i, iso))
+        await RisingEdge(dut.clk_i)
 
         # [B] assert the WDT reset input -> CPU held in reset.
         dut.wdt_rst_ni_i.value = 0
@@ -340,10 +346,11 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             "CHK-ISOLATION",
         )
 
-        await self._reads_in_reset()
+        await self._read_in_reset(name, addr)
 
         # [C] release off a clk_i edge -> the watchdog reset releases on the
-        # second clk_i edge and the CPU reset deasserts again.
+        # second clk_i edge (or the third with the synchronizer delay armed) and
+        # the CPU reset deasserts again.
         await self._release_wdt_rst()
         await ClockCycles(dut.clk_i, _SETTLE)
         await self._check_reset(
@@ -352,19 +359,23 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
             1,
             "CHK-RELEASE",
         )
-        # The kill runs on the last settle edge before the watcher samples it,
-        # so the window yields one sample fewer than its 2 * _SETTLE edges.
+        await FallingEdge(dut.clk_i)
         iso_task.kill()
-        if iso["bad"] is not None or iso["edges"] or iso["samples"] < 2 * _SETTLE - 1:
+        # The watcher owes one sample per clk_i rising edge inside the window.
+        t_end = _now_ps()
+        clk_edges = sum(t_iso < t < t_end for t in self.edges.edge_times("clk_i"))
+        if iso["bad"] is not None or iso["edges"] or not clk_edges or iso["samples"] != clk_edges:
             raise AssertionError(
                 "CHK-ISOLATION FAIL: sep_reset_n did not hold 1 across the wdt_rst_ni "
                 f"assert/release window (samples={iso['samples']} "
-                f"value_changes={iso['edges']} first_bad={iso['bad']})"
+                f"clk_edges={clk_edges} "
+                f"value_changes={iso['edges']} first_bad(t,value)={iso['bad']})"
             )
         self.logger.info(
             "CHK-ISOLATION PASS: sep_reset_n == 1 on all %d clk_i samples of the "
-            "wdt_rst_ni assert/release window, value_changes=%d",
+            "wdt_rst_ni assert/release window, clk_edges=%d value_changes=%d",
             iso["samples"],
+            clk_edges,
             iso["edges"],
         )
 
@@ -373,16 +384,41 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         # read would have passed [A] and [B-iso] identically. Assert the main reset
         # and require it to read 0, which is the only thing that distinguishes a
         # working observable from a tied-off one.
-        dut.rst_ni.value = 0
-        await ClockCycles(dut.clk_i, _SETTLE)
-        await self._check_reset(
-            dut.dbg_sep_reset_n_o,
-            "D main reset asserted -> sep_reset_n reads",
-            0,
-            "CHK-ISOLATION",
+        # The pulse also flushes a read of the hold that got no response.
+        held = (await self.pulse_rst_ni(sram_init=False))["sep_reset_n_at_hold_end"]
+        if held != 0:
+            raise AssertionError(
+                "CHK-ISOLATION FAIL: D main reset asserted -> sep_reset_n reads: "
+                f"expected 0, got {held}"
+            )
+        self.logger.info(
+            "CHK-ISOLATION PASS: D main reset asserted -> sep_reset_n reads == %d", held
         )
-        dut.rst_ni.value = 1
         await ClockCycles(dut.clk_i, _SETTLE)
+
+    async def run_scenario(self) -> None:
+        dut = cocotb.top
+        self.cfg.wdt_clk_period_ns = _WDT_RATIO * self.cfg.sys_clk_period_ns
+        self.edges = SepPinEdgeCounter(("clk_i",)).start()
+        self.wdt_t = SepEdgeTimer(dut.sep_wdt_reset_n_probe_o, name="sep_wdt_reset_n").start()
+        self.wdt = SepWdtAon(self)
+
+        # Baseline bring-up: wdt_rst_ni defaults to 1 (deasserted), fabric
+        # released after fuse-sense-done.
+        await self.bring_up_no_cpu()
+        self.logger.info(
+            "CFG clk_i=%.3f ns clk_wdt_i=%.3f ns (ratio %d) rd_in_rst_bound=%d clk_wdt_i periods",
+            self.cfg.sys_clk_period_ns,
+            self.cfg.wdt_clk_period_ns,
+            _WDT_RATIO,
+            _RD_IN_RST_BOUND,
+        )
+
+        cpu_and = {"samples": 0, "cells": {(s, w): 0 for s in (0, 1) for w in (0, 1)}, "bad": None}
+        and_task = cocotb.start_soon(self._watch_cpu_and(cpu_and))
+
+        for name, addr in _RD_IN_RST:
+            await self._reset_pass(name, addr)
 
         and_task.kill()
         cells = cpu_and["cells"]

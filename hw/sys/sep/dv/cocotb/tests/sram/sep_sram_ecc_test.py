@@ -31,11 +31,16 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
                         0, and the macro word is unchanged.
   CHK-SRAM-ECC-RMW      a write with a partial strobe over a clean word answers OKAY,
                         raises neither field, stores the merged value with its check
-                        bits, and an 8-byte read returns the merged value with OKAY.
+                        bits, and an 8-byte read after that returns the merged value
+                        with OKAY and raises neither field.
   CHK-SRAM-ECC-RMW-CE   one data bit flipped in a byte the strobe does not select, then
                         a write with a partial strobe: OKAY, ``sram_ecc_ce`` rises once,
                         and the macro word is ``sram_ecc_word`` of the written value
                         merged with the new bytes, so the flipped bit is corrected.
+                        The word and both fields are sampled before the 8-byte read,
+                        which returns the merged value with OKAY and raises neither
+                        field, so a read that corrects the word does not pass for the
+                        write.
   CHK-SRAM-ECC-RACE     one data bit flipped, then an 8-byte read and an 8-byte write of a
                         new value to the word started on the CPU-LSU master together,
                         the write offset from the read by each of ``RACE_OFFSETS``
@@ -67,14 +72,15 @@ each SEP reset the SRAM interface writes the zero codeword (72'h0) to every word
 clock, and grants no request meanwhile, so an access waits until it is done; the CPU reset
 is ``sep_reset_n`` ANDed with ``wdt_rst_ni``, and a CPU-only reset keeps the SRAM. The legs
 run around the ECC legs: the zeroing of the power-on reset, the narrow write, the ECC legs,
-a ``wdt_rst_ni`` pulse, then an ``rst_ni`` cold reset.
-  CHK-SRAM-INIT-TIME    for the power-on reset and the cold reset: ``pr_sram_init_done_o``
-                        rises SRAM_WORDS ``clk_i`` edges after ``dbg_sep_reset_n_o`` rises,
-                        and ``sep_cpu_reset_n_o`` reads 1 on every edge from that release
-                        to the edge init done rises.
-  CHK-SRAM-INIT-ZERO    before each of those resets releases, every SRAM macro word holds a
-                        seeded nonzero codeword; after it, on the falling edge after init
-                        done, every word reads 72'h0.
+a ``wdt_rst_ni`` pulse, an ``rst_ni`` cold reset, a cold reset on each RAS pulse, and a
+cold reset inside a zeroing pass.
+  CHK-SRAM-INIT-TIME    for the power-on reset, the cold reset and the reset on each RAS
+                        pulse: ``pr_sram_init_done_o`` rises SRAM_WORDS ``clk_i`` edges
+                        after ``dbg_sep_reset_n_o`` rises, and ``sep_cpu_reset_n_o`` reads
+                        1 on every edge from that release to the edge init done rises.
+  CHK-SRAM-INIT-ZERO    before the power-on reset and the cold reset release, every SRAM
+                        macro word holds a seeded nonzero codeword; after it, on the
+                        falling edge after init done, every word reads 72'h0.
   CHK-SRAM-INIT-STALL   an 8-byte inbound (``m_axi``) write and an 8-byte CPU-LSU write to
                         another word, both issued while ``pr_sram_init_done_o`` reads 0,
                         complete OKAY after it rises, and an inbound read and a CPU-LSU
@@ -91,6 +97,23 @@ a ``wdt_rst_ni`` pulse, then an ``rst_ni`` cold reset.
                         ``pr_sram_memif_rst_n_o`` read 1 on every clock from the fall to
                         KEEP_WATCH clocks after the release. Control: ``sep_cpu_reset_n_o``
                         reads 0 in the pulse and 1 again after it.
+  CHK-SRAM-INIT-RESTART ``rst_ni`` falls a drawn number of clocks after a release, with init
+                        done still 0, and every macro word gets a seeded nonzero codeword
+                        while it is low: after the next release ``pr_sram_init_done_o``
+                        rises SRAM_WORDS ``clk_i`` edges after ``dbg_sep_reset_n_o``,
+                        the macro request at the release edge is a write of word 0, and
+                        every word reads 72'h0, so the pass starts again at word 0.
+RAS outputs and reset (``doc/integrator/src/smu-sep.adoc``, lines 111-116: each error pulses
+its field; ``hw/ip/memory_interface/README.adoc``, Reset initialization):
+  CHK-RAS-QUIET-RST     from the clock after the first ``clk_i`` edge with ``rst_ni`` low to
+                        the first ECC leg no word holds an error, and neither RAS field is
+                        high on any clock.
+                        Control in the same check: the CE-DATA leg reads ``sram_ecc_ce`` high
+                        and the UE-READ leg reads ``sram_ecc_ue`` high.
+  CHK-RAS-PULSE-RST     once per field: ``rst_ni`` falls half a clock after the edge that
+                        samples the field high, and the field is high on one clock in total
+                        up to the end of the hold. A leg that does not sample the field high
+                        before ``rst_ni`` falls fails.
 Controls: CTRL-SRAM-INIT-FILL: every word reads its nonzero fill back, and the reset it
 precedes has not released yet. CTRL-SRAM-INIT-PLANT: the planted word reads back before
 the cold reset.
@@ -143,8 +166,12 @@ SETTLE_MARGIN_CLOCKS = 6
 SETTLE_CLOCKS = SRAM_READ_FLOP_STAGES + 2 + SETTLE_MARGIN_CLOCKS
 
 LEGS = ("CE-DATA", "CE-CHECK", "UE-READ", "UE-RMW", "RMW", "RMW-CE")
-INIT_CHECKS = ("TIME", "ZERO", "STALL", "NARROW", "CLEAR", "KEEP")
+INIT_CHECKS = ("TIME", "ZERO", "STALL", "NARROW", "CLEAR", "KEEP", "RESTART")
+# SEP reset releases in run order. INIT_EPOCHS are filled before the release and swept
+# after the pass; every epoch of TIMED_EPOCHS runs a whole pass.
 INIT_EPOCHS = ("power_on", "cold_reset")
+TIMED_EPOCHS = (*INIT_EPOCHS, "ras_pulse_ce", "ras_pulse_ue")
+EPOCHS = (*TIMED_EPOCHS, "restart_cut", "restart")
 NARROW_BYTES = 4
 # AxPROT of the inbound accesses: non-secure, which the filter entry allows (allow_ns).
 PROT_INBOUND = 0b010
@@ -155,6 +182,14 @@ FILTER_ENTRY = 0
 WDT_HOLD = 20
 KEEP_WATCH = 64
 CPU_RISE_BOUND = 64
+# Environment choices: rst_ni hold of the RAS pulse and restart resets, the bound from a
+# read start to its RAS pulse, the bound from clock start to an edge with rst_ni low, and
+# the range of the clock of the zeroing pass at which the restart reset falls. The range
+# starts after the settle clocks of ``resense`` and ends before the pass does.
+RST_HOLD = 20
+RAS_PULSE_BOUND = 256
+RST_LOW_BOUND = 1_000
+CUT_RANGE = (1_000, SRAM_WORDS - 1_000)
 
 # Environment choice: start of the race write minus start of the race read, in clocks.
 # The span covers the read and write paths of the CPU-LSU master to the macro.
@@ -246,6 +281,15 @@ class _Plan:
             epoch: [sram_ecc_word(self._nonzero64(rng)) for _ in range(SRAM_WORDS)]
             for epoch in INIT_EPOCHS
         }
+        self.pulse: dict[str, dict] = {}
+        for field, n_bits in zip(RAS_FIELDS, (1, 2)):
+            self.pulse[field] = {
+                "addr": self._addr(rng.randrange(SRAM_WORDS)),
+                "value": self._nonzero64(rng),
+                "bits": sorted(rng.sample(range(DATA_BITS), n_bits)),
+            }
+        self.cut = rng.randrange(*CUT_RANGE)
+        self.fill["restart"] = [sram_ecc_word(self._nonzero64(rng)) for _ in range(SRAM_WORDS)]
 
     @staticmethod
     def _addr(w: int) -> int:
@@ -280,6 +324,11 @@ class _Plan:
                 f"bits={p['bits']} offset={p['offset']}"
                 for p in self.race
             ]
+            + [
+                f"RAS-PULSE {field} @0x{p['addr']:08x} value=0x{p['value']:016x} bits={p['bits']}"
+                for field, p in self.pulse.items()
+            ]
+            + [f"INIT-RESTART cut={self.cut}"]
         )
 
 
@@ -292,6 +341,7 @@ class _InitWatch:
 
     def __init__(self) -> None:
         self.epochs: list[dict] = []
+        self.edge = 0
         self._stop = False
 
     def start(self) -> "_InitWatch":
@@ -305,13 +355,13 @@ class _InitWatch:
     async def _run(self) -> None:
         dut = cocotb.top
         rd = sep_base_test.rd
-        edge = 0
         prev_sep = None
         epoch = None
         while not self._stop:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            edge += 1
+            self.edge += 1
+            edge = self.edge
             sep = rd(dut.dbg_sep_reset_n_o, allow_unknown=True)
             done = rd(dut.pr_sram_init_done_o, allow_unknown=True)
             cpu = rd(dut.sep_cpu_reset_n_o, allow_unknown=True)
@@ -323,12 +373,17 @@ class _InitWatch:
                     # (hw/ip/memory_interface/rtl/memory_interface.sv), so it is
                     # known at the release edge and an X here fails.
                     "done_at_release": rd(dut.pr_sram_init_done_o),
+                    "first_req": rd(dut.pr_sram_macro_req_o, allow_unknown=True),
+                    "first_we": rd(dut.pr_sram_macro_we_o, allow_unknown=True),
+                    "first_word": rd(dut.pr_sram_macro_addr_o),
                     "done": None,
                     "cpu_low_clocks": 0,
                     "t_done_ps": None,
+                    "closed": None,
                 }
                 self.epochs.append(epoch)
             elif epoch is not None and sep == 0:
+                epoch["closed"] = edge
                 epoch = None
             if epoch is not None and epoch["done"] is None:
                 epoch["cpu_low_clocks"] += cpu != 1
@@ -345,6 +400,7 @@ class sep_sram_ecc_test(sep_base_test):
     required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in (*LEGS, "RACE", "LATE")) + tuple(
         f"CHK-SRAM-INIT-{chk}" for chk in INIT_CHECKS
     )
+    required_evidence += ("CHK-RAS-QUIET-RST", "CHK-RAS-PULSE-RST")
 
     async def _write(self, addr: int, data: int, length: int, *, expect_err: bool) -> int:
         seq = SepAxiAccessSeq(
@@ -417,13 +473,18 @@ class sep_sram_ecc_test(sep_base_test):
             code = await self._write(
                 addr + p["offset"], p["data"], p["length"], expect_err=want_resp != OKAY
             )
-            if want_resp == OKAY:
-                rcode, rdata = await self._read(addr, expect_err=False)
-                code = max(code, rcode)
         await ClockCycles(cocotb.top.clk_i, SETTLE_CLOCKS)
         final = await self._stored(widx)
         rises = {f: self.ras.rises_since(mark, f) for f in RAS_FIELDS}
         highs = {f: self.ras.high_clocks_since(mark, f) for f in RAS_FIELDS}
+        read_rises = None
+        if leg in ("RMW", "RMW-CE"):
+            read_mark = self.ras.mark()
+            rcode, rdata = await self._read(addr, expect_err=False)
+            code = max(code, rcode)
+            await ClockCycles(cocotb.top.clk_i, SETTLE_CLOCKS)
+            read_rises = {f: self.ras.rises_since(read_mark, f) for f in RAS_FIELDS}
+        self.leg_highs[leg] = highs
 
         want_ce = int(leg.startswith("CE-") or leg == "RMW-CE")
         want_ue = int(leg.startswith("UE-"))
@@ -443,6 +504,7 @@ class sep_sram_ecc_test(sep_base_test):
             and rises == {"sram_ecc_ce": want_ce, "sram_ecc_ue": want_ue}
             and highs == rises
             and final == want_word
+            and (read_rises is None or not any(read_rises.values()))
         )
         line = (
             f"seed={self.seed} @0x{addr:08x} value=0x{value:016x} bits={p['bits']} "
@@ -458,6 +520,12 @@ class sep_sram_ecc_test(sep_base_test):
             f"ce_high={highs['sram_ecc_ce']} ue_high={highs['sram_ecc_ue']} "
             f"want_ce={want_ce} want_ue={want_ue} "
             f"stored=0x{stored:018x} final=0x{final:018x} want_final=0x{want_word:018x}"
+            + (
+                ""
+                if read_rises is None
+                else f" read_ce_rises={read_rises['sram_ecc_ce']} "
+                f"read_ue_rises={read_rises['sram_ecc_ue']} want_read_rises=0"
+            )
         )
         if ok:
             self.logger.info("CHK-SRAM-ECC-%s PASS: %s", leg, line)
@@ -488,7 +556,7 @@ class sep_sram_ecc_test(sep_base_test):
         for w, word in enumerate(words):
             self.mem[w].value = Immediate(word)
         mismatch = sum(int(self.mem[w].value) != word for w, word in enumerate(words))
-        released = len(self.init.epochs) - INIT_EPOCHS.index(epoch)
+        released = len(self.init.epochs) - EPOCHS.index(epoch)
         fields = (
             f"seed={self.seed} epoch={epoch} words={len(words)} mismatch={mismatch} "
             f"releases_since_epoch_start={released} w0=0x{words[0]:018x}"
@@ -696,10 +764,137 @@ class sep_sram_ecc_test(sep_base_test):
             f"planted=0x{planted:018x} after_reset=0x{cleared:018x} ",
         )
 
+    async def _ras_from_reset(self) -> int:
+        """Start the RAS watch after the first ``clk_i`` edge with ``rst_ni`` low.
+
+        Sets ``quiet_mark`` there and returns the clocks watched with ``rst_ni`` still low.
+        """
+        dut = cocotb.top
+        for _ in range(RST_LOW_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if str(dut.rst_ni.value) == "0":
+                break
+        else:
+            raise AssertionError(
+                f"CHK-RAS-QUIET-RST FAIL: seed={self.seed} rst_ni did not read 0 within "
+                f"{RST_LOW_BOUND} clocks of the clock start"
+            )
+        self.ras.start()
+        self.quiet_mark = self.ras.mark()
+        low = 0
+        for _ in range(RST_LOW_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if str(dut.rst_ni.value) != "0":
+                break
+            low += 1
+        return low
+
+    def _ras_quiet(self, rst_low_clks: int, legs_mark: BitMark) -> None:
+        """CHK-RAS-QUIET-RST: no RAS clock from reset to the first leg; both fields work."""
+        clks = legs_mark.clk - self.quiet_mark.clk
+        quiet = {f: legs_mark.high[f] - self.quiet_mark.high[f] for f in RAS_FIELDS}
+        live = [self.leg_highs[leg][f] for leg, f in zip(("CE-DATA", "UE-READ"), RAS_FIELDS)]
+        self._grade(
+            "CHK-RAS-QUIET-RST",
+            rst_low_clks > 0 and clks > rst_low_clks and not any(quiet.values()) and all(live),
+            f"clocks={clks} rst_low_clocks={rst_low_clks} "
+            + " ".join(f"{f}_high={n}" for f, n in quiet.items())
+            + f" want=0 control_ce_leg_{RAS_FIELDS[0]}_high={live[0]} "
+            f"control_ue_leg_{RAS_FIELDS[1]}_high={live[1]}",
+        )
+
+    async def _ras_pulse_reset(self, field: str, p: dict) -> None:
+        """CHK-RAS-PULSE-RST: ``rst_ni`` falls in the clock ``field`` is high."""
+        dut = cocotb.top
+        await self._inject(f"PULSE-{field}", p)
+        mark = self.ras.mark()
+        self.env.axi_agent.driver.axi.init_read(address=p["addr"], length=SRAM_WORD_BYTES, arid=1)
+        before = None
+        for clk in range(1, RAS_PULSE_BOUND + 1):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if str(dut.sep_ras_probe_o.value)[-1 - ras_bit(field)] == "1":
+                before = clk
+                break
+        await FallingEdge(dut.clk_i)
+        dut.rst_ni.value = 0
+        await ClockCycles(dut.clk_i, RST_HOLD)
+        await FallingEdge(dut.clk_i)
+        sep_low = self.rd_known(dut.dbg_sep_reset_n_o) == 0
+        highs = {f: self.ras.high_clocks_since(mark, f) for f in RAS_FIELDS}
+        self._grade(
+            "CHK-RAS-PULSE-RST",
+            before is not None and sep_low and highs[field] == 1,
+            f"field={field} @0x{p['addr']:08x} bits={p['bits']} high_before_rst_fall="
+            f"{int(before is not None)} read_to_pulse_clocks={before} "
+            f"(bound {RAS_PULSE_BOUND}) sep_reset_low_in_hold={int(sep_low)} "
+            f"high_clocks={highs[field]} want=1 hold={RST_HOLD}",
+        )
+        await self.resense(hold_cycles=1)
+        self.env.axi_monitor.forget_pending_reads(1)
+
+    async def _init_restart(self, plan: _Plan) -> None:
+        """CHK-SRAM-INIT-RESTART: ``rst_ni`` falls inside a zeroing pass."""
+        dut = cocotb.top
+        n_cut = EPOCHS.index("restart_cut")
+        await FallingEdge(dut.clk_i)
+        dut.rst_ni.value = 0
+        await self.resense(hold_cycles=RST_HOLD, sram_init=False)
+        for _ in range(SRAM_WORDS):
+            await FallingEdge(dut.clk_i)
+            ep = self.init.epochs[n_cut] if len(self.init.epochs) > n_cut else None
+            if ep is not None and self.init.edge - ep["release"] >= plan.cut:
+                break
+        else:
+            raise AssertionError(
+                f"CHK-SRAM-INIT-RESTART FAIL: seed={self.seed} sep_reset_n was not released for "
+                f"{plan.cut} clocks within {SRAM_WORDS} clocks (releases={len(self.init.epochs)})"
+            )
+        dut.rst_ni.value = 0
+        await self._fill(plan, "restart")
+        await self.resense(hold_cycles=RST_HOLD)
+        self._zero_sweep("restart")
+
+    def _grade_restart(self, plan: _Plan) -> None:
+        cut, again = (dict(zip(EPOCHS, self.init.epochs)).get(e) for e in EPOCHS[-2:])
+        if cut is None or again is None:
+            self._grade(
+                "CHK-SRAM-INIT-RESTART", False, f"releases={len(self.init.epochs)}/{len(EPOCHS)}"
+            )
+            return
+        cut_clks = None if cut["closed"] is None else cut["closed"] - cut["release"]
+        clocks = None if again["done"] is None else again["done"] - again["release"]
+        nonzero = self.sweeps["restart"]
+        ok = (
+            cut["done_at_release"] == 0
+            and cut["done"] is None
+            and cut_clks is not None
+            and 0 < cut_clks < SRAM_WORDS
+            and again["memif_rst_n"] == 1
+            and again["done_at_release"] == 0
+            and (again["first_req"], again["first_we"], again["first_word"]) == (1, 1, 0)
+            and clocks == SRAM_WORDS
+            and not nonzero
+        )
+        self._grade(
+            "CHK-SRAM-INIT-RESTART",
+            ok,
+            f"cut_draw={plan.cut} cut_clocks={cut_clks} "
+            f"init_done_before_cut={int(cut['done'] is not None or cut['done_at_release'] != 0)} "
+            f"restart_clocks={clocks} want={SRAM_WORDS} "
+            f"done_at_release={again['done_at_release']} "
+            f"memif_rst_n_at_release={again['memif_rst_n']} "
+            f"first_write_req={again['first_req']} first_write_we={again['first_we']} "
+            f"first_write_word={again['first_word']} words={SRAM_WORDS} "
+            f"nonzero={len(nonzero)}" + "".join(f"/w{w}=0x{v:018x}" for w, v in nonzero[:4]),
+        )
+
     def _grade_epochs(self) -> None:
         epochs = self.init.epochs
-        parts, ok = [], len(epochs) == len(INIT_EPOCHS)
-        for name, ep in zip(INIT_EPOCHS, epochs):
+        parts, ok = [], len(epochs) == len(EPOCHS)
+        for name, ep in zip(TIMED_EPOCHS, epochs):
             clocks = None if ep["done"] is None else ep["done"] - ep["release"]
             ok = ok and (
                 clocks == SRAM_WORDS
@@ -715,10 +910,9 @@ class sep_sram_ecc_test(sep_base_test):
         self._grade(
             "CHK-SRAM-INIT-TIME",
             ok,
-            f"epochs={len(epochs)} want={len(INIT_EPOCHS)} want_clocks={SRAM_WORDS} "
-            + " ".join(parts),
+            f"epochs={len(epochs)} want={len(EPOCHS)} want_clocks={SRAM_WORDS} " + " ".join(parts),
         )
-        sweep_ok = set(self.sweeps) == set(INIT_EPOCHS) and not any(self.sweeps.values())
+        sweep_ok = all(self.sweeps.get(e) == [] for e in INIT_EPOCHS)
         self._grade(
             "CHK-SRAM-INIT-ZERO",
             sweep_ok,
@@ -849,13 +1043,15 @@ class sep_sram_ecc_test(sep_base_test):
         self.init = _InitWatch().start()
         self.mem = sram_array()
         await self._fill(plan, "power_on")
-        await self.bring_up_no_cpu(sram_init=False)
         check_tap_width(cocotb.top.sep_ras_probe_o)
         self.ras = SepBitWatch(
             cocotb.top.sep_ras_probe_o,
             {f: ras_bit(f) for f in RAS_FIELDS},
             name="sep_ras_probe_o",
-        ).start()
+        )
+        ras_start = cocotb.start_soon(self._ras_from_reset())
+        await self.bring_up_no_cpu(sram_init=False)
+        rst_low_clks = await ras_start
         await self._init_stall(plan)
         n = plan.narrow
         await self._narrow("CHK-SRAM-INIT-NARROW", n["addr"], n["offset"], n["data"], "")
@@ -863,6 +1059,7 @@ class sep_sram_ecc_test(sep_base_test):
         self.clk_ps = int(round(self.cfg.sys_clk_period_ns * 1000))
         await RisingEdge(cocotb.top.clk_i)
         open_graded_window(TEST, self.logger)
+        self.leg_highs: dict[str, dict[str, int]] = {}
         self.want_rises = {f: 0 for f in RAS_FIELDS}
         self.ue_words: dict[str, tuple[int, int]] = {}
         legs_mark = self.ras.mark()
@@ -873,11 +1070,16 @@ class sep_sram_ecc_test(sep_base_test):
             await self._late(legs_mark)
         finally:
             close_graded_window(self.logger)
+        self._ras_quiet(rst_low_clks, legs_mark)
         await self.macro_tap.stop()
         await self._keep(plan)
         await self._cold_reset(plan)
+        for field, p in plan.pulse.items():
+            await self._ras_pulse_reset(field, p)
+        await self._init_restart(plan)
         await self.init.stop()
         self._grade_epochs()
+        self._grade_restart(plan)
         await self.ras.stop()
         window = f"seed={self.seed} attempts={len(plan.race)} in_window_offsets={hits}"
         if not hits:

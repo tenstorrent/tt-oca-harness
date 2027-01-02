@@ -19,9 +19,11 @@ component, a different class from this mixin.
 
 from __future__ import annotations
 
+import cocotb
 from env.sep_axi_agent import SepAxiOp
+from ocah_axi_vip import RESP_OKAY
 
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 
 
 class SepAxiRegDriver:
@@ -37,6 +39,13 @@ class SepAxiRegDriver:
         self.test = test
         self.log = logger if logger is not None else test.logger
 
+    def _resp_text(self, access: str, addr: int, seq: SepAxiAccessSeq, data: int) -> str:
+        """Failure text of an access whose response is not OKAY."""
+        return (
+            f"FAIL-REG-RESP {self._DRIVER_TAG} {access} @0x{addr:08x} "
+            f"resp={seq.resp_code}, expected OKAY (0), data=0x{data:x}"
+        )
+
     async def _write_access(self, addr: int, data: int, *, size: int | None, length: int) -> None:
         seq = SepAxiAccessSeq(
             f"{self._DRIVER_TAG.lower()}_wr",
@@ -47,8 +56,8 @@ class SepAxiRegDriver:
             size=size,
         )
         await self.test.start_seq(seq)
-        if not seq.resp_ok:
-            raise AssertionError(f"{self._DRIVER_TAG} write @0x{addr:08x} not OKAY")
+        if seq.resp_code != RESP_OKAY:
+            raise AssertionError(self._resp_text("write", addr, seq, data))
 
     async def _read_access(self, addr: int, *, size: int | None, length: int) -> int:
         seq = SepAxiAccessSeq(
@@ -59,8 +68,8 @@ class SepAxiRegDriver:
             size=size,
         )
         await self.test.start_seq(seq)
-        if not seq.resp_ok:
-            raise AssertionError(f"{self._DRIVER_TAG} read @0x{addr:08x} not OKAY")
+        if seq.resp_code != RESP_OKAY:
+            raise AssertionError(self._resp_text("read", addr, seq, seq.rdata))
         return seq.rdata
 
     async def _wr(self, addr: int, data: int) -> None:
@@ -70,7 +79,12 @@ class SepAxiRegDriver:
         return await self._read_access(addr, size=self._AXI_SIZE, length=4)
 
     async def read_byte(self, addr: int) -> int:
-        """One 1-byte CPU-LSU read (AxSIZE 0) at ``addr``; returns the addressed byte."""
+        """One 1-byte CPU-LSU read (AxSIZE 0) at ``addr``; returns the addressed byte.
+
+        CTRL-READ-BYTE-AR: the ``s_axi`` AR handshake of the read carries ``addr``,
+        AxLEN 0 and AxSIZE 0. The byte value alone does not show the width, because a
+        wider read returns the same byte. No other ``s_axi`` read may be in flight.
+        """
         from env.sep_fabric_common import lsu_attrs
         from env.sep_fabric_tap import AXPROT_LSU
 
@@ -83,7 +97,15 @@ class SepAxiRegDriver:
             prot=AXPROT_LSU,
             attrs=lsu_attrs(addr, size=0),
         )
+        task = cocotb.start_soon(capture_addr_handshake("ar"))
         await self.test.start_seq(seq)
-        if not seq.resp_ok:
-            raise AssertionError(f"{self._DRIVER_TAG} 1-byte read @0x{addr:08x} not OKAY")
+        ar = take_handshake(task)
+        line = f"{self._DRIVER_TAG} want addr=0x{addr:08x} len=0 size=0, presented " + (
+            "none" if ar is None else f"addr=0x{ar['addr']:08x} len={ar['len']} size={ar['size']}"
+        )
+        if ar is None or (ar["addr"], ar["len"], ar["size"]) != (addr, 0, 0):
+            raise AssertionError(f"CTRL-MISSING READ-BYTE-AR: {line}")
+        self.log.info("CTRL-READ-BYTE-AR seen: %s", line)
+        if seq.resp_code != RESP_OKAY:
+            raise AssertionError(self._resp_text("1-byte read", addr, seq, seq.rdata))
         return seq.rdata & 0xFF

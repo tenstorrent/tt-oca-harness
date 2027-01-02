@@ -290,6 +290,11 @@
 // docs/SEP_TB_ARCH.adoc. See the force block in tb_top.sv.
 `SEP_TB_IN(logic [11:0], esrc_noise_stuck_en_i)
 `SEP_TB_IN(logic [11:0], esrc_noise_stuck_val_i)
+// ESRC ring-output inject. Default 0. While esrc_ring_noise_en_i is 1, the noise
+// output port of the ring oscillator array is forced to esrc_ring_noise_val_i,
+// bit i for ring i. Error inject, docs/SEP_TB_ARCH.adoc.
+`SEP_TB_IN(logic, esrc_ring_noise_en_i)
+`SEP_TB_IN(logic [11:0], esrc_ring_noise_val_i)
 // ESRC main state machine error-output inject. Default 0. While
 // esrc_main_sm_err_inject_i is 1, the error output of the entropy-source main
 // state machine, as entropy_source reads it (main_sm_err), is forced to 1. The
@@ -555,8 +560,8 @@
 // internal LSU bus, this path traverses the SEP inbound filter
 // (u_inbound_filter), which is block-by-default and is skipped
 // only when feat_ctrl.sep_debug=1. `sep_lcc_uvm_inbound_filter_gating_test` drives
-// it to prove external AXI is blocked (PROD) / allowed (PROD_DBG_1). Idle for
-// every other test (the agent drives these to a clean idle from t=0).
+// it to prove external AXI is blocked (PROD) / allowed (PROD_DBG_1). Idle
+// unless a test drives it (the agent drives these to a clean idle from t=0).
 // ------------------------------------------------------------------
 // Write address channel
 `SEP_TB_IN(logic [5:0], m_axi_awid)
@@ -660,9 +665,9 @@
 // pulses it to 0 to exercise wdt_rst_ni -> sep_cpu_reset_n.
 `SEP_TB_IN(logic, wdt_rst_ni_i)
 // EL2 debugger reset INPUT to the DUT (sep.sv dbg_rstb_i, a real sep primary
-// input). Default-driven 1 (deasserted) by sep_base_test; the CPU debug-reset
-// isolation test pulses it to 0 to prove it does NOT disturb the system/CPU
-// reset domain.
+// input). sep_base_test pulses it low during the cold reset and then holds it
+// at 1. sep_debug_master_target_matrix_test (CHK-DBG-RST) pulses it to 0 and
+// grades that the CPU and SEP resets stay released.
 `SEP_TB_IN(logic, dbg_rstb_i)
 `SEP_TB_OUT(logic, o_cpu_run_ack_o)  // core run acknowledge (XMR-tapped)
 `SEP_TB_OUT(logic, cpu_trace_valid_o)  // retired-instruction valid
@@ -1015,6 +1020,10 @@
 `SEP_TB_OUT(logic [11:0], esrc_noise_bit_o)
 // Lane i: u_generator.detune, the effective ring-oscillator detune select.
 `SEP_TB_OUT(logic [11:0], esrc_detune_o)
+// Input ports of the ring oscillator array (u_entropy_rosc_array): bit 25
+// shared_detune_i, bit 24 shared_enable_i, bits 23:12 noise_detune_i, bits 11:0
+// noise_enable_i.
+`SEP_TB_OUT(logic [25:0], esrc_ring_ctrl_probe_o)
 // Lane i: u_decorrelator.noise_i, the decorrelator input bit of the lane.
 `SEP_TB_OUT(logic [11:0], esrc_decor_noise_o)
 // entropy_source window_wrap_pulse: 1 for the clk_i cycle that ends a
@@ -1045,6 +1054,12 @@
 `SEP_TB_OUT(logic, edn_csrng_cmd_valid_o)
 `SEP_TB_OUT(logic, edn_csrng_cmd_ready_o)
 `SEP_TB_OUT(logic [31:0], edn_csrng_cmd_bus_o)
+// Genbits block that CSRNG returns to EDN on the same port (u_drbg edn_csrng_rsp,
+// ready in edn_csrng_req): a block transfers on a clk_i rising edge with valid and
+// ready both high. Read-only; no force.
+`SEP_TB_OUT(logic, edn_csrng_genbits_valid_o)
+`SEP_TB_OUT(logic, edn_csrng_genbits_ready_o)
+`SEP_TB_OUT(logic [127:0], edn_csrng_genbits_bus_o)
 // Write strobe of the endpoint FIFO of internal DRBG stream i: the EDN endpoint
 // acknowledge into drbg_edn_axis_adapter (u_drbg edn_axis_endpoint_rsp[i].edn_ack)
 // that pushes one word. Read-only; no force.
@@ -1316,6 +1331,9 @@
 // side, bit 0 the clk_i side
 // (u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd/_write).
 `SEP_TB_OUT(logic [1:0], refcnt_rst_n_probe_o)
+// Reset of the load-settled pulse synchronizer of the reference counter, on clk_i
+// (u_reference_counter_counter.u_sync_load_settled.u_dest.src_reset_n_reg_dst_clk).
+`SEP_TB_OUT(logic, refcnt_settle_rst_n_probe_o)
 // Output of the eFuse interface reset synchronizer
 // (u_efuse_interface_controller.u_reset_n_sync.sync_rst_no), the source of
 // sep_intermediate_reset_n. Read-only.
