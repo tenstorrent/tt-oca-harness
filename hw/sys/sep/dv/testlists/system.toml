@@ -743,7 +743,7 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Shard 1 of 6 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
+# Shard 1 of 6 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls, and the maximum TOTAL_DATA_SIZE. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard1"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -809,7 +809,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=5"]
 
 [[tests]]
-# Shard 6 of 6 of sep_dma_irq_error_lock_rand_test: the both-tied ASID starts (SRC 0xA with DST 0x9 and the
+# Shard 6 of 6 of sep_dma_irq_error_lock_rand_test: the range-edge starts, the both-tied ASID starts (SRC 0xA with DST 0x9 and the
 # swap) and the inline SHA-256 copies whose write response the outbound responder holds. The seed draws
 # the copy words and the outbound destination (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_tieoff_hash"

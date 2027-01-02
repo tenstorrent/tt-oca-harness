@@ -119,8 +119,8 @@ Checkers:
                  and ERROR_CODE.DST_ADDR_ERROR set (STATUS.done is logged, not
                  scored); a start from OT_ADDR
                  outside the range to SYS_ADDR or SOC_ADDR ends the same with
-                 SRC_ADDR_ERROR set (OpenTitan DMA ``doc/theory_of_operation.md:298-303``,
-                 the pointer on the OT side must lie within the DMA enabled
+                 SRC_ADDR_ERROR set (OpenTitan DMA ``doc/theory_of_operation.md:298-308``,
+                 the buffer on the OT side must lie within the DMA enabled
                  memory range; ``data/dma.hjson:678-686``). Controls: the twin
                  starts with the address inside the range show no such bit in
                  ERROR_CODE (CTRL-TCM-SOC-TWIN), and the range registers read
@@ -158,14 +158,14 @@ Checkers:
                  SRC_ADDR_HI (DST_ADDR_HI) leaves SRC_ADDR_ERROR (DST_ADDR_ERROR)
                  at 0 at the end of the window: the upper 32 bits must be zero only
                  for SOC_ADDR and OT_ADDR, and the SYS port takes the full 64 bits
-                 (``theory_of_operation.md:304-314``).
+                 (``theory_of_operation.md:309-319``).
   CHK-TCM-ZF-SYS-HI  a zero fill (OPCODE 4) to SYS_ADDR with DST_ADDR_LO inside
                  the range and DST_ADDR_HI 0xFFFF_FFFF ends with STATUS.error at
                  1 and DST_ADDR_ERROR set (done is logged, not scored): the fill writes only inside
                  the enabled memory range whatever the address spaces, and the
                  first write that would leave it stops the fill with that error
                  (``hw/sys/sep/doc/dma.adoc:115-120``); the destination is a 64-bit
-                 SYS_ADDR pointer (``theory_of_operation.md:312-314``), above the
+                 SYS_ADDR pointer (``theory_of_operation.md:317-319``), above the
                  32-bit range limit.
   CHK-TCM-COLD-RESET after DMA traffic into one drawn DCCM word (a word
                  write, a word read and a 1-byte write that sets
@@ -1455,7 +1455,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             elif kind in ("dst_err", "src_err"):
                 bit = EC_DST_ADDR if kind == "dst_err" else EC_SRC_ADDR
                 line = (
-                    f"contract=theory_of_operation.md:298-303,dma.hjson:678-686 {desc} "
+                    f"contract=theory_of_operation.md:298-308,dma.hjson:678-686 {desc} "
                     f"error={st.error} done={st.done} addr_error_bit={int(bool(ecode & bit))} "
                     f"bit_mask=0x{bit:x}"
                 )
@@ -1464,7 +1464,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 self._pass("CHK-TCM-SOC-RANGE", line)
             elif kind == "zf_hi":
                 line = (
-                    f"contract=hw/sys/sep/doc/dma.adoc:115-120,theory_of_operation.md:312-314 "
+                    f"contract=hw/sys/sep/doc/dma.adoc:115-120,theory_of_operation.md:317-319 "
                     f"{desc} error={st.error} done={st.done} "
                     f"dst_addr_error={int(bool(ecode & EC_DST_ADDR))}"
                 )
@@ -1489,7 +1489,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 if kind in ("src_hi", "dst_hi"):
                     bit = EC_SRC_ADDR if kind == "src_hi" else EC_DST_ADDR
                     line = (
-                        f"contract=theory_of_operation.md:304-314 {desc} "
+                        f"contract=theory_of_operation.md:309-319 {desc} "
                         f"addr_error_bit={int(bool(ecode & bit))} bit_mask=0x{bit:x}"
                     )
                     if ecode & bit:

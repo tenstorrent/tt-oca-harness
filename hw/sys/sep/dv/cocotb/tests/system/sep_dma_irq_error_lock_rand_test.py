@@ -8,13 +8,15 @@ starts from a cold reset, except the slow-response runs of shard 6, which share
 one. All five legs run on every simulator.
 
 Shards (``env/sep_shard.py``): ``+sep_shard=1`` runs L1 and the L2 size-error
-kinds with their hash-width controls and their grading; ``+sep_shard=2`` runs
+kinds with their hash-width controls and their grading, and the maximum
+TOTAL_DATA_SIZE; ``+sep_shard=2`` runs
 the rest of L2 (the release trials, the INTR_TEST release, the size edge, the
 configuration errors, the two-fault pairs, the extension-port source and the
 width-1 alignment copy); ``+sep_shard=3`` runs L3 and L4; ``+sep_shard=4`` runs
 L5; ``+sep_shard=5`` runs, in the error state of ``err_w0_kind``, the STATUS
 writes that leave the ERROR bit at 0 (CHK-DMA-ERR-W0) and nothing else;
-``+sep_shard=6`` runs the both-tied starts (CHK-DMA-TIEOFF-BOTH) and the slow write response of an
+``+sep_shard=6`` runs the range-edge starts (CHK-DMA-RANGE-EDGE), the both-tied
+starts (CHK-DMA-TIEOFF-BOTH) and the slow write response of an
 inline hash (CHK-DMA-HASH-SLOW-B). Each shard draws the whole
 plan and grades the checks of its parts. A shard outside 1 to 6 fails before
 any stimulus. Without the plusarg the leaf runs every leg.
@@ -24,6 +26,14 @@ Entries: ``sep_dma_irq_error_lock_rand_test_shard1`` to ``_shard4`` run shards
 CHK-DMA-ERR-W0 is graded in its own entry and no other entry writes STATUS
 with the ERROR bit at 0 in the error state.
 ``sep_dma_irq_error_lock_rand_test_tieoff_hash`` runs shard 6.
+
+Shard 6, range-edge starts: nine directed cases (``RANGE_EDGE_CASES``) between
+the SRAM and the tied-off ASID 0xA, each from a cold reset, with the source and
+then with the destination in the SRAM. BASE is at the first byte of the SRAM
+buffer or one byte after it, LIMIT at its last byte or one byte before it. One
+case per side is a zero fill. One copy per side runs its first chunk with ASID
+0x7 on both sides and then continues with ASID 0xA and a range that holds only
+the second chunk.
 
 Shard 6, both-tied starts: "Address-space ID ``0x7`` selects the core's
 internal host port, the only route in this wrapper. The upstream SoC control
@@ -421,6 +431,27 @@ Checkers:
                     leaves the region unchanged; BASE, LIMIT and RANGE_VALID
                     of each copy trial read back the values written, and its
                     destination holds the sentinel, before GO.
+  CHK-DMA-RANGE-EDGE per range-edge start (side, directed case): a buffer from
+                    BASE to LIMIT starts, with an incrementing and with a fixed
+                    address, and so do a wrapping buffer whose one chunk lies in
+                    the range and the second chunk of a copy in a range that
+                    holds only that chunk: BUSY=1, ERROR=0, ERROR_CODE=0 and one
+                    AR beat for an SRAM source or no beat for an SRAM
+                    destination. A buffer that starts one byte below BASE, or
+                    whose only chunk, second chunk or fixed-address size ends one
+                    byte past LIMIT, and a zero fill whose second chunk does, end
+                    at the first start with STATUS.ERROR=1, ERROR_CODE equal to
+                    SRC_ADDR_ERROR (DST_ADDR_ERROR) alone and no beat: the buffer
+                    is CHUNK_DATA_SIZE bytes if it wraps and the bytes left of
+                    TOTAL_DATA_SIZE otherwise, in the fixed address mode too
+                    (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/theory_of_operation.md:298-308``)
+                    and LIMIT is inclusive (``secure_dma.rdl:129``). The started
+                    and the refused cases control each other; the transfer
+                    registers, BASE, LIMIT, RANGE_VALID and ADDR_SPACE_ID read
+                    back the values written before the graded GO, and the first
+                    chunk before a continuation ends with CHUNK_DONE=1 and ERROR=0
+                    (CTRL-DMA-RANGE-EDGE, else CTRL-MISSING). A FAIL is raised
+                    at the end of the run.
   CHK-DMA-LOCK      per L3 lock write and unlock attempt, in both contexts:
                     BASE and LIMIT read the values written before the lock
                     and RANGE_VALID reads 1. Source: "Used by firmware to lock
@@ -483,6 +514,21 @@ Checkers:
                     ERROR_CODE and whether the digest equals the SHA-256 of the
                     size rounded up to whole words are logged on
                     ``INFO-DMA-SIZE-EDGE chk=CHK-DMA-SIZE-EDGE-HASH``.
+  CHK-DMA-TOTAL-MAX directed cases per TRANSFER_WIDTH encoding, an ASID 0x7
+                    copy with 16-byte chunks from a cold reset: with TOTAL_DATA_SIZE at 2^32
+                    minus the bytes per transaction the first chunk ends with
+                    CHUNK_DONE=1, ERROR=0, ERROR_CODE=0 and its AR, AW and W
+                    beats; one byte more (widths 2 and 4) ends with
+                    STATUS.ERROR=1, ERROR_CODE equal to SIZE_ERROR alone and no
+                    beat (``secure_dma.rdl:176``, ``:353``). The same width-4
+                    size with ASID 0xA on one side also leaves the enabled range
+                    on the ASID 0x7 side, so ERROR_CODE equals SIZE_ERROR and
+                    SRC_ADDR_ERROR (DST_ADDR_ERROR): the controller "reports all
+                    detected errors" (OpenTitan DMA
+                    ``programmers_guide.md:102-103``). Control
+                    (CTRL-DMA-TOTAL-MAX, else CTRL-MISSING): the transfer
+                    registers, BASE, LIMIT, RANGE_VALID and ADDR_SPACE_ID read
+                    back before GO. A FAIL is raised at the end of the run.
   CHK-DMA-ASID-TIEOFF per L5 trial (side, ASID 0x9 or 0xA, SRAM or drawn
                     tied-side address): no DONE in the window. Controls: the ASID 0x7 copy shows DONE inside the
                     same window and copies the source, else CTRL-MISSING.
@@ -821,6 +867,35 @@ TEST_EVENTS = {
 # STATUS writes that leave the write-one-to-clear ERROR bit at 0 (CHK-DMA-ERR-W0).
 ERR_W0_VALUES = (0, ST_DONE | ST_ABORTED | ST_CHUNK_DONE)
 RELEASE_STEPS = ("status_w1c", "intr_test_0", "none")
+# Starts between ASID 0x7 and the tied-off 0xA with the range at or one byte
+# inside an end of the ASID 0x7 buffer: (name, opcode, chunks, increment, wrap,
+# BASE offset from the first byte, LIMIT offset from the last byte, refused). The
+# second chunk of NEXT_CHUNK_CASE is graded.
+NEXT_CHUNK_CASE = "next_chunk_in_range"
+RANGE_EDGE_CASES = (
+    ("ends_at_limit", OP_COPY, 1, True, False, 0, 0, False),
+    ("starts_below_base", OP_COPY, 1, True, False, 1, 0, True),
+    ("first_chunk_past_limit", OP_COPY, 1, True, False, 0, -1, True),
+    ("later_chunk_past_limit", OP_COPY, 2, True, False, 0, -1, True),
+    ("wrapped_chunk_in_range", OP_COPY, 2, True, True, 0, -1, False),
+    ("fixed_ends_at_limit", OP_COPY, 2, False, False, 0, 0, False),
+    ("fixed_past_limit", OP_COPY, 2, False, False, 0, -1, True),
+    ("zero_fill_past_limit", OP_ZERO, 2, True, False, 0, -1, True),
+    (NEXT_CHUNK_CASE, OP_COPY, 2, True, False, 0, 0, False),
+)
+# TOTAL_DATA_SIZE at and one above its maximum: (TRANSFER_WIDTH encoding, size,
+# ADDR_SPACE_ID, ERROR_CODE). The oversize buffer of a lone ASID 0x7 side also
+# leaves the enabled range, so that side adds its address error.
+TOTAL_MAX_CASES = (
+    (0, 2**32 - 1, ASID_SEP, 0),
+    (1, 2**32 - 2, ASID_SEP, 0),
+    (1, 2**32 - 1, ASID_SEP, SIZE_ERR_MASK),
+    (2, 2**32 - 4, ASID_SEP, 0),
+    (2, 2**32 - 3, ASID_SEP, SIZE_ERR_MASK),
+    (2, 2**32 - 3, asid_word(ASID_OT, ASID_CTN), SIZE_ERR_MASK | SRC_ERR_MASK),
+    (2, 2**32 - 3, asid_word(ASID_CTN, ASID_OT), SIZE_ERR_MASK | DST_ERR_MASK),
+)
+TOTAL_MAX_CHUNK = 16
 # Both-tied starts (shard 6): (SRC_ASID, DST_ASID) with no ASID 0x7 side, each
 # address on the SEP SRAM inside the enabled range.
 TIEOFF_BOTH = ((ASID_CTN, ASID_SYS), (ASID_SYS, ASID_CTN))
@@ -861,9 +936,10 @@ OUTBOUND_MAGIC0 = 0xA5A5_5A5A
 NEG_SLOW_B = "sep_neg_dma_hash_slow_b"
 
 
-# Shards (env/sep_shard.py): 1 = L1 and the L2 size-error kinds, 2 = the rest of
-# L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS writes with ERROR 0 in the error
-# state, 6 = the both-tied starts and the slow write response of an inline hash.
+# Shards (env/sep_shard.py): 1 = L1, the L2 size-error kinds and the maximum size,
+# 2 = the rest of L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS writes with ERROR 0 in
+# the error state, 6 = the range-edge starts, the both-tied starts and the slow
+# write response of an inline hash.
 SHARD_EVIDENCE = {
     1: (
         "CHK-DMA-IRQ",
@@ -874,6 +950,7 @@ SHARD_EVIDENCE = {
         "CHK-DMA-INTR-RO",
         "CHK-DMA-RO-HOLD",
         "CHK-DMA-REGWEN-CLR",
+        "CHK-DMA-TOTAL-MAX",
     ),
     2: (
         "CHK-DMA-SIZE-ERR",
@@ -897,7 +974,7 @@ SHARD_EVIDENCE = {
         "CHK-DMA-CFG-LOCK",
     ),
     5: ("CHK-DMA-ERR-W0",),
-    6: ("CHK-DMA-TIEOFF-BOTH", "CHK-DMA-HASH-SLOW-B"),
+    6: ("CHK-DMA-RANGE-EDGE", "CHK-DMA-TIEOFF-BOTH", "CHK-DMA-HASH-SLOW-B"),
 }
 
 
@@ -1107,7 +1184,7 @@ def range_terms(
     Destination check: the source ASID is SOC_ADDR or SYS_ADDR, the destination
     ASID is OT_ADDR, the destination lies outside BASE..LIMIT or ends past
     LIMIT. Source check: the same with the sides swapped
-    (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/theory_of_operation.md:296-303``,
+    (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/theory_of_operation.md:296-308``,
     DMAC HW enforced security checks). The values place the stimulus, never an
     expected value.
     """
@@ -1116,7 +1193,7 @@ def range_terms(
     tied = (ASID_SYS, ASID_CTN)
 
     def outside(a: int) -> int:
-        return int(a > limit or a < base or a + chunk > limit)
+        return int(a < base or a + chunk - 1 > limit)
 
     return (
         (int(s in tied), int(d == ASID_OT), outside(dst)),
@@ -1146,11 +1223,13 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         "CHK-DMA-LOCK-READBACK",
         "CHK-DMA-REGWEN-NONMUBI",
         "CHK-DMA-RANGE-OUT",
+        "CHK-DMA-RANGE-EDGE",
         "CHK-DMA-ASID-TIEOFF",
         "CHK-DMA-TIEOFF-ABORT",
         "CHK-DMA-CFG-LOCK",
         "CHK-DMA-SIZE-EDGE",
         "CHK-DMA-SIZE-EDGE-HASH",
+        "CHK-DMA-TOTAL-MAX",
         "CHK-DMA-TIEOFF-BOTH",
         "CHK-DMA-HASH-SLOW-B",
     )
@@ -2520,6 +2599,118 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await self._lock_attempts(ctx, pre)
         close_graded_window(self.logger)
 
+    async def _bounds_read_back(
+        self, ctrl: str, line: str, written: dict[str, int], base: int, limit: int, asid: int
+    ) -> None:
+        """CTRL-MISSING unless the transfer, range and ASID registers hold the values programmed."""
+        want = written | {
+            "ENABLED_MEMORY_RANGE_BASE": base,
+            "ENABLED_MEMORY_RANGE_LIMIT": limit,
+            "RANGE_VALID": 1 << _VALID_LSB,
+            "ADDR_SPACE_ID": asid,
+        }
+        got = {r: await self.ops.rd(_D.addr(r)) & _D.mask32(r) for r in want}
+        if got != want:
+            self._ctrl_missing(ctrl, f"{line} read_back={got} programmed={want}")
+
+    async def _bounds_start(
+        self, initial: int = 1, opcode: int = OP_COPY
+    ) -> tuple[DmaStatus, int, tuple[int, int, int]]:
+        """GO of the programmed transfer, then STATUS reads until ERROR or CHUNK_DONE.
+
+        Returns (last STATUS, ERROR_CODE, (AR, AW, W) beats).
+        """
+        tap = SepDmaTap().start()
+        await ClockCycles(cocotb.top.clk_i, 1)
+        m = tap.mark()
+        await self.ops.go(opcode=opcode, initial=initial)
+        for _ in range(ERR_POLL_BOUND):
+            st = await self.ops.read_status()
+            if st.error or st.chunk_done:
+                break
+        ecode = await self.ops.rd(ERROR_CODE) & ERROR_CODE_MASK
+        ev = tap.since(m)
+        await tap.stop()
+        return st, ecode, (len(ev.ar), len(ev.aw), len(ev.w))
+
+    async def _range_edge(self) -> None:
+        """The enabled range holds the whole ASID 0x7 buffer of a transfer with ASID 0xA."""
+        c = self.cfg_t
+        total = 2 * c.mc_chunk
+        for side, asid, buf, bit in (
+            ("src", asid_word(ASID_OT, ASID_CTN), c.src, SRC_ERR_MASK),
+            ("dst", asid_word(ASID_CTN, ASID_OT), c.dst, DST_ERR_MASK),
+        ):
+            for name, opcode, chunks, inc, wrap, base_off, limit_off, refused in RANGE_EDGE_CASES:
+                await self._cold_reset()
+                await self._base_config(total // 4)
+                # Each write of a zero fill needs the range too, whatever its ASID, so
+                # its destination is the buffer of either side.
+                src, dst = (buf, buf) if opcode == OP_ZERO else (c.src, c.dst)
+                written = await self.ops.program_transfer(
+                    src=src,
+                    dst=dst,
+                    total=total,
+                    chunk=total // chunks,
+                    **{f"{side}_inc": inc, f"{side}_wrap": wrap},
+                )
+                base, limit, initial = buf + base_off, buf + total - 1 + limit_off, 1
+                if name == NEXT_CHUNK_CASE:
+                    st, ecode, beats = await self._bounds_start()
+                    if st.error or not st.chunk_done:
+                        self._ctrl_missing(
+                            "CTRL-DMA-RANGE-EDGE",
+                            f"side={side} first chunk error_code=0x{ecode:x} beats={beats} {st.fmt()}",
+                        )
+                    base, initial = buf + total // chunks, 0
+                await self.ops.program_range(base, limit)
+                await self.ops.wr(_D.addr("ADDR_SPACE_ID"), asid)
+                line = (
+                    f"side={side} case={name} opcode={opcode} buf=0x{buf:08x} total={total} "
+                    f"chunk={total // chunks} inc={int(inc)} wrap={int(wrap)} "
+                    f"base=0x{base:08x} limit=0x{limit:08x} "
+                )
+                await self._bounds_read_back(
+                    "CTRL-DMA-RANGE-EDGE", line, written, base, limit, asid
+                )
+                st, ecode, beats = await self._bounds_start(initial, opcode)
+                # An accepted start waits on the tied-off port: after its first
+                # read of an SRAM source, or before any beat.
+                expect = (1, bit, (0, 0, 0)) if refused else (0, 0, (int(side == "src"), 0, 0))
+                got = (st.error, ecode, beats)
+                line += f"error,error_code,beats={got} expect={expect} busy={st.busy}"
+                if got != expect or not (refused or st.busy):
+                    self._fail_at_end("CHK-DMA-RANGE-EDGE", line)
+                else:
+                    self._pass("CHK-DMA-RANGE-EDGE", line)
+
+    async def _total_max(self) -> None:
+        """TOTAL_DATA_SIZE up to 2^32 minus the bytes per transaction starts, one more is refused."""
+        c = self.cfg_t
+        for width_enc, total, asid, error_code in TOTAL_MAX_CASES:
+            await self._cold_reset()
+            await self._base_config(TOTAL_MAX_CHUNK // 4)
+            written = await self.ops.program_transfer(
+                src=c.src, dst=c.dst, total=total, chunk=TOTAL_MAX_CHUNK, width_enc=width_enc
+            )
+            await self.ops.wr(_D.addr("ADDR_SPACE_ID"), asid)
+            line = (
+                f"width_enc={width_enc} total=0x{total:08x} chunk={TOTAL_MAX_CHUNK} "
+                f"asid_word=0x{asid:02x} "
+            )
+            await self._bounds_read_back(
+                "CTRL-DMA-TOTAL-MAX", line, written, SRAM_BASE, SRAM_LIMIT, asid
+            )
+            st, ecode, beats = await self._bounds_start()
+            n = TOTAL_MAX_CHUNK >> width_enc
+            expect = (1, 0, error_code, (0, 0, 0)) if error_code else (0, 1, 0, (n, n, n))
+            got = (st.error, st.chunk_done, ecode, beats)
+            line += f"error,chunk_done,error_code,beats={got} expect={expect}"
+            if got != expect:
+                self._fail_at_end("CHK-DMA-TOTAL-MAX", line)
+            else:
+                self._pass("CHK-DMA-TOTAL-MAX", line)
+
     async def _leg_l3(self) -> None:
         await self._grade_l3_outside()
         await self._l3_lock("idle")
@@ -3420,18 +3611,22 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         self.logger.info(
             "INFO-PLAN LOG seed=%d L1 6 trials, L2 5 kinds + width-2 control + DONE and CHUNK_DONE "
             "release + INTR_TEST release (logged) + 4 configuration errors + %d two-fault pairs + "
-            "extension-port source with a reserved opcode (logged) and at COPY, L3 outside copy + "
+            "%d maximum-size starts + extension-port source with a reserved opcode (logged) and "
+            "at COPY, L3 outside copy + "
             "zero-fill control + 2 far-range copies + lock from idle and after an error "
             "with 4 unlock attempts each, L4 2 ADDR_HI values on each of 2 sides (logged) + "
             "ADDR_HI=0 control, L5 4 tied-off ASID starts with %d CFG_REGWEN-protected writes "
             "each + %d tied-side address starts + ASID 0x7 control + ABORT control + idle "
-            "landing control, shard 6 2 both-tied starts + ASID 0x7 control and up to %d "
-            "SHA-256 copies with a held write response; every trial from a cold reset, the "
+            "landing control, shard 6 %d range-edge starts, 2 both-tied starts + ASID 0x7 "
+            "control and up to %d SHA-256 copies with a held write response; every trial from a "
+            "cold reset, the "
             "SHA-256 copies from one",
             seed,
             len(MULTI_ERR_PAIRS),
+            len(TOTAL_MAX_CASES),
             len(CFG_LOCK_WORDS),
             sum(len(t) for t in L5_ADDR_TRIALS.values()),
+            2 * len(RANGE_EDGE_CASES),
             SLOW_B_RUNS,
         )
         self.logger.info("INFO-DRAW LOG %s", c.draw_line())
@@ -3459,6 +3654,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if shard in (None, 1):
             await self._leg_l1()
             await self._leg_l2_kinds()
+            await self._total_max()
         if shard in (None, 5):
             await self._leg_err_w0()
         if shard in (None, 2):
@@ -3469,6 +3665,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if shard in (None, 4):
             await self._leg_l5()
         if shard in (None, 6):
+            await self._range_edge()
             await self._leg_tieoff_both()
             await self._leg_slow_b()
         close_graded_window(self.logger)
