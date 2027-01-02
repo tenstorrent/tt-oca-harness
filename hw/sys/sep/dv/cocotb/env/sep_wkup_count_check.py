@@ -21,7 +21,7 @@ from __future__ import annotations
 def wkup_count_bounds(prev: int, preload: int, wdt_edges: int, prescaler: int) -> tuple[int, int]:
     """Lower and upper bound of a count read, both inclusive.
 
-    ``prev`` is the count read before it, or ``preload`` for the first read.
+    ``prev`` is the last count read inside its bounds, or ``preload`` when there is none.
     ``wdt_edges`` is the number of ``clk_wdt_i`` rising edges from the issue of the
     ``WKUP_CTRL`` write that enables the timer to the end of the last read of the method.
     The upper bound has no allowance: a count copy that lags is never above the live count.

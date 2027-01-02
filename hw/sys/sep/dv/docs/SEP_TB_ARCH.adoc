@@ -358,11 +358,8 @@ Observation probe groups:
   `wdt_alert_probe_o` and `wdt_bark_probe_o`,
   the watchdog alert (`wdt_alert`) and bark interrupt (`intr_wdog_timer_bark`)
   at the outputs of `u_sep_wdt_wrap`; owner `sep_timer_clock_contract_test`
-  (the bark line, sampled at the AR of each `INTR_STATE` read of a graded
-  watchdog run, is the bark-line clause of CHK-WDT-ORDER and CHK-WDT-MAX, and
-  is read on every `clk_i` edge of the re-armed window of CHK-WDT-BARK-REARM;
-  the alert reads 0 before an `ALERT_TEST` write and rises after it,
-  CTRL-WDT-ALERT-REACH, and has no other rise, CHK-WDT-NO-SPURIOUS);
+  (its checker rows in `docs/test_contracts/memory_boot_reset.adoc` state each
+  use of the two taps);
   users `sep_nmi_vector_bark_rand_test` (CTRL-NMI-NESTED: the bark clocks
   while the NMI handler runs) and `sep_wdt_aon_timer_internals_test` (the bark
   line in INFO-WDT-COUNT-WRAP, logged only, and its set-up precondition; the
@@ -435,12 +432,16 @@ Observation probe groups:
   request `wkup_intr_o` and bits 31:0 the low word of the wakeup count
   `wkup_count` of the watchdog AON timer core
   (`u_sep_wdt_wrap.u_wdt_aon_timer.u_core`), clocked by `clk_wdt_i`. No bus
-  read shows the count on the clock the request rises. Read-only. Users:
+  read shows the count on the clock the request rises. A bus read returns a
+  delayed copy of the count, so it does not give the time of the carry into
+  the high word. Read-only. Users:
   `sep_wdt_aon_timer_internals_test`, which logs the count at the first
   `clk_wdt_i` edge with the request high (INFO-WKUP-EXPIRE-COUNT) and grades
-  the count steps (CHK-WDT-COUNT-TICK), and
+  the count steps (CHK-WDT-COUNT-TICK),
   `sep_timer_clock_contract_test`, which grades that the count is at or above
-  the threshold at the rise of the request (CHK-WKUP-WIDE).
+  the threshold at the rise of the request (CHK-WKUP-WIDE), and
+  `sep_wkup_count_carry_read_test`, which takes the time of the carry from the
+  tap and aims the reads; no bound uses it.
 * `TIMEOUT_INTERRUPT` read-source tap (`timeout_interrupt_probe_o`): the
   hardware input `sep_cpu_ctrl_hwif_in.TIMEOUT_INTERRUPT.reserved.next` of
   the `SEP_CPU_CTRL` register block in `u_sep_system_csr`. The field has no

@@ -86,7 +86,8 @@ this order, over the CPU-LSU master on ``s_axi``:
 * Leg P. A pet restarts the watchdog count and holds off the bark; bark
   threshold 0 barks once enabled; a bark and then a bite threshold written at or
   below the running count fire; a bite threshold below the bark threshold bites
-  with the bark line and status at 0 (CHK-WDT-BITE-FIRST,
+  at most ``CLKSTOP_PAST`` counts above it, with the bark line and status at 0
+  (CHK-WDT-BITE-FIRST,
   ``hw/sys/sep/doc/watchdog.adoc:29``).
 * Leg K. The wakeup timer at prescaler 4095 with threshold 0 and the count
   preloaded 16 below the low-word carry: periods per count, the expired status
@@ -128,7 +129,7 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   minus the count read. Control: at least one status read before the bark
   (``bark_pass`` >= 1), else CTRL-MISSING, because the late bound needs that
   read.
-* CHK-WKUP-TIME. In each wakeup run, ``|dcount x (p + 1) - E_wdt| <= p + A_c``
+* CHK-WKUP-TIME. In wakeup runs 1 and 2, ``|dcount x (p + 1) - E_wdt| <= p + A_c``
   (``p``: the prescaler; ``p`` covers the tick phase at the two reads).
 * CHK-WKUP-READ-SET. Paths are in ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/``.
   The wakeup timer counts up (``README.md:13-15``), by one per ``p + 1`` ``clk_wdt_i``
@@ -169,7 +170,7 @@ such reads advance ("When set to 1, the watchdog timer will count.",
 ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md:4``).
 Control: CTRL-WDT-ENABLE (the count reaches 2 with enable 1 before the leg).
 Environment choices (logged): the edge allowance ``a`` of leg R, the count
-allowance ``A`` of legs T, W and C, the clock period ``P_w`` of ``clk_wdt_i``, poll
+allowance ``A``, the clock period ``P_w`` of ``clk_wdt_i``, poll
 bounds and wait lengths.
 
 Legs L, P, K and C grade these sentences
@@ -351,11 +352,13 @@ edges in (t0, t1].
   periods after the read-back, so the carry falls between them even in a copy
   that lags by A_c.
 
-``A`` appears in legs P and K only where a status crosses into ``clk_i``: the
+The checks of legs P and K use ``A`` where a status crosses into ``clk_i``, the
 same crossing that CHK-WDT-BARK-TIME bounds by ``A`` periods on every run, so a
-healthy DUT cannot exceed it here. The count bounds of CHK-WDT-PET,
-CHK-WKUP-PRESC-MAX and CHK-WKUP-RESTART use no allowance: a lagging copy only
-lowers a CHK-WDT-PET read, and the two bracketed steps of CHK-WKUP-PRESC-MAX see the
+healthy DUT cannot exceed it here. CHK-WDT-PET-BITE and the bite event of
+CHK-WDT-THOLD-BELOW also use ``A`` in the wait before the last sample of
+``wdt_timer_rst_req_o``, which does not cross into ``clk_i``. The count bounds of
+CHK-WDT-PET, CHK-WKUP-PRESC-MAX and CHK-WKUP-RESTART use no allowance: a lagging
+copy only lowers a CHK-WDT-PET read, and the two bracketed steps of CHK-WKUP-PRESC-MAX see the
 same copy age while no synchronizer delay is armed. The lower count bounds of
 CHK-WKUP-CARRY-READ use ``A_c`` for the age of the count copy.
 
@@ -436,15 +439,16 @@ CTRL-WKUP-SMALL, CTRL-WKUP-CAUSE, CTRL-REGWEN-LOCKED, CTRL-REGWEN-HOLD-EVENT, CT
 CTRL-REGWEN-WDTRST-EVENT, CTRL-WDT-PET-BARK,
 CTRL-WDT-THOLD-ZERO, CTRL-WDT-THOLD-BELOW, CTRL-WKUP-THOLD-ZERO, CTRL-WKUP-CARRY,
 CTRL-CLKI-STOPPED, CTRL-REFCNT-SPACED, CTRL-WDT-PAUSE-RUN, CTRL-WDT-ALERT-RESP,
-CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE.
-Observations (not graded): INFO-WDT-CLKSTOP-AFTER, INFO-BITE-CLEAR-EDGE,
-INFO-REFCNT-SPACED-LAT, INFO-WDT-BITE-LAT,
-INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
+CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE, CTRL-WDT-INTRTEST-DIS,
+CTRL-WDT-PET-BITE, CTRL-WDT-INTR-WRITE, CTRL-WKUP-CAUSE-WRITE, CTRL-REGWEN-STICKY-WRITE,
+CTRL-REGWEN-LOCK-WRITE, CTRL-FULL-CPU. CTRL-FULL-CPU is printed only on a failure.
+Observations (not graded): every ``INFO-`` line that the leaf prints.
 
 The graded window (owner code of this test) opens at leg R and closes for the
 run-up of the enable leg, the pause-in-sleep run, leg H, the small wakeup control
-runs, the preload of each reset event, the CTRL-WDT-PET-BARK run, the count
-wait of CHK-WDT-THOLD-BELOW, and at the end of the leaf. The sampler holds every cell the window fills and
+runs, the preload before each ``wdt_rst_ni_i`` pulse and before the cold reset of leg L,
+the CTRL-WDT-PET-BARK run, the count wait of CHK-WDT-THOLD-BELOW, the CHK-WDT-BITE-FIRST
+run, and at the end of the leaf. The sampler holds every cell the window fills and
 samples the held cells once, when the leaf writes the release bit of its pass
 label after every check passed; a failing leaf writes the drop bit. The bark-line
 cells of ``cp_thold_order`` fill only inside the graded runs of CHK-WDT-ORDER and
@@ -591,7 +595,9 @@ PRESC_RUN = 32  # N: count steps between the two bracketed steps of CHK-WKUP-PRE
 # Leg K count preload: 16 counts below the low-word carry, so the CHK-WKUP-PRESC-MAX run
 # crosses the carry. It is written with the timer disabled (<aon>/doc/programmers_guide.md:55-56).
 WKUP_K_PRELOAD = 0xFFFF_FFF0
-CLKSTOP_PAST = 8  # clk_wdt_i periods of the leg H hold past the bite threshold (at least 4)
+# clk_wdt_i periods of the leg H hold past the bite threshold (at least 4), and the counts past
+# the threshold that CHK-WDT-BITE-FIRST allows at the bite rise.
+CLKSTOP_PAST = 8
 CLKSTOP_RUN = 8  # clk_i cycles after the leg H restart before the first read
 # Least E_wdt of the leg H hold at which a stopped count (dcount 0) and a half-rate count
 # both miss the bound of 1 of CHK-WDT-CLKSTOP-COUNT.
@@ -2853,15 +2859,15 @@ class sep_timer_clock_contract_test(sep_base_test):
             pat = cfg.patterns("INTR")[pi]
             await self._wr(INTR_STATE, M32)
             await self._poll_eq("INTR_STATE", INTR_STATE, 0, INTR_FIELDS, "CHK-WDT-SHAPE")
-            await self._wr(INTR_TEST, pat)
+            await self._wr_logged("WDT-INTR-WRITE", INTR_TEST, pat, "reg=INTR_TEST")
             r_test = await self._poll_eq(
                 "INTR_STATE", INTR_STATE, pat & INTR_FIELDS, INTR_FIELDS, "CHK-WDT-SHAPE"
             )
-            await self._wr(INTR_TEST, M32)
+            await self._wr_logged("WDT-INTR-WRITE", INTR_TEST, M32, "reg=INTR_TEST")
             r_all = await self._poll_eq(
                 "INTR_STATE", INTR_STATE, INTR_FIELDS, INTR_FIELDS, "CHK-WDT-SHAPE"
             )
-            await self._wr(INTR_STATE, pat)
+            await self._wr_logged("WDT-INTR-WRITE", INTR_STATE, pat, "reg=INTR_STATE")
             r_clr = await self._poll_eq(
                 "INTR_STATE", INTR_STATE, INTR_FIELDS & ~pat, INTR_FIELDS, "CHK-WDT-SHAPE"
             )
@@ -3663,13 +3669,17 @@ class sep_timer_clock_contract_test(sep_base_test):
         watchdog count reaches its own threshold, whether or not the other has
         fired." (``hw/sys/sep/doc/watchdog.adoc:29``). With the bite threshold
         ``BITE_FIRST_BITE`` below the bark threshold ``BITE_FIRST_BARK``, the bite
-        request rises within the bound, the count tap ``wdt_wdog_count_o`` on the
-        ``clk_i`` edge of the first rise is at or above the bite threshold, the
-        bark line (tap ``wdt_bark_probe_o``) reads 0 on every ``clk_i`` edge from
-        the enable write to the end of the status read, and that read shows the
-        bark status 0. Control: a ``WDOG_COUNT`` read after the status read is
-        below the bark threshold, so the bark is not due at the status read
-        (CTRL-MISSING otherwise).
+        request rises, the count tap ``wdt_wdog_count_o`` on the ``clk_i`` edge of
+        the first rise is at or above the bite threshold and at most
+        ``CLKSTOP_PAST`` counts above it, the bark line (tap ``wdt_bark_probe_o``)
+        reads 0 on every ``clk_i`` edge from the enable write to the end of the
+        status read, and that read shows the bark status 0. Control: a
+        ``WDOG_COUNT`` read after the status read is below the bark threshold, so
+        the bark is not due at the status read (CTRL-MISSING otherwise). No text
+        states the latency from the threshold to the rise: ``CLKSTOP_PAST`` is the
+        allowance that CHK-WDT-CLKSTOP-BITE gives the same path. The wait of 64
+        periods past the threshold is a limit for a bite that never rises; it
+        grades no latency.
         """
         dut = cocotb.top
         chk = "CHK-WDT-BITE-FIRST"
@@ -3687,8 +3697,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         }
         tap = cocotb.start_soon(self._rise_counts(rise, events))
         await self._wr(WDOG_CTRL, WDOG_EN)
-        bound = (BITE_FIRST_BITE + 64) * P_W * 4
-        for _ in range(bound):
+        for _ in range((BITE_FIRST_BITE + 64) * P_W):
             await RisingEdge(dut.clk_i)
             if watch.rises_since(mw):
                 break
@@ -3697,11 +3706,13 @@ class sep_timer_clock_contract_test(sep_base_test):
         bark_high = bark.high_clocks_since(mb)
         cnt = await self._rd(WDOG_COUNT)
         bite_cnt = rise.get("bite")
+        count_bound = BITE_FIRST_BITE + CLKSTOP_PAST
         line = (
             f"seed={self.tcfg.seed} bite_thold=0x{BITE_FIRST_BITE:x} "
             f"bark_thold=0x{BITE_FIRST_BARK:x} "
             f"bite_rise_clk={watch.rise_clks_since(mw)[:1] or 'none'} "
             f"count_at_bite_rise={'none' if bite_cnt is None else f'0x{bite_cnt:x}'} "
+            f"count_bound=0x{count_bound:x} "
             f"bark_line_high_clk={bark_high} bark_status={int(bool(st & BARK_BIT))} "
             f"count_after_status=0x{cnt:x}"
         )
@@ -3712,7 +3723,8 @@ class sep_timer_clock_contract_test(sep_base_test):
             await self._bite_clear("bite_first")
         if cnt >= BITE_FIRST_BARK:
             raise AssertionError(f"CTRL-MISSING {chk}: count reached the bark threshold: {line}")
-        if bite_cnt is None or bite_cnt < BITE_FIRST_BITE or bark_high or st & BARK_BIT:
+        bite_ok = bite_cnt is not None and BITE_FIRST_BITE <= bite_cnt <= count_bound
+        if not bite_ok or bark_high or st & BARK_BIT:
             raise AssertionError(f"{chk} FAIL: {line}")
         self.logger.info("%s PASS: %s", chk, line)
         await self._regraded(was)
