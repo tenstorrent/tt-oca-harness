@@ -111,8 +111,8 @@ DATA_BYTE = 0xA5
 POLL_LIMIT = 400
 POLL_CYCLES = 50
 
-#: Open-drain bus timing in core clocks, the set the OCCP controller firmware
-#: programs, with T_IDLE shortened so the bus is available within the leg.
+#: Open-drain bus timing in core clocks, kept short for simulation speed, with
+#: T_IDLE shortened so the bus is available within the leg.
 TIMING = (
     ("T_R_REG", 0),
     ("T_F_REG", 0),
