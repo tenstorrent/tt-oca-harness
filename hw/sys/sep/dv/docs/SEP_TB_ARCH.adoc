@@ -2406,7 +2406,7 @@ Exceptions (a closed set):
   bring-up to the end of the leaf: CHK-LSU-PATH, CHK-DMA-PATH,
   CHK-SYSIF-NO-OUTBOUND-PATH, CHK-CONC-ALL, CHK-ID-ORDER, CHK-B-COUNT,
   CHK-R-COUNT, CHK-RESP-ROUTE, CHK-ATTR-USER, CHK-ATTR-PROT,
-  CHK-LSU-DMA-OVERLAP, GUARD-NONVAC, GUARD-TIMEOUT-PATHS; its forward legs drive
+  CHK-ATTR-BURST, CHK-LSU-DMA-OVERLAP, GUARD-NONVAC, GUARD-TIMEOUT-PATHS; its forward legs drive
   the stall and the hold directly: CHK-FWD-STALL, CHK-FWD-COLL, CHK-FWD-DMA,
   CHK-FWD-DMA-LSU, and CHK-FWD-ORDER-RD and CHK-FWD-ORDER-WR, which hold the
   responses for the hold window and grade the read data against the

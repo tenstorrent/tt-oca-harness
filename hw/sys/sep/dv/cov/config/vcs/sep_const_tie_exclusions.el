@@ -1092,14 +1092,14 @@ Toggle sep_reset_ctrl_axi_resp_o.b.id [5] "logic sep_reset_ctrl_axi_resp_o.b.id[
 // ---- SEP-CPUTCM-DMA-LIT: cpu_tcm request fields (DMA is the only initiator) ----
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-CPUTCM-DMA-LIT: only input 3 (DMA) connects to output 0 (cpu_tcm) (sep_local_axi_xbar_pkg.sv:139-145; axi_xbar_unmuxed.sv:217,237), and the mux spill registers reset to '0 and load only DMA beats (axi_mux.sv:339-351,439; cc_spill_register_flushable.sv:47,55,60). The DMA fields are literals: axi_lite_to_axi.sv:39-67 (size 2, burst FIXED, id/len/lock/qos/region/atop/user '0, w.user '0), hw/sys/sep/rtl/sep_dma_wrap.sv:85,294-298 (prot 3'b001), :310-311 (cache 4'b0000); axi_dw_upsizer.sv:373,390,683,702 copy them and change len/size only when modifiable(cache) (:399,714) or atop != 0 (:442-444,734); axi_window_remap.sv:52-65 changes addr only; the xbar prepends index 3 (id[5:3] = 3'b011). Only bits whose literal equals the reset value 0 are listed. Stays graded: prot[0], size[1], id[4:3] and w.last (reset 0, then 1 after the first DMA beat), addr, data, strb. NOT waived: any field of another target."
+ANNOTATION: "SEP-CPUTCM-DMA-LIT: only input 3 (DMA) connects to output 0 (cpu_tcm) (sep_local_axi_xbar_pkg.sv:139-145; axi_xbar_unmuxed.sv:217,237), and the mux spill registers reset to '0 and load only DMA beats (axi_mux.sv:339-351,439; cc_spill_register_flushable.sv:47,55,60). The DMA fields are literals: axi_lite_to_axi.sv:39-67 (size 2, id/len/lock/qos/region/atop/user '0, w.user '0), hw/sys/sep/rtl/sep_dma_wrap.sv:85,294-298 (prot 3'b001), :310-311 (cache 4'b0000), :367-371 (burst INCR); axi_dw_upsizer.sv:373,390,683,702 copy them and change len/size only when modifiable(cache) (:399,714) or atop != 0 (:442-444,734); axi_window_remap.sv:52-65 changes addr only; the xbar prepends index 3 (id[5:3] = 3'b011). Only bits whose literal equals the reset value 0 are listed. Stays graded: prot[0], size[1], burst[0], id[4:3] and w.last (reset 0, then 1 after the first DMA beat), addr, data, strb. NOT waived: any field of another target."
 Toggle cpu_tcm_axi_req.ar.user [11:0] "logic cpu_tcm_axi_req.ar.user[11:0]"
 Toggle cpu_tcm_axi_req.ar.region [3:0] "logic cpu_tcm_axi_req.ar.region[3:0]"
 Toggle cpu_tcm_axi_req.ar.qos [3:0] "logic cpu_tcm_axi_req.ar.qos[3:0]"
 Toggle cpu_tcm_axi_req.ar.prot [2:1] "logic cpu_tcm_axi_req.ar.prot[2:0]"
 Toggle cpu_tcm_axi_req.ar.cache [3:0] "logic cpu_tcm_axi_req.ar.cache[3:0]"
 Toggle cpu_tcm_axi_req.ar.lock "logic cpu_tcm_axi_req.ar.lock"
-Toggle cpu_tcm_axi_req.ar.burst [1:0] "logic cpu_tcm_axi_req.ar.burst[1:0]"
+Toggle cpu_tcm_axi_req.ar.burst [1] "logic cpu_tcm_axi_req.ar.burst[1:0]"
 Toggle cpu_tcm_axi_req.ar.size [0] "logic cpu_tcm_axi_req.ar.size[2:0]"
 Toggle cpu_tcm_axi_req.ar.size [2] "logic cpu_tcm_axi_req.ar.size[2:0]"
 Toggle cpu_tcm_axi_req.ar.len [7:0] "logic cpu_tcm_axi_req.ar.len[7:0]"
@@ -1112,7 +1112,7 @@ Toggle cpu_tcm_axi_req.aw.qos [3:0] "logic cpu_tcm_axi_req.aw.qos[3:0]"
 Toggle cpu_tcm_axi_req.aw.prot [2:1] "logic cpu_tcm_axi_req.aw.prot[2:0]"
 Toggle cpu_tcm_axi_req.aw.cache [3:0] "logic cpu_tcm_axi_req.aw.cache[3:0]"
 Toggle cpu_tcm_axi_req.aw.lock "logic cpu_tcm_axi_req.aw.lock"
-Toggle cpu_tcm_axi_req.aw.burst [1:0] "logic cpu_tcm_axi_req.aw.burst[1:0]"
+Toggle cpu_tcm_axi_req.aw.burst [1] "logic cpu_tcm_axi_req.aw.burst[1:0]"
 Toggle cpu_tcm_axi_req.aw.size [0] "logic cpu_tcm_axi_req.aw.size[2:0]"
 Toggle cpu_tcm_axi_req.aw.size [2] "logic cpu_tcm_axi_req.aw.size[2:0]"
 Toggle cpu_tcm_axi_req.aw.len [7:0] "logic cpu_tcm_axi_req.aw.len[7:0]"
@@ -1885,7 +1885,7 @@ Toggle smu_region_size [55:32] "logic smu_region_size[55:0]"
 // ---- SEP-DMA-CTN-TIED: secure DMA CTN response port tie-off ----
 CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-CTN-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:368-377 assign every field of ctn_tl_d2h to a literal (a_ready 1, d_valid 0, d_opcode ACCESS_ACK, d_param, d_size, d_source, d_sink, d_data and d_user 0, d_error 0), and sep_dma_wrap.sv:169 connects it to ctn_tl_d2h_i. In the CTN adapter (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:264-288), hw/common/tlul/rtl/tlul_adapter_host.sv:126 drives gnt_o from a_ready (1), :128-129 drive valid_o and rdata_o from d_valid and d_data (0), :151 drives err_o = d_error | intg_err, where hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates intg_err with d_valid (0), and :141-147, :155 drive intg_err_o from intg_err and a flop that resets to 0 and sets only on intg_err. NOT waived: any ctn_tl_h2d_o request field that follows the CTN request (address, data, mask, a_opcode[0], integrity)."
+ANNOTATION: "SEP-DMA-CTN-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:377-386 assign every field of ctn_tl_d2h to a literal (a_ready 1, d_valid 0, d_opcode ACCESS_ACK, d_param, d_size, d_source, d_sink, d_data and d_user 0, d_error 0), and sep_dma_wrap.sv:169 connects it to ctn_tl_d2h_i. In the CTN adapter (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:264-288), hw/common/tlul/rtl/tlul_adapter_host.sv:126 drives gnt_o from a_ready (1), :128-129 drive valid_o and rdata_o from d_valid and d_data (0), :151 drives err_o = d_error | intg_err, where hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates intg_err with d_valid (0), and :141-147, :155 drive intg_err_o from intg_err and a flop that resets to 0 and sets only on intg_err. NOT waived: any ctn_tl_h2d_o request field that follows the CTN request (address, data, mask, a_opcode[0], integrity)."
 Toggle ctn_tl_d2h_i.a_ready "logic ctn_tl_d2h_i.a_ready"
 Toggle ctn_tl_d2h_i.d_error "logic ctn_tl_d2h_i.d_error"
 Toggle ctn_tl_d2h_i.d_user.data_intg "logic ctn_tl_d2h_i.d_user.data_intg[6:0]"
@@ -2025,7 +2025,7 @@ ANNOTATION: "SEP-DMA-HOST-TL-ECHO-TIED: host_tl_h_i is the tl_o of u_tlul_to_axi
 Toggle host_tl_h_i.d_source "logic host_tl_h_i.d_source[7:0]"
 Toggle host_tl_h_i.d_size [0] "logic host_tl_h_i.d_size[1:0]"
 
-CHECKSUM: "1668783607 2807605799"
+CHECKSUM: "962214741 467280771"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
 ANNOTATION: "SEP-DMA-HOST-TL-ECHO-TIED: host_tl_h_i is the tl_o of u_tlul_to_axi_lite_dma (hw/sys/sep/rtl/sep_dma_wrap.sv:286-287). hw/common/axi/tlul_to_axi_lite.sv:104-105 reset req_source_q and req_size_q to '0, :162-163 load them from tl_i.a_source and tl_i.a_size, and :240-241 drive d_source and d_size from them (else 0, :135). a_source is 0 and a_size is 2 (chain in the u_secure_dma entry of this tag), so d_source is 0 and d_size[0] is 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3810-3813) drives both to the same 0. NOT waived: d_size[1]."
 Toggle host_tl_h_i.d_size [0] "logic host_tl_h_i.d_size[1:0]"
@@ -2040,7 +2040,7 @@ Toggle tl_o.d_source "logic tl_o.d_source[7:0]"
 // ---- SEP-DMA-ALERT-PING-TIED: secure DMA alert receiver ping wires ----
 CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-ALERT-PING-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:390-391 tie the local alert receiver init_trig_i to MuBi4False and ping_req_i to 1'b0; its alert_rx_o drives alert_rx_i (sep_dma_wrap.sv:154, :395). In vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv, ping_req_d = ping_req_i (:108) gives ping_rise 0 (:109) and ping_pending_d 0 (:147), ping_pending_q resets 0 (:261), so send_ping is 0 (:169, :226) and ping_tog_pd holds ping_tog_pq or 0 (:110-111). The ping flop resets to 2'b10 (:130-140) and :153-154 drive ping_p from ping_tog_pq and ping_n from ping_tog_nq = ~ping_tog_pd (:115), so ping_p is 0 and ping_n is 1. NOT waived: ack_p, ack_n, which move on an alert."
+ANNOTATION: "SEP-DMA-ALERT-PING-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:399-400 tie the local alert receiver init_trig_i to MuBi4False and ping_req_i to 1'b0; its alert_rx_o drives alert_rx_i (sep_dma_wrap.sv:154, :404). In vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv, ping_req_d = ping_req_i (:108) gives ping_rise 0 (:109) and ping_pending_d 0 (:147), ping_pending_q resets 0 (:261), so send_ping is 0 (:169, :226) and ping_tog_pd holds ping_tog_pq or 0 (:110-111). The ping flop resets to 2'b10 (:130-140) and :153-154 drive ping_p from ping_tog_pq and ping_n from ping_tog_nq = ~ping_tog_pd (:115), so ping_p is 0 and ping_n is 1. NOT waived: ack_p, ack_n, which move on an alert."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
 Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 
@@ -2598,13 +2598,13 @@ ANNOTATION: "SEP-BASE-ADDR-4K-ZERO: hw/sys/sep/rtl/sep_system_peripherals/rtl/se
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_dbg_local_alias_remap
 Toggle local_alias_base_i [11:0] "logic local_alias_base_i[31:0]"
 
-CHECKSUM: "273157280 2807605799"
+CHECKSUM: "962214741 467280771"
 ANNOTATION: "SEP-BASE-ADDR-4K-ZERO: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768 builds sep_local_base_addr_o as {sep_cpu_ctrl_hwif_out.SEP_LOCAL_BASE_ADDR.addr.value, 12'h0}, so bits [11:0] are the literal 12'h0 for every CSR value and every input. It reaches this net unchanged through hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:635, hw/sys/sep/rtl/sep.sv:1133, hw/sys/sep/rtl/sep.sv:1229. The register description states the same: bits [11:0] read as zero and ignore writes (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:195-202). Waived: bits [11:0] only. NOT waived: the bits above [11:0], which software writes."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
 Toggle sep_local_base_addr_i [11:0] "logic sep_local_base_addr_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
-ANNOTATION: "SEP-BASE-ADDR-4K-ZERO: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768 builds sep_local_base_addr_o as {sep_cpu_ctrl_hwif_out.SEP_LOCAL_BASE_ADDR.addr.value, 12'h0}, so bits [11:0] are the literal 12'h0 for every CSR value and every input. It reaches this net unchanged through hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:635, hw/sys/sep/rtl/sep.sv:1133, hw/sys/sep/rtl/sep.sv:1229, hw/sys/sep/rtl/sep_dma_wrap.sv:359. The register description states the same: bits [11:0] read as zero and ignore writes (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:195-202). Waived: bits [11:0] only. NOT waived: the bits above [11:0], which software writes."
+ANNOTATION: "SEP-BASE-ADDR-4K-ZERO: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768 builds sep_local_base_addr_o as {sep_cpu_ctrl_hwif_out.SEP_LOCAL_BASE_ADDR.addr.value, 12'h0}, so bits [11:0] are the literal 12'h0 for every CSR value and every input. It reaches this net unchanged through hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:635, hw/sys/sep/rtl/sep.sv:1133, hw/sys/sep/rtl/sep.sv:1229, hw/sys/sep/rtl/sep_dma_wrap.sv:361. The register description states the same: bits [11:0] read as zero and ignore writes (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:195-202). Waived: bits [11:0] only. NOT waived: the bits above [11:0], which software writes."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
 Toggle local_alias_base_i [11:0] "logic local_alias_base_i[31:0]"
 
@@ -2639,7 +2639,7 @@ Toggle local_alias_end [11:0] "net local_alias_end[32:0]"
 Toggle adjust_amount [11:0] "net adjust_amount[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
-ANNOTATION: "SEP-REMAP-4K-ALIGNED: the remap computes local_alias_end = local_alias_base_i + region_size_i and adjust_amount = local_alias_base_i - target_base_i (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-38). Every operand is a multiple of 4 KiB here. local_alias_base_i is SEP_LOCAL_BASE_ADDR, a multiple of 4 KiB with bits [11:0] read as zero (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:195-202; hw/sys/sep/doc/fabric.adoc:166), carried by hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768, hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:635, hw/sys/sep/rtl/sep.sv:1133 and hw/sys/sep/rtl/sep.sv:1229 to hw/sys/sep/rtl/sep_dma_wrap.sv:359. region_size_i is the 768 MiB (0x3000_0000) window and target_base_i is 0x1000_0000 (hw/sys/sep/doc/cpu.adoc:50-51; hw/sys/sep/doc/fabric.adoc:164-165; hw/sys/sep/doc/memory_map.adoc:51-52), tied to sep_pkg::SepLocalAliasRegionSize and SepLocalAliasRegionBase (hw/sys/sep/rtl/sep_pkg.sv:532-533; hw/sys/sep/rtl/sep_dma_wrap.sv:360-361). A sum or difference of multiples of 4 KiB is a multiple of 4 KiB, so bits [11:0] of local_alias_end and adjust_amount are 0 in every run. Waived: bits [11:0] of local_alias_end and adjust_amount only. NOT waived: the bits above [11:0], which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-REMAP-4K-ALIGNED: the remap computes local_alias_end = local_alias_base_i + region_size_i and adjust_amount = local_alias_base_i - target_base_i (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-38). Every operand is a multiple of 4 KiB here. local_alias_base_i is SEP_LOCAL_BASE_ADDR, a multiple of 4 KiB with bits [11:0] read as zero (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:195-202; hw/sys/sep/doc/fabric.adoc:166), carried by hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768, hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:635, hw/sys/sep/rtl/sep.sv:1133 and hw/sys/sep/rtl/sep.sv:1229 to hw/sys/sep/rtl/sep_dma_wrap.sv:361. region_size_i is the 768 MiB (0x3000_0000) window and target_base_i is 0x1000_0000 (hw/sys/sep/doc/cpu.adoc:50-51; hw/sys/sep/doc/fabric.adoc:164-165; hw/sys/sep/doc/memory_map.adoc:51-52), tied to sep_pkg::SepLocalAliasRegionSize and SepLocalAliasRegionBase (hw/sys/sep/rtl/sep_pkg.sv:532-533; hw/sys/sep/rtl/sep_dma_wrap.sv:362-363). A sum or difference of multiples of 4 KiB is a multiple of 4 KiB, so bits [11:0] of local_alias_end and adjust_amount are 0 in every run. Waived: bits [11:0] of local_alias_end and adjust_amount only. NOT waived: the bits above [11:0], which SEP_LOCAL_BASE_ADDR moves."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
 Toggle local_alias_end [11:0] "net local_alias_end[32:0]"
 Toggle adjust_amount [11:0] "net adjust_amount[31:0]"

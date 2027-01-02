@@ -69,7 +69,7 @@ additional SEP routes. Reachability is governed by the SEP fabric and filters.
 
 The master path leaves AxUSER at zero and drives AxPROT `0b001` (privileged,
 secure, data), the value the SEP CPU's LSU drives; TL-UL carries no protection
-attributes, so the wrapper sets it. The register and host bridges latch
+attributes, so the wrapper sets it. Each request is one INCR beat. The register and host bridges latch
 faults on `dma_reg_bus_err_o` and `dma_host_intg_err_o`, cleared through
 `DMA_BUS_ERR_CLEAR`; local alert receivers aggregate the core alerts into
 `dma_alert_o`. Selecting the tied-off CTN or SYS address space does not complete.

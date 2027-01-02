@@ -3,13 +3,13 @@
 
 // Route the SMC's inbound AXI initiators toward the local and output fabrics.
 //
-// Widens the JTAG and MMIO IDs and converts the log AXI-Lite port to AXI, sets the AxPROT of all
-// four ports to smc_pkg::SmcInitiatorProt, applies the alias remap to them, muxes the four, and sends requests inside
-// the local or global SMC window to the local output port truncated to 32 bits and all
-// others to the global output port. System inbound AXI passes a clock-gated access filter
-// that blocks by default; system and SEP requests outside the SMC window receive DECERR,
-// and the rest are truncated to 32 bits for the local fabric. The JTAG, system and SEP inputs
-// each enter through an axi_cut.
+// Widens the JTAG and MMIO IDs and converts the log AXI-Lite port to AXI INCR bursts, sets the
+// AxPROT of all four ports to smc_pkg::SmcInitiatorProt, applies the alias remap to them, muxes
+// the four, and sends requests inside the local or global SMC window to the local output port
+// truncated to 32 bits and all others to the global output port. System inbound AXI passes a
+// clock-gated access filter that blocks by default; system and SEP requests outside the SMC window
+// receive DECERR, and the rest are truncated to 32 bits for the local fabric. The JTAG, system and
+// SEP inputs each enter through an axi_cut.
 
 module smc_input_fabric #(
   parameter bit          FILTER_REQ_PIPELINE_ENABLE = 1'b0,  // Adds spill registers on the request
@@ -267,9 +267,9 @@ module smc_input_fabric #(
     .mst_resp_i         (log_axi_resp)
   );
 
-  //////////////////////
-  // Initiator AxPROT //
-  //////////////////////
+  //////////////////////////////////
+  // Initiator AxPROT and AxBURST //
+  //////////////////////////////////
 
   smc_pkg::smc_input_fabric_56_64_4_12_axi_req_t axi_jtag_prot_req;
   smc_pkg::smc_input_fabric_56_64_4_12_axi_req_t axi_log_prot_req;
@@ -284,6 +284,9 @@ module smc_input_fabric #(
     axi_log_prot_req                = log_axi_req;
     axi_log_prot_req.aw.prot        = smc_pkg::SmcInitiatorProt;
     axi_log_prot_req.ar.prot        = smc_pkg::SmcInitiatorProt;
+    // axi_lite_to_axi sends FIXED; a target may accept only INCR. Each burst has one beat.
+    axi_log_prot_req.aw.burst       = axi_pkg::BURST_INCR;
+    axi_log_prot_req.ar.burst       = axi_pkg::BURST_INCR;
 
     axi_mmio_prot_req               = axi_mmio_port_req_prepend_id;
     axi_mmio_prot_req.aw.prot       = smc_pkg::SmcInitiatorProt;

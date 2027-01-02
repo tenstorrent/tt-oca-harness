@@ -11,7 +11,7 @@
 // TL-UL is converted to AXI-Lite, then to AXI with AxCACHE 0 and AxPROT 3'b001 (privileged,
 // secure, data), upsized to 64 bits, and passed through a window remap that rewrites addresses in
 // [sep_local_base_addr_i, sep_local_base_addr_i + 0x3000_0000) to 0x1000_0000 plus the offset.
-// The CTN and system interfaces and the RACL policies are tied off.
+// Its AxBURST is INCR. The CTN and system interfaces and the RACL policies are tied off.
 //
 // dma_alert_o aggregates the fatal alert pulse with integ_fail of all channels.
 //
@@ -343,6 +343,8 @@ module sep_dma_wrap #(
   // Local Alias Address Remapper (DMA)
   //////////////////////////////////////
 
+  sep_pkg::sep_32_64_3_12_axi_req_t dma_axi_req_remap;
+
   // This remapper does not remap 0xC000_0000 to 0xCFFF_FFFF
   // -> this is because the DMA is allowed to access the ICCM and DCCM in the SEP CPU
   //    therefore change the local base start to be offset by the SRAM start address
@@ -354,12 +356,19 @@ module sep_dma_wrap #(
   ) u_dma_local_alias_remap (
     .slv_req_i          (dma_axi_req_raw),
     .slv_resp_o         (dma_axi_resp_raw),
-    .mst_req_o          (dma_req_o),
+    .mst_req_o          (dma_axi_req_remap),
     .mst_resp_i         (dma_resp_i),
     .local_alias_base_i (sep_local_base_addr_i),
     .region_size_i      (sep_pkg::SepLocalAliasRegionSize[31:0]),
     .target_base_i      (sep_pkg::SepLocalAliasRegionBase[31:0])
   );
+
+  // axi_lite_to_axi sends FIXED; a target may accept only INCR. Each burst has one beat.
+  always_comb begin
+    dma_req_o          = dma_axi_req_remap;
+    dma_req_o.aw.burst = axi_pkg::BURST_INCR;
+    dma_req_o.ar.burst = axi_pkg::BURST_INCR;
+  end
 
   ///////////////////
   // Port Tie-offs //
