@@ -348,8 +348,8 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 | 4 | `TRANSIENT_RMA_EN_WRITE_LOCK` | RW1S | 0x0 a| TRANSIENT_RMA_EN_WRITE_LOCK, when set, this field is not write-able (neither the eFuse nor the shadow register)
 | 3 | `SBOOT_DIS_READ_LOCK` | RW1S | 0x0 a| sboot_dis_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
 | 2 | `SBOOT_DIS_WRITE_LOCK` | RW1S | 0x0 a| sboot_dis_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
-| 1 | `LC_STATE_READ_LOCK` | RW1S | 0x0 a| lc_state_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
-| 0 | `LC_STATE_WRITE_LOCK` | RW1S | 0x0 a| lc_state_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
+| 1 | `LC_STATE_READ_LOCK` | RW1S | 0x0 a| lc_state_read_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked.
+| 0 | `LC_STATE_WRITE_LOCK` | RW1S | 0x0 a| lc_state_write_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked. Lifecycle transition and token checks still apply.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-LOCKS_SPARE]
@@ -410,7 +410,7 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 |===
 | Bits | Field | Access | Reset | Description
 | 31:1 | `rsvd` | RW | 0x0 a| Unused
-| 0 | `transient_rma_en` | RW | 0x0 a| When Transient RMA EN is 1, matching on corresponding *_Tokens will automatically transfer the chip to the corresponding RMA state by setting the LC_STATE reg
+| 0 | `transient_rma_en` | RW | 0x0 a| When 1, LC_STATE moves to the corresponding RMA state while an RMA token match is present and no shadow-map access is in progress, at most once per RMA state per reset. A chiplet match needs RMA_SIP already set and, until it ends, blocks a SiP match. When 0, a token match does not change LC_STATE.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-SIP_DIS]
@@ -489,7 +489,7 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 255:0 | `version` | RW1S | 0x0 a| Minimum BL1 version that can be loaded by SEPROM
+| 255:0 | `version` | RW1S | 0x0 a| BL1 security-version flags: independent set-only flags, not a counter. The production ROM requires a manifest's security-version flags to be a bit-superset of bits [127:0]; bits [255:128] are not checked.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-BL2_VERSION]
@@ -498,7 +498,7 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 255:0 | `version` | RW1S | 0x0 a| Minimum BL2 version that can be loaded by BL1. If more boot stages exist, rollback protection can be implemented by BL2.
+| 255:0 | `version` | RW1S | 0x0 a| BL2 anti-rollback storage for later-stage firmware; set-only. Its encoding and enforcement are defined by the firmware that uses it.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-CHIPLET_UID]
@@ -507,7 +507,7 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 255:0 | `uid` | RW | 0x0 a| Silicon creator's secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.
+| 255:0 | `uid` | RW | 0x0 a| Silicon creator's secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-SIP_PUBK_HASH0]
@@ -525,7 +525,7 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 255:0 | `uid` | RW | 0x0 a| SiP owner's secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.
+| 255:0 | `uid` | RW | 0x0 a| SiP owner's secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-SYS_PUBK_HASH]
@@ -543,7 +543,7 @@ Places the SEP eFuse controller, its security-token registers and its shadow reg
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 255:0 | `uid` | RW | 0x0 a| System owner's secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.
+| 255:0 | `uid` | RW | 0x0 a| System owner's secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.
 |===
 
 [#reg-{regmap-instance}-sep_efuse_wrap-sep_efuse_map-STATUS_RPT]

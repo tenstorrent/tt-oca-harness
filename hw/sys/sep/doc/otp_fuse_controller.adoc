@@ -83,8 +83,9 @@ sensing completes; only then is the LC_STATE value sensed from the fuses driven
 to downstream logic such as the lifecycle controller. <<sep-fuse-fields-table>>
 defines whether software can read and write the shadow register of each fuse
 field. Shadow registers that are not software-visible drive their fuse values
-directly to downstream hardware. All fuse fields other than LOCKS and LC_STATE
-are made available to downstream logic as soon as they are ready.
+directly to downstream hardware. Every other fuse field also reaches downstream
+logic as 0 until fuse sensing completes. While a SEC_DIS match holds, the
+controller drives the shadow values downstream at once, `LC_STATE` included.
 
 After the fuses have been read into their shadow registers, a sense-completion
 indicator is generated. This triggers the DFT-based memory-repair machine for
@@ -305,6 +306,12 @@ priority and requires an already established RMA_SIP state; a chiplet match
 without that state blocks the transition rather than falling through to a
 simultaneous SiP match. When 0, token matches do not automatically update
 `LC_STATE`; explicit shadow writes remain subject to token and transition checks.
+The update is level-sensitive and is applied at most once per RMA state per
+reset, on any clock on which `TRANSIENT_RMA_EN` is 1, no shadow-map access is
+in progress and the qualifying match is present. That includes a SiP match
+still held when a blocking chiplet match ends, and a match already held when
+`TRANSIENT_RMA_EN` is set. A held match is a standing authorization; to
+withdraw it, start a new hash for that token through its `TOKEN_EOP` go bit.
 
 |SIP_DIS |3 |64 |set-only |true |SiP owner’s feature-control disable vector,
 provisioned by the chiplet owner. A bit set to 1 disables the corresponding
