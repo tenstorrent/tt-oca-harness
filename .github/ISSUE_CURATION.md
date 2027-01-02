@@ -8,8 +8,10 @@ SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 `automation.enabled` in `issue-taxonomy.yml` gates every agentic
 workflow below. When it is not true they emit no writes.
 
-Ingest (`.github/scripts/ingest_github.py`) is separate: it copies form
-fields on issue open or edit. When a bracket-prefix title (`[WS/SS]`) is
+Ingest (`.github/scripts/ingest_github.py`) is separate: it applies
+labels and the title prefix from the form fields on issue open or edit
+(`.github/workflows/project-291-sweep.yml` copies them to Project 291).
+When a bracket-prefix title (`[WS/SS]`) is
 present but the body has no form headings, it derives W/S/C from the title.
 It also assigns issues mechanically (explicit @mention or parent-issue
 assignee), sets the `v1.0.0` milestone when Target release = v1.0.0 and
@@ -83,8 +85,7 @@ Durations are business days unless stated. On every item:
 - At most one comment per item per run, and no reminder within 1 business
   day of the previous automation notice on that item.
 - At most 3 reminders per person per run; the rest wait for a later run.
-- No reminder on weekends, to bots, to protected authors, or on items whose
-  Curation state is Locked.
+- No reminder on weekends, to bots, or to protected authors.
 - Its comments end in `<!-- ocah-notify:KIND:LOGINS -->`. Earlier curator
   comments, which lost their markers, are recognized by wording.
 
@@ -134,7 +135,7 @@ Overlay: no `[task-miner]` title prefix, no 1-day expiry, Ideas
 only, Task form headings, label `discussion-miner`, type Task.
 
 `.github/workflows/discussion-task-miner.lock.yml` runs daily and
-on `workflow_dispatch`. Ingest prefixes and copies fields from the
+on `workflow_dispatch`. Ingest sets the title prefix and labels from the
 form headings. The curator assigns.
 
 ```bash

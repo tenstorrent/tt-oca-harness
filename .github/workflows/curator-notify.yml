@@ -33,7 +33,6 @@ jobs:
       - name: Request reviewers and post reminders
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CURATOR_READ_TOKEN: ${{ secrets.GH_AW_READ_PROJECT_TOKEN }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
         run: |
           if [ "$APPLY" = true ]; then
