@@ -3330,7 +3330,7 @@ A write is in progress at the core from its AW handshake to its B response, a re
 
 *Pass Criteria*: CHK-WKUP-READ-SET PASSes for each prescaler, and no grid cell is empty. No `CTRL-MISSING` line. UVM_ERROR == 0.
 
-*Scope limit*: The test does not claim the age of a read value, prescalers 1, 3 and above, another `clk_wdt_i` to `clk_i` period ratio than 20, or a count write while the timer runs.
+*Scope limit*: The test does not claim the age of a read value, prescalers 1, 3 and above, another `clk_wdt_i` to `clk_i` period ratio than 20, or a count write while the timer runs. It does not grade a small error above the live count. `E` starts at the issue of the enable write, so it also counts the `clk_wdt_i` edges that the enable needs to cross into the timer clock domain and to start the count. These edges stay in the upper bound as slack. Derived from the register crossing, the upper bound is 3 or 4 counts above the live count at the end of a set at prescaler 0, and 1 or 2 counts above it at prescaler 2. The random synchronizer delay mode can add one more edge, which makes the slack at most 5 counts at prescaler 0 and leaves it at most 2 at prescaler 2. The timer can also step between the low-word read and the end of the set. A value that is too high by no more than this slack and these steps passes. A new high word with a low word from before the carry is about 2^32 too high, far above this limit, and fails.
 
 [[sep-vplan-phase4-mem-boot-reset]]
 ==== 5. Memory, boot, reset, WDT, clock, Phase 4
