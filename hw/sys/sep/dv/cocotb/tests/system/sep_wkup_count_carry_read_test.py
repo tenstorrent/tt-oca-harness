@@ -31,9 +31,10 @@ Control:
   An empty cell fails the leaf as ``CTRL-MISSING WKUP-CARRY-GRID``. The seed draws the
   order of the cells, the high word of each round and the phase of ``clk_wdt_i``. It does
   not decide which cells run.
-* CTRL-MISSING WKUP-AFTER-CARRY. For each prescaler at least one good value has the high
-  word after the carry. Without this control, a count that software always reads at the
-  preload passes the bounds.
+* CTRL-WKUP-AFTER-CARRY. For each prescaler and preload at least one good value has the
+  high word after the carry, and at least one set reads the low word again. With the random
+  synchronizer delay on, the second count is only logged. Without this control, a count that
+  software always reads at the preload passes the bounds.
 
 The low word of the live count (tap ``aon_wkup_probe_o``) gives the time of the carry and
 aims the reads. No bound and no expected value uses it.
@@ -47,6 +48,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
+from env.sep_cdc_mode import cdc_extra_cycles
 from env.sep_edge_timer import SepPinEdgeCounter
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_trial_wait import poll_until
@@ -211,14 +213,18 @@ class sep_wkup_count_carry_read_test(sep_base_test):
         for s in sets:
             offset = (s.t_lo - carry.result()) // self.clk_ps
             self.hits.add((presc, below, offset))
-            self._record(presc, preload, offset, s)
+            self._record(presc, below, preload, offset, s)
 
-    def _record(self, presc: int, preload: int, offset: int, s: _ReadSet) -> None:
+    def _record(self, presc: int, below: int, preload: int, offset: int, s: _ReadSet) -> None:
         n = self.stats[presc]
+        seen = self.seen[presc, below]
         n["sets"] += 1
         n["rereads"] += s.reread
+        seen["rereads"] += s.reread
         if s.ok:
-            n["after_carry"] += s.value >> 32 > preload >> 32
+            carried = s.value >> 32 > preload >> 32
+            n["after_carry"] += carried
+            seen["after_carry"] += carried
             return
         n["wrong_reread" if s.reread else "wrong_first"] += 1
         # The high word after the carry with a low word from before it.
@@ -260,8 +266,16 @@ class sep_wkup_count_carry_read_test(sep_base_test):
                 self.logger.error(problems[-1])
             else:
                 self.logger.info("CHK-WKUP-READ-SET PASS: %s", counts)
-            if not n["after_carry"]:
-                problems.append(f"CTRL-MISSING WKUP-AFTER-CARRY: {counts}")
+        # A random synchronizer delay moves the change of the high word from round to round, so
+        # the grid then does not force a set that sees it between its two high reads.
+        need = ("after_carry",) if cdc_extra_cycles() else ("after_carry", "rereads")
+        seen = f"seed={seed} " + " ".join(
+            f"p{p}/{below}:after_carry={c['after_carry']},rereads={c['rereads']}"
+            for (p, below), c in self.seen.items()
+        )
+        self.logger.info("CTRL-WKUP-AFTER-CARRY: %s", seen)
+        if any(not c[k] for c in self.seen.values() for k in need):
+            problems.append(f"CTRL-MISSING WKUP-AFTER-CARRY: {seen}")
         if problems:
             raise AssertionError("; ".join(problems))
 
@@ -292,6 +306,11 @@ class sep_wkup_count_carry_read_test(sep_base_test):
                 0,
             )
             for p in GRID
+        }
+        self.seen = {
+            (p, below): {"after_carry": 0, "rereads": 0}
+            for p, (preloads, _) in GRID.items()
+            for below in preloads
         }
 
         # The threshold is above every count of the leaf.
