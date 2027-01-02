@@ -74,8 +74,9 @@ GRID_LO = -10  # first lo_offset of the grid, in clk_i periods
 GRID_HI = 120  # last lo_offset of the grid
 # prescaler -> (preloads as steps below the carry, step of lo_offset). The high and the low
 # word reach software through separate clock crossings. Four consecutive preloads reach
-# every phase of the low-word crossing at the carry. At prescaler 2 the low word of the two
-# preloads catches up without a new count step, which prescaler 0 cannot show.
+# every phase of the low-word crossing at the carry. At prescaler 2 the low word of preload
+# 14 catches up on a clk_wdt_i edge with no count step, which prescaler 0 cannot show. The
+# low word of preload 15 catches up one period later, on an edge with a count step.
 GRID = {0: ((12, 13, 14, 15), 1), 2: ((14, 15), 5)}
 AIM_STEPS = {0: 4, 2: 2}  # live count steps before the carry at which a round starts to aim
 LO_READ_CLKS = 30  # clk_i periods of a high and a low read: the aim of the first round
