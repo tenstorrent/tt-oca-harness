@@ -647,7 +647,9 @@ both registers read back as 0 (CHK-MISALIGN-CLEAR).
 `+SEP_CLOCK_UVM_WDT_RST_INPUT_RESET_PATH_TEST_LOOPS`). Adds a second CHK-ASSERT read after a seeded extra hold of
 0 to 15 system clocks. Each pass releases the main reset after the
 CHK-ISOLATION control, and the next pass's CHK-BASELINE proves both resets
-recovered.
+recovered. Does not run the cocotb-only parts: the arming of the watchdog
+registers (CTRL-WDT-ARM), the read during the watchdog reset
+(INFO-WDT-RD-IN-RST), CHK-WDT-RST-SYNC and CHK-CPU-RST-AND.
 
 |<<sep_irq_ip_to_aggregator_test,`sep_irq_ip_to_aggregator_test`>>
 |Same as the cocotb procedure, over sixteen seeded passes by default

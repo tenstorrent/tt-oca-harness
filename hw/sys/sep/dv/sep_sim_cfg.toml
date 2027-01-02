@@ -7,9 +7,10 @@
 
 schema_version = 1
 
-# Launch entry: selected by `--dut sep`. Two run modes: no_cpu, where a cocotbext-axi
+# Launch entry: selected by `--dut sep`. Three run modes: no_cpu, where a cocotbext-axi
 # AxiMaster drives the CPU LSU bus (the stub is its sole driver) to exercise the SEP
-# register/fabric map, and cpu, where VeeR EL2 boots firmware. The shared stage
+# register/fabric map; no_cpu_cdc, which is no_cpu with random synchronizer delay; and
+# cpu, where VeeR EL2 boots firmware. The shared stage
 # graph + tool list come from profile = "native" (Verilator is the verified OSS backend).
 name = "sep"
 profile = "native"
@@ -638,6 +639,15 @@ run_mode = "no_cpu"
 description = "CPU held off: cocotb AXI driver owns the CPU LSU splice"
 timeout_sec = 1800
 args = []
+
+# Selected with --run-mode=no_cpu_cdc; no testlist entry names it. The plusarg arms the
+# delay model in the synchronizer cells (doc/integrator/src/defines.adoc). The delay
+# follows the simulator seed, so the leaf seed sets it on both simulators and a failing
+# seed replays.
+[run_modes.no_cpu_cdc]
+description = "no_cpu with random synchronizer delay"
+timeout_sec = 1800
+args = ["+cdc_instrumentation_enabled=1", "+ntb_random_seed={seed}", "+verilator+seed+{seed}"]
 
 [run_modes.cpu]
 description = "CPU firmware boot: VeeR EL2 owns its master buses and fetches firmware from TCM"
