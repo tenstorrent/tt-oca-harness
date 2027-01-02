@@ -24,11 +24,11 @@ tools = ["verilator", "vcs", "xcelium"]
 path = "testlists/all.toml"
 format = "toml_list"
 
-# Waive the abr_reg.sv external wr/rd_ack $error, and only that assertion
-# class. On the wrapper SEP=1 profile the ABR datapath is not exercised; the
-# assertion fires at t=0 and again after reset release (e.g. 8 ns), so it is
-# waived at any time -- but a line naming abr_reg.sv for any other reason
-# still fails the run.
+# Ignore the two external wr/rd_ack assertions of abr_reg.sv at time 0 only.
+# They are unnamed, so VCS prints them as unnamed$$_0 and unnamed$$_1. In every
+# kept VCS log of a wrapper leaf each of them fired once, at time 0, and not
+# again after a reset release. smu_sep_abr_mem_kat_test uses the engine, so a
+# later firing is a real acknowledge error: the guard below fails the run.
 #
 # Every other PeakRDL-regblock external-ack check fires once at time 0 on a
 # four-state simulator: the check is an immediate assertion in the `else`
@@ -38,8 +38,7 @@ format = "toml_list"
 # assertion failing at any later time stays a hard fail.
 [pass_fail]
 extra_ignore_patterns = [
-  'abr_reg\.sv.*assert_bad_ext_(wr|rd)_ack',
-  'abr_reg\.sv", 6[79]: \S*\.abr_reg_inst\.unnamed\$\$_[01]: at time',
+  'abr_reg\.sv", 6[79]: \S*\.abr_reg_inst\.unnamed\$\$_[01]: at time 0 [a-z]s$',
   'assert_bad_ext_(wr|rd)_ack: at time 0 [a-z]s$',
   # SEP assertions the SEP bench itself scopes off (hw/sys/sep/dv/tb/tb_top.sv):
   # ValidDigestModeFlag_A on the SHA-256-only prim_sha2_32 instances of the
@@ -71,11 +70,8 @@ extra_ignore_patterns = [
 # real event. It fires whenever a SHA-256-only whitener or token instance
 # hashes.
 #
-# The `abr_reg` class takes no time bound: on this SEP=1 profile the ABR
-# datapath is not exercised and the assertion fires at time 0 and again after
-# reset release, which the first pattern below still catches on the
-# companion timestamped line. Narrowing its ignore in time would fail every
-# run rather than guard it.
+# The `abr_reg` class fires at time 0 only, so its guard takes every later
+# time, on the "started at ... failed at" line and on the "at time" line.
 #
 # The wrapper bench's crypto EDN request-hold window (tb_wrapper_top.sv)
 # prints `crypto EDN request-hold window still open at end` from a `final`
@@ -86,6 +82,7 @@ extra_ignore_patterns = [
 # primary reset falls while the window is open.
 extra_hard_fail_patterns = [
   'assert_bad_ext_(wr|rd)_ack: started at .* failed at [1-9]',
+  'abr_reg\.sv", 6[79]: .*(: at time|failed at) [1-9]',
   'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{10,}',
   'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*(: at time|failed at) \d{10,}',
   'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*(: at time|failed at) \d{10,}',

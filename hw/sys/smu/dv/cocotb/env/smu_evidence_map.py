@@ -2974,6 +2974,122 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "proof-path waits",
         ),
     ],
+    "smu_sep_abr_mem_kat_test": [
+        (
+            "CHK-ABRMEM-KEYGEN",
+            "CHK-ABRMEM-KEYGEN",
+            "ML-DSA-87 key generation from the ACVP seed: the 648 words of MLDSA_PUBKEY read over "
+            "ext_in equal the ACVP public key",
+        ),
+        (
+            "CHK-ABRMEM-SIGN",
+            "CHK-ABRMEM-SIGN",
+            "ML-DSA-87 deterministic external-mu signing with the ACVP private key: the 1157 "
+            "words of MLDSA_SIGNATURE equal the ACVP signature",
+        ),
+        (
+            "CHK-ABRMEM-VERIFY-ACCEPT",
+            "CHK-ABRMEM-VERIFY-ACCEPT",
+            "ML-DSA-87 verification of the ACVP valid case: the 16 words of MLDSA_VERIFY_RES "
+            "equal the leading 16 words of the submitted signature",
+        ),
+        (
+            "CHK-ABRMEM-VERIFY-READBACK",
+            "CHK-ABRMEM-VERIFY-READBACK",
+            "after the verification the 648 public key words and the 1157 signature words written "
+            "over ext_in read back as written",
+        ),
+        (
+            "CHK-ABRMEM-REJECT-INPUTS",
+            "CHK-ABRMEM-REJECT-INPUTS",
+            "the public key and signature windows return the words of the ACVP invalid case after "
+            "its verification",
+        ),
+        (
+            "CHK-ABRMEM-VERIFY-REJECT",
+            "CHK-ABRMEM-VERIFY-REJECT",
+            "ML-DSA-87 verification of an ACVP invalid case: MLDSA_VERIFY_RES differs from the "
+            "leading 16 words of the submitted signature and from the result of the accepted case, "
+            "and is neither 0 nor the complement of those 16 words (FIPS 204: the hash must be "
+            "computed for this vector, and neither value is that hash)",
+        ),
+        (
+            "CHK-ABRMEM-KEM-KEYGEN",
+            "CHK-ABRMEM-KEM-KEYGEN",
+            "ML-KEM-1024 key generation from the ACVP seeds: the encapsulation key and the "
+            "decapsulation key equal the ACVP words",
+        ),
+        (
+            "CHK-ABRMEM-KEM-ENCAPS",
+            "CHK-ABRMEM-KEM-ENCAPS",
+            "ML-KEM-1024 encapsulation of the ACVP message: the ciphertext and the shared key "
+            "equal the ACVP words",
+        ),
+        (
+            "CHK-ABRMEM-KEM-DECAPS",
+            "CHK-ABRMEM-KEM-DECAPS",
+            "ML-KEM-1024 decapsulation of the ACVP valid case: the shared key equals the ACVP "
+            "words",
+        ),
+        (
+            "CHK-ABRMEM-KEM-REJECT",
+            "CHK-ABRMEM-KEM-REJECT",
+            "ML-KEM-1024 decapsulation of an ACVP modified ciphertext: the shared key equals the "
+            "ACVP implicit-rejection words",
+        ),
+        (
+            "CHK-ABRMEM-TIMEOUT-PATHS",
+            "CHK-ABRMEM-TIMEOUT-PATHS",
+            "every status and setup wait logs its bound, cycles used and last state, none expires, "
+            "and the sites per step and kind match the step list; ext_in accesses are bounded and "
+            "give one summary line",
+        ),
+        (
+            "CHK-ABRMEM-NONVAC",
+            "CHK-ABRMEM-NONVAC",
+            "ordered simulation-time fence SETUP < KAT < PASS with accesses in each term, and "
+            "every known-answer checker read a non-zero number of words",
+        ),
+    ],
+    "smu_sep_otbn_mem_walk_test": [
+        (
+            "CHK-OTBNMEM-IDLE",
+            "CHK-OTBNMEM-IDLE",
+            "OTBN STATUS reads 0x04 (BUSY_SEC_WIPE_INT) before EDN is enabled, 0x00 (IDLE) after "
+            "the entropy stack is up, and 0x00 again after the memory walk",
+        ),
+        (
+            "CHK-OTBNMEM-IMEM",
+            "CHK-OTBNMEM-IMEM",
+            "2048 seeded random words written to OTBN IMEM over ext_in read back OKAY and unchanged "
+            "after both memories were written",
+        ),
+        (
+            "CHK-OTBNMEM-DMEM",
+            "CHK-OTBNMEM-DMEM",
+            "2048 seeded random words written to OTBN DMEM over ext_in read back OKAY and unchanged "
+            "after both memories were written",
+        ),
+        (
+            "CHK-OTBNMEM-DESCENDING",
+            "CHK-OTBNMEM-DESCENDING",
+            "2048 new random words written to OTBN DMEM from the last word to the first read back "
+            "OKAY and unchanged",
+        ),
+        (
+            "CHK-OTBNMEM-TIMEOUT-PATHS",
+            "CHK-OTBNMEM-TIMEOUT-PATHS",
+            "every status and setup wait logs its bound, cycles used and last state, none expires, "
+            "and the sites per step and kind match the step list; ext_in accesses are bounded and "
+            "give one summary line",
+        ),
+        (
+            "CHK-OTBNMEM-NONVAC",
+            "CHK-OTBNMEM-NONVAC",
+            "ordered simulation-time fence SETUP < WALK < PASS with accesses in each term, and the "
+            "three memory checkers read a non-zero number of words",
+        ),
+    ],
     "smu_sep_isolate_drain_test": [
         (
             "CHK-ISODRAIN-OTBN-HOLD",

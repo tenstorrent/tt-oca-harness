@@ -94,8 +94,8 @@ run.
 === Stimulus Strategy
 
 Sequences drive the DUT through its real pins and buses. Two enrolled forces
-exist: `+esrc_noise_force` on the twelve ESRC raw-noise lanes of three
-SEP=1 leaves, and `+lc_sigint_inject`, which breaks the LC_STATE pair the SEP
+exist: `+esrc_noise_force` on the twelve ESRC raw-noise lanes of the
+SEP=1 leaves that need entropy, and `+lc_sigint_inject`, which breaks the LC_STATE pair the SEP
 exports for `smu_lc_sigint_fail_closed_test`. They and every other stand-in on
 a proof path (the fuse-sense skip, the `abr_reg.sv` waiver, the scan-chain
 loopbacks, the `prim_sync` stand-ins, the eFuse models) have an entry in the

@@ -362,7 +362,7 @@ so the builder uses the caller's `RISCV_TOOLCHAIN` only when that gcc has
 picolibc and otherwise re-runs itself inside the `ocah-container` image
 (`scripts/docker-run.sh run-here`).
 
-`+esrc_noise_force` (three entries of `sep_real_fw` / `sep_entropy`) drives
+`+esrc_noise_force` (the `testlists/all.toml` entries that need entropy) drives
 the twelve ESRC raw-noise lanes from `cocotb_wrapper/seq_lib/esrc_noise.py`, because
 the ring oscillators do not self-oscillate under Verilator; the ESRC sample
 clock `entropy_rosc_sample_clk_i` is driven at 3 ns by the TB for the same
