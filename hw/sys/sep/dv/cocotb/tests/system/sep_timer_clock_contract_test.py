@@ -437,15 +437,18 @@ CTRL-WKUP-SMALL, CTRL-WKUP-CAUSE, CTRL-REGWEN-LOCKED, CTRL-REGWEN-HOLD-EVENT, CT
 CTRL-REGWEN-WDTRST-EVENT, CTRL-WDT-PET-BARK,
 CTRL-WDT-THOLD-ZERO, CTRL-WDT-THOLD-BELOW, CTRL-WKUP-THOLD-ZERO, CTRL-WKUP-CARRY,
 CTRL-CLKI-STOPPED, CTRL-REFCNT-SPACED, CTRL-WDT-PAUSE-RUN, CTRL-WDT-ALERT-RESP,
-CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE.
+CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE, CTRL-WDT-INTRTEST-DIS,
+CTRL-WDT-PET-BITE, CTRL-WDT-INTR-WRITE, CTRL-WKUP-CAUSE-WRITE, CTRL-REGWEN-STICKY-WRITE,
+CTRL-REGWEN-LOCK-WRITE, CTRL-FULL-CPU. CTRL-FULL-CPU is printed only on a failure.
 Observations (not graded): INFO-WDT-CLKSTOP-AFTER, INFO-BITE-CLEAR-EDGE,
 INFO-REFCNT-SPACED-LAT, INFO-WDT-BITE-LAT,
 INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
 
 The graded window (owner code of this test) opens at leg R and closes for the
 run-up of the enable leg, the pause-in-sleep run, leg H, the small wakeup control
-runs, the preload of each reset event, the CTRL-WDT-PET-BARK run, the count
-wait of CHK-WDT-THOLD-BELOW, and at the end of the leaf. The sampler holds every cell the window fills and
+runs, the preload before each ``wdt_rst_ni_i`` pulse and before the cold reset of leg L,
+the CTRL-WDT-PET-BARK run, the count wait of CHK-WDT-THOLD-BELOW, the CHK-WDT-BITE-FIRST
+run, and at the end of the leaf. The sampler holds every cell the window fills and
 samples the held cells once, when the leaf writes the release bit of its pass
 label after every check passed; a failing leaf writes the drop bit. The bark-line
 cells of ``cp_thold_order`` fill only inside the graded runs of CHK-WDT-ORDER and

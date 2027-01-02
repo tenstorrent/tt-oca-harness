@@ -18849,9 +18849,10 @@ module sep_fcov (
   // the resets and the window closes of the leaf itself. A rise of bit 1
   // (written when the leaf fails) and the window of another owner drop every
   // held cell. Bit 2 is high only while a graded watchdog run of
-  // CHK-WDT-ORDER is in progress: the bark-line cells of cp_thold_order fill
-  // only then, because that check reads the bark line. Illegal bins sample at
-  // once. It gates a sample; it is never a DUT value and drives nothing.
+  // CHK-WDT-ORDER or CHK-WDT-MAX is in progress: the bark-line cells of
+  // cp_thold_order fill only then, because those checks read the bark line.
+  // Illegal bins sample at once. It gates a sample; it is never a DUT value
+  // and drives nothing.
   int unsigned timer_contract_pass = 0;
   logic [1:0] mr_tc_q = '0;
   typedef bit [$bits(mr_cc_t)-1:0] mr_tc_cc_k;
@@ -20922,8 +20923,9 @@ module sep_fcov (
       e.bs_v = 1'b1;
       u_sep_wdt_config_bark_cg.sample(e);
     end
-    // cp_thold_order. A gate-closed recovery reset between two graded runs
-    // keeps the previous bark; another owner's window drops it.
+    // cp_thold_order. A watchdog reset between two graded runs keeps the
+    // previous bark, with the gate open or closed; the window of another
+    // owner drops it.
     mr_own_tmr_q <= mr_own_tmr;
     if ((graded_owner != FcovOwnNone) && !mr_own_tmr) mr_to_prev_ok <= 1'b0;
     if (!mr_bark_q && mr_bark && mr_own_tmr) begin
