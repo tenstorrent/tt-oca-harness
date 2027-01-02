@@ -2665,12 +2665,19 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "eFuse SHIM control word with sberror 0",
         ),
         (
+            "CHK-SEP-SBA-SMC-RESET-BASE",
+            "CHK-SEP-SBA-SMC-RESET-BASE",
+            "smc_global_base_o holds the RDL reset value of GLOBAL_BASE before the first move",
+        ),
+        (
             "CHK-SEP-SBA-SMC-MOVED",
             "CHK-SEP-SBA-SMC-MOVED",
             "with GLOBAL_BASE at the aligned 0xAA.. and 0x55.. patterns the port and the readback "
             "hold the base, VERSION_LO and an SPM doubleword read through the alias region at the "
-            "moved window, an offset between the unit apertures returns a non-zero sberror, the "
-            "restored base serves VERSION_LO, and smu_axi_out sees no AW or AR handshake",
+            "moved window, offset 0xE0_0000 and the last doubleword return a non-zero sberror "
+            "with one address handshake and one DECERR response on the SEP-to-SMC port, the first "
+            "doubleword past the window crosses smu_axi_out alone, and the RDL reset base written "
+            "back serves VERSION_LO",
         ),
     ],
     "smu_sep_external_irq_pins_test": [
