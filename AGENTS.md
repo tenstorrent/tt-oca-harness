@@ -35,7 +35,7 @@ partial read costs far more time than a full one.
 | `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` | Issue forms and PR body that GitHub and CI expect |
 | `doc/starting/` | Getting Started/Contributing how-to (issues, PRs, and the rest of the guide) |
 | `.github/issue-taxonomy.yml` | Allowed Workstream / Subsystem / Component (and optional Priority / Target release) values |
-| `.github/ISSUE_CURATION.md` | Project curator; catalog weekly-issue-activity and discussion-task-miner (`automation.enabled`) and compile |
+| `.github/ISSUE_CURATION.md` | Project curator; catalog weekly-issue-activity (`automation.enabled`) and compile |
 | `scripts/docker-run.sh` | Container subcommands — read the script header for env vars |
 | `scripts/docker.md` | Container subcommands, all environment variables, bubblewrap backend, GID fixup |
 | `nix/nix-infrastructure.md` | Nix flake structure, dev shell and container variants, adding packages, reproducibility |
@@ -620,7 +620,7 @@ onto empty Project 291 fields, applies matching labels, and prefixes the
 title. The curator fills leftover fields, assigns, and copy-edits titles
 and bodies on its 05:00 and 16:00 PDT runs and on dispatch. Reviewer
 requests and every reminder come from `.github/scripts/curator_notify.py`,
-whose rules, and the weekly issue-activity and discussion-miner workflows,
+whose rules, and the weekly issue-activity workflow,
 are in `.github/ISSUE_CURATION.md`.
 
 ### Pull requests
