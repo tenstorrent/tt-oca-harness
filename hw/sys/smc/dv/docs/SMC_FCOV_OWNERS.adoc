@@ -7,7 +7,7 @@
 [[smc-fcov-owners]]
 ==== Owning tests, measured
 
-Measured on `--items hosted` at commit `1d3abed4b029` with Verilator 5.052: 623 leaves, 642 points, 613 hit, 29 unhit, 28 hit by exactly one leaf.
+Measured on `--items hosted` at commit `1d3abed4b029` with Verilator 5.052: 623 leaves, 641 points, 613 hit, 28 unhit, 28 hit by exactly one leaf.
 
 A point one leaf alone reaches depends on that leaf: retire or narrow it and
 the point goes dark. A point no leaf reaches carries its policy disposition,
@@ -772,7 +772,6 @@ or `unclassified` when the policy has none.
 |`c_cold_reset_sync_deassert` |623 |`smc_dfd_trace_writeout_phase_test@default` (65) |
 |`c_config_registers_at_reset_value` |623 |`smc_dfd_trace_writeout_phase_test@default` (65) |
 |`c_cores_held_in_primary_reset` |73 |`smc_state_fault_inject_test@default` (73872) |
-|`c_fabric_held_in_primary_reset` |0 |none |cover: user
 |`c_multi_stage_sync_present` |623 |`smc_dfd_trace_writeout_phase_test@default` (65) |
 |`c_peripherals_held_in_primary_reset` |74 |`smc_state_fault_inject_test@default` (73872) |
 |`c_powergood_rise_stretched` |623 |`smc_irq_during_powergood_glitch_test@default` (6) |
