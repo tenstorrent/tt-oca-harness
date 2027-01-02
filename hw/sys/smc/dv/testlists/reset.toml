@@ -192,7 +192,7 @@ tags = ["ci", "reset", "jtag_reset_ctrl"]
 run_modes = ["smoke"]
 
 # BFM: the fuse, cold and per-subsystem jtag_reset_ctrl_i override muxes
-# smc_jtag_reset_ctrl_test leaves idle.
+# smc_jtag_reset_ctrl_test leaves idle, and the cool mux while its source asserts.
 [[tests]]
 name = "smc_jtag_reset_ovrd_walk_test"
 module = "smc_jtag_reset_ovrd_walk_test"

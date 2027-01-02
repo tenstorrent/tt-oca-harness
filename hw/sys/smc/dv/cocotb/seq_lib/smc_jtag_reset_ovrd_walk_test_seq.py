@@ -8,7 +8,11 @@ ss_warm[1..31], ss_cold[0..31], fuse and cold -- through ovrd=1/val=0,
 ovrd=1/val=1, ovrd=0/val=1 and idle, with the overridden reset both released
 and asserted by its own source where the bench can arrange that, and requires
 the reset that mux feeds, and only that one, to follow. The warm override is
-also driven asserted. The cold leg comes last: its override resets the whole
+also driven asserted. The cool override is driven once more, released while the
+isolation sequence asserts the cool reset, which the sibling does not do. That
+sequence takes the primary reset low, which clears the cold scratch register, so
+the register is read 0 and loaded again after the leg. The
+cold leg comes last: its override resets the whole
 SMC, so the leaf waits for the cold chain and the fuse sense to come back and
 reads the cold scratch register cleared. `SS_COLD_RESET_N` is written all ones
 and read back before the cold override, with the pins following, so its return
@@ -39,6 +43,10 @@ from .smc_csr_seq_utils import SmcCsrSeq
 
 SS_COLD = smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_COLD_RESET_N_BASE_ADDR")
 SS_WARM = smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_WARM_RESET_N_BASE_ADDR")
+FLR_DELAY = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_BASE_ADDR")
+FLR_HOLD = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_BASE_ADDR")
+FLR_LATCH = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_SMC_REG_BASE_ADDR")
+FLR_LATCH_BIT = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_SMC_REG__ISOLATE_REQ_SMC_REG_bm")
 SCRATCH_COLD_0 = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 SCRATCH_COLD_WARM_0 = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_BASE_ADDR")
 SS_COLD_RESET = reset_unit_u32("RESET_UNIT__SS_COLD_RESET_N__RESET_N_N0_SCAN_reset")
@@ -67,6 +75,13 @@ _FUSE_HOLD = 2 * _FUSE_PIPE_STAGES
 # no document gives the count.
 _FUSE_SETTLE = 64
 _COLD_ASSERT_BOUND = 2048
+# The isolation sequence (clk_rst.adoc, Isolation Sequence and Cool Reset) asserts the cool reset
+# after the first count and holds it for the second, in reference clocks. The hold outlasts the
+# override steps driven inside it.
+_FLR_DELAY = 0x20
+_FLR_HOLD = 0x800
+_FLR_CDC_REF = 64
+_FLR_BOUND = (_FLR_DELAY + _FLR_HOLD) * 64
 _RECOVERY = 50_000
 
 
@@ -80,7 +95,7 @@ def _pack(leaf: str, idx: int, *, ovrd: int, val: int) -> int:
 
 
 class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
-    """Fuse, cold, warm and every subsystem cold/warm JTAG reset override through its mux."""
+    """Fuse, cold, cool, warm and every subsystem cold/warm JTAG reset override through its mux."""
 
     def __init__(self, name: str = "smc_jtag_reset_ovrd_walk_test_seq") -> None:
         super().__init__(name)
@@ -89,6 +104,7 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         self.warm_ok = False
         self.fuse_ok = False
         self.cold_ok = False
+        self.cool_ok = False
 
     def _val(self, sig, name: str) -> int:
         if not sig.value.is_resolvable:
@@ -237,6 +253,44 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         await self.csr_read("SCRATCH_COLD_POST_FUSE", SCRATCH_COLD_0, expected=_COLD_PAT)
         return fall, rise
 
+    async def _cool_leg(self, dut) -> int:
+        """Override val=1 releases a cool reset the isolation sequence asserts.
+
+        Returns the clocks from the drop of the override to the end of the sequence's hold.
+        """
+        cool, cool_name = dut.tb_rst_cool_from_flr, "tb_rst_cool_from_flr"
+        await self.csr_write_readback("FLR_DELAY", FLR_DELAY, _FLR_DELAY)
+        await self.csr_write_readback("FLR_HOLD", FLR_HOLD, _FLR_HOLD)
+        # Readback does not acknowledge the counts' arrival in the reference domain.
+        for _ in range(_FLR_CDC_REF):
+            await RisingEdge(dut.clk_ref_i)
+        dut.tb_isolate_sequence_trigger.value = 1
+        await self._await_val(cool, cool_name, 0, _FLR_BOUND, "COOL_SRC_ASSERT")
+        dut.tb_jtag_reset_ctrl.value = _pack("cool_reset_n", 0, ovrd=0, val=1)
+        await self._hold_val(cool, cool_name, 0, _PIN_BOUND, "COOL_VAL1_OVRD0")
+        dut.tb_jtag_reset_ctrl.value = _pack("cool_reset_n", 0, ovrd=1, val=1)
+        await self._await_val(cool, cool_name, 1, _PIN_BOUND, "COOL_RELEASE")
+        await self._hold_val(cool, cool_name, 1, _PIN_BOUND, "COOL_RELEASE")
+        dut.tb_jtag_reset_ctrl.value = _pack("cool_reset_n", 0, ovrd=0, val=1)
+        await self._await_val(cool, cool_name, 0, _PIN_BOUND, "COOL_OVRD0")
+        dut.tb_jtag_reset_ctrl.value = 0
+        await self._hold_val(cool, cool_name, 0, _PIN_BOUND, "COOL_IDLE")
+        rest = await self._await_count(cool, cool_name, 1, _FLR_BOUND, "COOL_SRC_RELEASE")
+        dut.tb_isolate_sequence_trigger.value = 0
+        for name in ("rst_primary_smc_clk_no", "tb_rst_warm_smc_clk_n"):
+            await self._await_val(getattr(dut, name), name, 1, _RECOVERY, "COOL_RECOVERY")
+        await self.wait_fuse_sense_done()
+        await self.csr_read("FLR_LATCH", FLR_LATCH, expected=FLR_LATCH_BIT)
+        await self.csr_write("FLR_LATCH_CLEAR", FLR_LATCH, FLR_LATCH_BIT)
+        await self.csr_read("FLR_LATCH_CLEARED", FLR_LATCH, expected=0)
+        await self.csr_restore("FLR_DELAY", FLR_DELAY)
+        await self.csr_restore("FLR_HOLD", FLR_HOLD)
+        # clk_rst.adoc: the sequence's cool reset feeds the primary reset, which resets the
+        # cold scratch register.
+        await self.csr_read("SCRATCH_COLD_POST_COOL", SCRATCH_COLD_0, expected=0)
+        self._sources_idle(dut)
+        return rest + _PIN_BOUND
+
     async def body(self) -> None:
         dut = cocotb.top
         await self.wait_fuse_sense_done()
@@ -370,6 +424,23 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             _COLD_PAT,
         )
 
+        hold_left = await self._cool_leg(dut)
+        self.cool_ok = True
+        cocotb.log.info(
+            "CHK-JTAG-OVRD-WALK-COOL: with the isolation sequence asserting the cool reset, val=1 "
+            "with ovrd=0 left rst_cool_no at 0 for %d edges, ovrd=1/val=1 raised it and held it "
+            "at 1 for %d edges, and dropping ovrd returned it to 0, where the sequence held it "
+            "for another %d edges; ISOLATE_REQ_SMC_REG read 1 and was cleared, and SCRATCH_COLD_0 "
+            "0x%x→0",
+            _PIN_BOUND,
+            _PIN_BOUND,
+            hold_left,
+            _COLD_PAT,
+        )
+
+        # The cool leg left the register at 0. Without this reload it would read 0 after the
+        # cold leg whether or not the cold override cleared it.
+        await self.csr_write_readback("SCRATCH_COLD_PRE_COLD", SCRATCH_COLD_0, _COLD_PAT)
         await self.csr_write_readback("SCRATCH_WARM_PRE_COLD", SCRATCH_COLD_WARM_0, _WARM_PAT)
         # clk_rst.adoc: the primary reset clears SS_COLD_RESET_N. The register is moved off
         # its reset value first, so the return below is not the value it already held.
@@ -444,11 +515,13 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             "delayed fuse_reset_n before the fuse sense finished; dropped %d edges after sense "
             "done (bench bound, no documented count), both stayed 1; the chain and sense came "
             "back, SS_COLD_RESET_N written 0x%x before the override read 0x%x after it with "
-            "tb_ss_cold_reset_n at the same value, and SCRATCH_COLD_0 read 0 then took 0x%x",
+            "tb_ss_cold_reset_n at the same value, and SCRATCH_COLD_0, loaded with 0x%x before the "
+            "override, read 0 then took 0x%x",
             early_rise,
             _FUSE_SETTLE,
             _SS_ALL_RELEASED,
             SS_COLD_RESET,
+            _COLD_PAT,
             _COLD_PAT,
         )
 
@@ -468,10 +541,11 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             want_bits,
         )
         cocotb.log.info(
-            "CHK-JTAG-OVRD-WALK-BASIC: ss_warm=%s ss_cold=%s warm=%s fuse=%s cold=%s",
+            "CHK-JTAG-OVRD-WALK-BASIC: ss_warm=%s ss_cold=%s warm=%s fuse=%s cool=%s cold=%s",
             self.ss_warm_ok,
             self.ss_cold_ok,
             self.warm_ok,
             self.fuse_ok,
+            self.cool_ok,
             self.cold_ok,
         )
