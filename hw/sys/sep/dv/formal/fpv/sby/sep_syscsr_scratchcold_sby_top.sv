@@ -5,24 +5,20 @@
 // with the address demux in front of it.
 //   u_system_csr_addr_demux
 //       prim_axil_addr_demux with the parameters and window table of
-//       hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:152-221 (MAX_TRANS 16). It
+//       hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:155-223 (MAX_TRANS 1). It
 //       holds the axi_lite_demux (FallThrough 0, SpillAw 1) whose write path keeps a W behind
 //       its AW (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:245-266, 314-317).
 //       Its slave request is a free input: in sep_system_csr it is the system CSR port, which a
 //       free input over-approximates. The responses of the seven other windows are free inputs.
 //   u_bank
-//       sep_scratch_reg on window SEP_SCRATCH_COLD, wired as sep_system_csr.sv:823-848 wires
+//       sep_scratch_reg on window SEP_SCRATCH_COLD, wired as sep_system_csr.sv:881-906 wires
 //       u_sep_scratch_reg_cold. The demux and the bank both reset on rst_ni
-//       (sep_system_csr.sv:216, :825).
+//       (sep_system_csr.sv:218, :883).
 // With SCRC_FREE_BANK defined, the bank request is a free input instead of the demux output.
-// That build has the free-bank twin only.
+// That build has the free-bank twins only.
 // rst_ni is free in every cycle. No assumption. rst_seen is set at the first clock edge that
-// samples rst_ni low; each check runs from then on.
-// The props read the W FIFO state of the demux (read and write pointer, count, memory, and the
-// push and pop it accepts, gated as cc_fifo gates them), its AW lock and the AW spill register
-// output by hierarchical reference. They only observe: no net of the design is driven or cut.
-// The props module has no output port; its slot-valid register is clocked by clk_i and reset by
-// rst_ni, the same clock and reset as the demux.
+// samples rst_ni low; each check runs from then on. The props module only observes: no net of
+// the design is driven or cut.
 
 module sep_syscsr_scratchcold_sby_top (
   input  logic                                                          clk_i,
@@ -38,13 +34,9 @@ module sep_syscsr_scratchcold_sby_top (
 );
 
   localparam int unsigned Cold = sep_pkg::SEP_SCRATCH_COLD;
-  localparam int unsigned MaxTrans = 16;
-  localparam int unsigned PtrW = cc_pkg::idx_width(MaxTrans);
-  localparam int unsigned CntW = cc_pkg::cnt_width(MaxTrans);
-  localparam int unsigned SelW = $clog2(sep_pkg::SystemCsrDemuxPorts + 1);
 
   //=========================================================================
-  // Address demux (sep_system_csr.sv:152-221)
+  // Address demux (sep_system_csr.sv:155-223)
   //=========================================================================
   localparam longint unsigned AliasRemapWindowSize =
       sep_top_addrmap_pkg::SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_NUM
@@ -102,7 +94,7 @@ module sep_syscsr_scratchcold_sby_top (
     .NUM_RANGES     (sep_pkg::SystemCsrDemuxPorts),
     .RANGE_BASE     (SystemCsrWindowBase),
     .RANGE_SIZE     (SystemCsrWindowSize),
-    .MAX_TRANS      (MaxTrans),
+    .MAX_TRANS      (1),
     .aw_chan_t      (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
     .w_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_w_chan_t),
     .b_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_b_chan_t),
@@ -131,7 +123,7 @@ module sep_syscsr_scratchcold_sby_top (
 `endif
 
   //=========================================================================
-  // Cold scratch bank (sep_system_csr.sv:823-848)
+  // Cold scratch bank (sep_system_csr.sv:881-906)
   //=========================================================================
   sep_scratch_reg u_bank (
     .clk            (clk_i),
@@ -162,32 +154,16 @@ module sep_syscsr_scratchcold_sby_top (
   initial rst_seen = 1'b0;
   always_ff @(posedge clk_i) if (!rst_ni) rst_seen <= 1'b1;
 
-  sep_syscsr_scratchcold_props #(
-    .DEPTH (MaxTrans),
-    .PTR_W (PtrW),
-    .CNT_W (CntW),
-    .SEL_W (SelW),
-    .COLD  (Cold)
-  ) u_props (
-    .clk_i            (clk_i),
-    .rst_ni           (rst_ni),
-    .seen_i           (rst_seen),
-    .awvalid_q_i      (u_bank.axil_awvalid),
-    .wvalid_q_i       (u_bank.axil_wvalid),
-    .aw_accept_i      (u_bank.axil_aw_accept),
-    .aw_hs_i          (bank_req.aw_valid && bank_resp.aw_ready),
-    .w_hs_i           (bank_req.w_valid && bank_resp.w_ready),
-    .w_push_i         (u_system_csr_addr_demux.u_demux.gen_demux.w_fifo_push &&
-                       !u_system_csr_addr_demux.u_demux.gen_demux.w_fifo_full),
-    .w_pop_i          (u_system_csr_addr_demux.u_demux.gen_demux.w_fifo_pop &&
-                       !u_system_csr_addr_demux.u_demux.gen_demux.w_fifo_empty),
-    .w_rptr_i         (u_system_csr_addr_demux.u_demux.gen_demux.i_w_fifo.read_pointer_q),
-    .w_wptr_i         (u_system_csr_addr_demux.u_demux.gen_demux.i_w_fifo.write_pointer_q),
-    .w_cnt_i          (u_system_csr_addr_demux.u_demux.gen_demux.i_w_fifo.status_cnt_q),
-    .w_mem_i          (u_system_csr_addr_demux.u_demux.gen_demux.i_w_fifo.mem_q),
-    .aw_lock_i        (u_system_csr_addr_demux.u_demux.gen_demux.lock_aw_valid_q),
-    .aw_spill_valid_i (u_system_csr_addr_demux.u_demux.gen_demux.slv_aw_valid),
-    .aw_sel_i         (u_system_csr_addr_demux.u_demux.gen_demux.slv_aw_chan.select)
+  sep_syscsr_scratchcold_props u_props (
+    .seen_i      (rst_seen),
+    .arvalid_i   (bank_req.ar_valid),
+    .arready_i   (bank_resp.ar_ready),
+    .wvalid_i    (bank_req.w_valid),
+    .wready_i    (bank_resp.w_ready),
+    .awvalid_q_i (u_bank.axil_awvalid),
+    .wvalid_q_i  (u_bank.axil_wvalid),
+    .aw_accept_i (u_bank.axil_aw_accept),
+    .aw_hs_i     (bank_req.aw_valid && bank_resp.aw_ready)
   );
 
 endmodule : sep_syscsr_scratchcold_sby_top

@@ -11,7 +11,7 @@ between apertures. Each response gives the read response, the read data and
 the write response.
 
 This module builds the address sets that sit next to live registers but own
-none, and that no other leaf probes:
+none:
 
 * system-CSR holes: the unbacked words of the scratch, remap, filter and SEP
   CPU control pages next to their registers, and the reserved words between
